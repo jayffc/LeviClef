@@ -1,0 +1,32 @@
+#pragma once
+#include "InventoryProbe.hpp"
+namespace levibatone::bot::v22 {
+inline std::string ingredient(const std::string& result){
+ if(result=="cooked_beef")return "beef";
+ if(result=="cooked_porkchop")return "porkchop";
+ if(result=="cooked_mutton")return "mutton";
+ if(result=="cooked_chicken")return "chicken";
+ if(result=="netherite_scrap")return "ancient_debris";
+ if(result=="iron_ingot")return "raw_iron";
+ if(result=="gold_ingot")return "raw_gold";
+ if(result=="copper_ingot")return "raw_copper";
+ return {};
+}
+inline int slot(const v13::Snapshot& snap,const std::string& item){
+ for(int i=0;i<snap.size&&i<36;++i)if(snap.slots[i].item==item&&snap.slots[i].count>0)return i;
+ return -1;
+}
+inline int fuelFor(int n){return (std::max(0,n)+7)/8;}
+inline int budget(int n){return std::clamp(n,1,64)*200+800;}
+// Pocket GUI profile, in screenshot units. Grid parameters are adjustable.
+inline std::pair<int,int> slotPoint(int i,int x,int y,int dx,int cols,int hy){
+ if(i<0||i>=36)return {-1,-1};
+ if(i<9)return {534+72*i,hy};
+ i-=9;return {x+(i%cols)*dx,y+(i/cols)*dx};
+}
+inline bool movedOnly(const v12::Stock& before,const v12::Stock& after,const std::string& item){
+ if(v12::quantity(after,item)>=v12::quantity(before,item))return false;
+ for(auto& [id,q]:before)if(id!=item&&v12::quantity(after,id)<q)return false;
+ return true;
+}
+}

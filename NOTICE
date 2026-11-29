@@ -28,3 +28,7 @@ Third-party components and influences:
 
 * fmt (https://github.com/fmtlib/fmt) and entt (https://github.com/skypjack/entt)
   — build-time dependencies, not distributed in the .levipack.
+
+LeviClef fork: maintained by @jayffc.
+Modified source and experimental development; see CREDITS.md.
+Original copyright notices and license are retained.

@@ -5,3 +5,18 @@ third_party/
 .local/
 verify/mc/
 PROGRESS.md
+
+# LeviClef local files
+upgrade-backup*/
+third_party/
+build/
+__pycache__/
+*.pyc
+*.so
+*.so.*
+*.levipack
+*.apk
+*.tar.gz
+*.log
+.env
+.env.*

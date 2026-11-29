@@ -8,6 +8,7 @@
 #include "../bot/Hud.hpp"
 #include "../bot/Settings.hpp"
 #include "GameActions.hpp"
+#include "AttackInput.hpp"
 #include "GameHooks.hpp"
 #include "levibatone/sdk/Functions.hpp"
 #include "levibatone/Version.hpp"
@@ -46,6 +47,8 @@ std::string missingSignatures() {
 bool load() {
     self = ll::mod::NativeMod::current();
     if (self) {
+        const bool inputReady = attack::bind(self->getJavaVM());
+        self->getLogger().info("V10 launcher input class: {}", inputReady ? "found" : "unavailable");
         std::error_code ec;
         std::filesystem::create_directories(self->getConfigDir(), ec);
         bot::Settings::get().loadStore(self->getConfigDir() / "settings.txt");
@@ -105,6 +108,7 @@ bool disable() {
 }
 
 bool unload() {
+    attack::unbind();
     self = nullptr;
     return true;
 }

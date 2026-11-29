@@ -111,6 +111,7 @@ World &World::get() {
 World::World() = default;
 
 bool World::refresh(sdk::BlockSource *source) {
+    if (mSource != source) { std::lock_guard lock(mCacheMutex); mCache.clear(); }
     mSource = source;
     return source != nullptr;
 }
@@ -184,7 +185,16 @@ bool World::nameMatches(const std::string &fullName, std::string_view query) {
     std::string_view view(fullName);
     const auto colon = view.rfind(':');
     if (colon != std::string_view::npos) view = view.substr(colon + 1);
-    return view.find(query) != std::string_view::npos;
+    // Keep the previous substring matching for generic queries, but treat ore ids exactly.
+    std::string_view wanted(query);
+    if (wanted.starts_with("minecraft:")) wanted.remove_prefix(10);
+    if (wanted=="wood_log") return view=="log"||view=="log2"||view.ends_with("_log")||view.ends_with("_stem");
+    if (wanted=="stone" || wanted=="cobblestone" || wanted=="oak_log" || wanted=="deepslate") return view==wanted;
+    if (wanted.ends_with("_ore")) {
+        if (view == wanted) return true;
+        return !wanted.starts_with("deepslate_") && view.starts_with("deepslate_") && view.substr(10)==wanted;
+    }
+    return !wanted.empty() && view.find(wanted) != std::string_view::npos;
 }
 
 } // namespace

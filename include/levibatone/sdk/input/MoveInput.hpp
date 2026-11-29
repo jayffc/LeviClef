@@ -1,5 +1,7 @@
 #pragma once
 
+#include "levibatone/sdk/Types.hpp"
+#include "levibatone/sdk/Offsets.hpp"
 #include <entt/entt.hpp>
 #include <array>
 #include <cstddef>
@@ -64,20 +66,33 @@ struct MoveInputState {
     std::uint8_t mPad;
 };
 
+} // namespace levibatone::sdk
+
+// Component storage is keyed by the C++ type name, not merely its layout.
+// Match the global component name used in BedrockTools' reference SDK.
 struct MoveInputComponent {
-    MoveInputState mInputState;
-    MoveInputState mRawInputState;
+    levibatone::sdk::MoveInputState mInputState;
+    levibatone::sdk::MoveInputState mRawInputState;
     std::uint8_t mHoldAutoJumpInWaterTicks;
     std::uint8_t mPad[3];
-    Vec2 mMove;
-    Vec2 mLookDelta;
-    Vec2 mInteractDir;
-    Vec3 mDisplacement;
-    Vec3 mDisplacementDelta;
-    Vec3 mCameraOrientation;
-    BedrockBitset<11, std::uint16_t> mFlagValues;
+    levibatone::sdk::Vec2 mMove;
+    levibatone::sdk::Vec2 mLookDelta;
+    levibatone::sdk::Vec2 mInteractDir;
+    levibatone::sdk::Vec3 mDisplacement;
+    levibatone::sdk::Vec3 mDisplacementDelta;
+    levibatone::sdk::Vec3 mCameraOrientation;
+    levibatone::sdk::BedrockBitset<11, std::uint16_t> mFlagValues;
     std::array<bool, 2> mIsPaddling;
 };
+static_assert(sizeof(levibatone::sdk::MoveInputState) == 0x10);
+static_assert(offsetof(levibatone::sdk::MoveInputState, mAnalogMoveVector) == 0x4);
+static_assert(offsetof(MoveInputComponent, mRawInputState) == 0x10);
+static_assert(offsetof(MoveInputComponent, mMove) == 0x24);
+static_assert(offsetof(MoveInputComponent, mFlagValues) == 0x60);
+static_assert(sizeof(MoveInputComponent) == 0x64);
+
+namespace levibatone::sdk {
+using MoveInputComponent = ::MoveInputComponent;
 
 class EntityContext {
 public:
@@ -85,7 +100,9 @@ public:
 
     template <class T>
     T *tryGetComponent() {
-        return mEnTTRegistry.try_get<T>(mEntity);
+        // Read-only registry lookup: never create a component pool inside the game.
+        const auto &existing = mEnTTRegistry;
+        return const_cast<T *>(existing.template try_get<T>(mEntity));
     }
 
     void *&mRegistry;

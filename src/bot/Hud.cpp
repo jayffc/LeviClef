@@ -1,6 +1,8 @@
 #include "Hud.hpp"
 
 #include <cmath>
+#include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -10,25 +12,34 @@
 
 #include "../core/GameActions.hpp"
 #include "../core/GameHooks.hpp"
+#include "../core/NativeSlots23.hpp"
 #include "Bot.hpp"
 #include "Settings.hpp"
 #include "levibatone/Version.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
+#include "levibatone/sdk/input/MoveInput.hpp"
 
 namespace levibatone::bot {
 
 namespace {
 
 constexpr const char *kModuleId = "levibatone.status";
+std::mutex gStatusDrawMutex;
+std::vector<pl::modmenu::DrawCommand> gHudCommands;
+std::vector<std::string> gUiDiagnostics;
+
 constexpr const char *kDebugModuleId = "levibatone.debug";
 constexpr const char *kStopButtonId = "levibatone.stop";
+constexpr const char *kRunButtonId = "leviclef.run";
 constexpr const char *kCommandKey = "command";
 constexpr const char *kShowKey = "show";
 constexpr const char *kFontId = "levibatone.font";
 
-bool gShow = true;
+std::atomic<bool> gShow{true};
 bool gDebugShow = false;
 std::string gLastCommand;
+std::string gDraftCommand;
+std::mutex gCommandUiMutex;
 sdk::Player *gDebugPlayer = nullptr;
 
 std::vector<unsigned char> readFileBytes(const std::string &path) {
@@ -60,21 +71,40 @@ void onConfigChanged(std::string_view moduleId, std::string_view key, std::strin
     if (key != kCommandKey) return;
     // Commands must be prefixed with "!" so a restored config value at game
     // start never auto-triggers the bot; repeated values are ignored.
+    std::lock_guard lock(gCommandUiMutex);
     std::string text(value);
-    if (text.size() < 2 || text[0] != '!') return;
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) text.clear();
+    else text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+    gDraftCommand = text;
+    if (text.size() < 3 || text[0] != '!' || text.back() != ';') {
+        gLastCommand.clear(); return;
+    }
     if (text == gLastCommand) return;
     gLastCommand = text;
-    for (auto &line : Bot::get().executeCommand(text.substr(1))) {
-        Bot::get().log(line);
-    }
+    Bot::get().queueCommand(text.substr(1, text.size()-2));
 }
 
 void onStopButton(std::string_view buttonId, pl::modmenu::ButtonEvent event, float value) {
     (void)buttonId;
     (void)value;
     if (event != pl::modmenu::ButtonEvent::Click) return;
+    std::lock_guard lock(gCommandUiMutex);
     gLastCommand.clear();
-    Bot::get().stop();
+    gDraftCommand.clear();
+    Bot::get().queueCommand("stop");
+}
+
+void onRunButton(std::string_view, pl::modmenu::ButtonEvent event, float) {
+    if (event != pl::modmenu::ButtonEvent::Click) return;
+    std::lock_guard lock(gCommandUiMutex);
+    auto text = gDraftCommand;
+    if (text.size() < 2 || text.front() != '!') return;
+    if (text.back() == ';') {
+        // A complete semicolon command has already been submitted by the callback.
+        return;
+    }
+    Bot::get().queueCommand(text.substr(1));
 }
 
 } // namespace
@@ -90,12 +120,12 @@ bool Hud::enable(const std::string &modId, const std::string &fontPath) {
     if (!pl::modmenu::ModuleBuilder(kModuleId, "LeviBatone")
              .modId(modId)
              .description("Baritone-style pathfinding bot. Type commands prefixed with '!' "
-                          "in the command field, e.g. '!goto 100 64 -200' or '!mine iron_ore'.")
+                          "in the command field, end with semicolon, e.g. '!goto 100 64 -200;' or '!mine iron_ore;'.")
              .defaultEnabled(true)
              .onToggle(onToggle)
              .onConfigChanged(onConfigChanged)
              .config(kShowKey, "Show HUD", pl::modmenu::ConfigType::Toggle, "true")
-             .config(kCommandKey, "Command (prefix '!')", pl::modmenu::ConfigType::Text, "")
+             .config(kCommandKey, "Command (! ... ;)", pl::modmenu::ConfigType::Text, "")
              .registerModule()) {
         return false;
     }
@@ -108,6 +138,11 @@ bool Hud::enable(const std::string &modId, const std::string &fontPath) {
         .onToggle([](std::string_view, bool enabled) { gDebugShow = enabled; })
         .registerModule();
 
+    pl::modmenu::ButtonBuilder(kRunButtonId, "Run command")
+        .modId(modId).moduleId(kModuleId).label("RUN")
+        .androidKeyCode(0).behavior(pl::modmenu::ButtonBehavior::Click)
+        .stylePreset(pl::modmenu::ButtonStylePreset::Accent)
+        .onEvent(onRunButton).registerButton();
     return pl::modmenu::ButtonBuilder(kStopButtonId, "Stop Bot")
         .modId(modId)
         .moduleId(kModuleId)
@@ -120,9 +155,14 @@ bool Hud::enable(const std::string &modId, const std::string &fontPath) {
 }
 
 void Hud::disable() {
+    gShow=false;
+    std::lock_guard lock(gStatusDrawMutex);
+    gHudCommands.clear();gUiDiagnostics.clear();
+    pl::modmenu::unregisterButton(kRunButtonId);
     pl::modmenu::unregisterButton(kStopButtonId);
     pl::modmenu::unregisterModule(kModuleId);
     pl::modmenu::unregisterModule(kDebugModuleId);
+
 }
 
 void Hud::renderDebug(sdk::Player *player) {
@@ -140,6 +180,14 @@ void Hud::renderDebug(sdk::Player *player) {
     line("pos " + std::to_string(pos.x) + " " + std::to_string(pos.y) + " " + std::to_string(pos.z),
          0xFFFFFFFF);
     line("rot pitch " + std::to_string(rot.x) + " yaw " + std::to_string(rot.y), 0xFFFFFFFF);
+
+    if (auto *m = sdk::getMoveInputComponent(player)) {
+        auto vec = [](sdk::Vec2 v) { return std::to_string(v.x) + "," + std::to_string(v.y); };
+        line("V5 MoveInput: FOUND", 0xFF55FF55);
+        line("V5 move " + vec(m->mMove), 0xFF55FFFF);
+        line("V5 raw " + vec(m->mRawInputState.mAnalogMoveVector), 0xFF55FFFF);
+        line("V5 input " + vec(m->mInputState.mAnalogMoveVector), 0xFF55FFFF);
+    } else line("V5 MoveInput: unavailable", 0xFFFF5555);
 
     // State vector component: pos at +0, then two more Vec3s (old pos / velocity?).
     if (auto *component = *reinterpret_cast<void ***>(
@@ -202,6 +250,31 @@ void Hud::renderDebug(sdk::Player *player) {
     pl::modmenu::submitDrawCommands(kDebugModuleId, commands);
 }
 
+void Hud::renderUiStatus(){
+    // Called by both the player tick and client update. Use the same module as
+    // the working main HUD and never dereference player memory on the UI path.
+    if(!gShow)return;
+    auto diagnostics=Bot::get().uiDiagnostics();
+    auto nativeStatus=core::v23::status();
+    auto nativeOutput=core::v23::outputStatus();
+    std::lock_guard lock(gStatusDrawMutex);
+    if(!gShow)return;
+    if(!diagnostics.empty())gUiDiagnostics=std::move(diagnostics);
+    auto commands=gHudCommands;
+    float y=400.0f;
+    auto append=[&](const std::string& text,std::uint32_t color){
+        constexpr std::size_t width=68;
+        for(std::size_t start=0;start<text.size();start+=width){
+            commands.push_back(textLine(12.0f,y,text.substr(start,width),color));
+            y+=14.0f;
+        }
+    };
+    append(nativeStatus,0xFF55FFFF);
+    append(nativeOutput,0xFF55FFFF);
+    for(const auto& line:gUiDiagnostics)append(line,0xFFFFFF55);
+    pl::modmenu::submitDrawCommands(kModuleId,commands);
+}
+
 void Hud::tick(sdk::Player *player) {
     gDebugPlayer = player;
     renderDebug(player);
@@ -211,7 +284,7 @@ void Hud::tick(sdk::Player *player) {
     const auto *goal = bot.goal();
     const auto snap = bot.executorSnapshot();
 
-    std::string status = std::string("LeviBatone ") + std::string(Version);
+    std::string status = std::string("LeviClef V40 / ") + std::string(Version);
     status += " - " + bot.modeLabel();
     if (bot.mode() != Bot::Mode::Idle && !bot.executorHasPath() && goal) {
         status += " (finding path)";
@@ -220,7 +293,7 @@ void Hud::tick(sdk::Player *player) {
     std::string line2 = "path " + std::to_string(snap.edgeIndex) + "/" + std::to_string(snap.edgeCount);
     if (snap.breaking) line2 += " | breaking";
     if (snap.placing) line2 += " | placing";
-    if (bot.mode() == Bot::Mode::Mine) {
+    if (bot.mode() == Bot::Mode::Mine || bot.minedCount() > 0) {
         line2 += " | mined " + std::to_string(bot.minedCount());
         if (bot.mineRemaining() > 0) line2 += "/" + std::to_string(bot.mineRemaining());
     }
@@ -244,7 +317,11 @@ void Hud::tick(sdk::Player *player) {
             " sprint:" + (settings.getBool("allowSprint") ? "on" : "off"),
         0xFFAAAAAA));
 
-    pl::modmenu::submitDrawCommands(kModuleId, commands);
+    {
+        std::lock_guard lock(gStatusDrawMutex);
+        gHudCommands=std::move(commands);
+    }
+    renderUiStatus();
 }
 
 }

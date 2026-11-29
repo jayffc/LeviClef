@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -12,8 +13,12 @@
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Executor.hpp"
+#include "AimController.hpp"
+#include "SurvivalTasks.hpp"
+#include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 
+namespace levibatone::sdk { class ClientInstance; }
 namespace levibatone::bot {
 
 using sdk::BlockPos;
@@ -34,12 +39,14 @@ public:
 
     // Game-thread entry points (called from the pre-tick hook).
     void onTick(sdk::Player *player);
+    void onClientUiTick(sdk::ClientInstance* client);
     void onWorldLeft();
 
     // Command surface. Returns feedback lines for the HUD.
     std::vector<std::string> executeCommand(const std::string &line);
 
     void stop();
+    void queueCommand(std::string command);
     void log(std::string text);
 
     Mode mode() const { return mMode; }
@@ -50,21 +57,50 @@ public:
     int minedCount() const { return mMinedCount; }
     int mineRemaining() const { return mMineRemaining; }
     std::vector<Message> messages();
+    std::vector<std::string> uiDiagnostics();
     std::string miningTarget() const;
     void setBuildDir(const std::filesystem::path &dir) { mBuildDir = dir; }
 
 private:
     Bot() = default;
+    std::mutex mV23TickMutex;
+    std::chrono::steady_clock::time_point mV23LastTick{},mV23LastUi{};
+    std::thread::id mV23TickThread;
+    bool mV23NativeTried=false,mV23UiPulseLogged=false;
+    int mV23CraftNativeWait=0;
+    std::string mV24LastUi="not started";
+    std::string mV30LastUiFailure="none";
+    bool mV24SkipNativeRecipe=false;
 
+
+    void tickImpl(sdk::Player *player);
     void requestPath(sdk::Player *player);
     void adoptPendingPath();
     void requestScan(const BlockPos &feet);
-    void adoptPendingScan(const BlockPos &feet);
+    void adoptPendingScan(const BlockPos &feet, sdk::Player *player);
     void pickScanGoal(const std::vector<BlockPos> &matches, const BlockPos &feet);
     void updateFollowGoal(sdk::Player *player);
     void onPathFinished(sdk::Player *player);
     bool blacklisted(const BlockPos &pos) const;
     void beginDirectBreak(const BlockPos &pos);
+    bool beginTerrain14(sdk::Player*,const BlockPos&);
+    bool clearV36Cover(sdk::Player*,const BlockPos&);
+    bool beginV16Explore(sdk::Player* player);
+    void trackV36RouteProgress(const BlockPos& feet);
+    void rememberV36Station(const BlockPos& position,const std::string& item);
+    std::optional<Goal> mV36RouteGoal;
+    double mV36BestRouteDistance=0;
+    std::vector<std::pair<BlockPos,BlockPos>> mV36BlockedEdges;
+    std::vector<std::pair<BlockPos,std::string>> mV36Stations;
+    void retryV16Route(sdk::Player* player,const std::string& reason);
+    bool mV16Explore=false;
+    int mV16PathDelay=0;
+    std::vector<BlockPos> mV16Visited;
+    std::optional<BlockPos> mV16AvoidStart,mV16AvoidDest;
+    bool mV16InventoryAuto=true;
+    bool mV14RouteDig=false;
+    int mV14RouteBlocks=0;
+    std::optional<BlockPos> mV14EdgeDest;
 
     // Builder (.mcstructure) state machine.
     struct BuildCell {
@@ -77,6 +113,10 @@ private:
     void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
+    std::mutex mCommandMutex;
+    std::vector<std::string> mCommands;
+    bool mDebugRequested = false;
+    int mRouteFailures = 0;
     Mode mMode = Mode::Idle;
     std::optional<Goal> mGoal;
     std::string mMineTarget;
@@ -91,6 +131,108 @@ private:
     std::vector<BlockPos> mBlacklist;
     std::optional<BlockPos> mDirectBreakTarget;
     int mDirectBreakTicks = 0;
+    int mV6AimWaitTicks = 0;
+    AimController mV7Aim;
+    std::optional<BlockPos> mV8Breaking;
+    void *mV8BreakMode = nullptr;
+    bool mV8WaitForBlock = false;
+    int mV8ConfirmTicks = 0;
+    std::uint8_t mV8Face = 0;
+    std::uint32_t mV9StopBaseline = 0;
+    void cancelV8Break(bool callNative);
+    std::optional<BlockPos> mV10Pickup;
+    bool mV10Finish = false;
+    int mV10PickupTicks = 0;
+    bool mV10PressLogged = false;
+    sdk::Player* mV13CommandPlayer=nullptr;
+    bool mV13Live=false, mV13ProbeOk=false;
+    v13::Snapshot mV13Inventory;
+    std::string mV13Drop;
+    int mV13DropBaseline=-1;
+    bool refreshV13(sdk::Player* player,std::string& error);
+    v12::Hotbar mV12Hotbar{};
+    v12::Stock mV12Stock;
+    bool mV12AutoTool=false, mV12Selected=false;
+    int mV12ToolDelay=0, mV12Slot=0, mV12UiWait=0;
+    int mV12Fight=0, mV12FightDelay=0;
+    bool mV12FightHeld=false;
+    void tickV12Input();
+    bool mV11Primed = false, mV11StartSeen = false;
+    int mV11Warmup = 0, mV11HeldTicks = 0, mV11Retries = 0;
+    std::uint32_t mV11StartBaseline = 0;
+    int mV17AimFailures = 0;
+    int mV17AimStableTicks = 0;
+    int mV18Elapsed=0, mV18Failures=0;
+    int mV19AimTicks=0, mV19Settle=0;
+    std::optional<PlaceTask> mV19TorchSupport;
+    std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;
+    std::vector<std::string> advanceV19Supply(const std::string&,int,int);
+    std::optional<v12::Need> mV20Wait;
+    int mV20Expected=0,mV20Poll=0,mV20ClickPhase=0,mV20ClickTicks=0,mV20ClickX=0,mV20ClickY=0;
+    std::optional<BlockPos> mV20LastTorch;
+    void resetV20Wait();
+    void tickV20Wait(sdk::Player*);
+    int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
+    std::string mV21Query;
+    std::optional<BlockPos> mV21Station;
+    std::optional<PlaceTask> mV21Place;
+    std::string mV21PlaceItem;
+    int mV21PlacePhase=0,mV21PlaceTicks=0;
+    AimController mV21PlaceAim;
+    int tickV37Hotbar(sdk::Player*,const std::string&);
+    int mV37HotbarPhase=0,mV37HotbarTicks=0;
+    std::string mV37HotbarItem,mV39EvictItem;
+    bool mV39Evicting=false;
+    v12::Stock mV39HotbarBefore;
+    bool beginV21Place(sdk::Player*,const PlaceTask&,const std::string&);
+    int tickV21Place(sdk::Player*);
+    void resetV21Place();
+    bool tickV21Craft(sdk::Player*);
+    bool tickV22Smelt(sdk::Player*);
+    bool tickV28Hunt(sdk::Player*);
+    int mV28HuntTicks=0,mV28HuntLost=0;
+    void* mV28Target=nullptr; // identity comparison only; never dereferenced across ticks
+    std::optional<BlockPos> mV28LastAnimal;
+    AimController mV28HuntAim;
+    void resetV22Smelt();
+    int mV36DrainTicks=0;
+    int mV22Phase=0,mV22Ticks=0,mV22Next=0,mV22WaitTicks=0,mV22Before=0;
+    int mV22Input=0,mV22Fuel=0,mV22Wanted=0,mV22Baseline=0;
+    bool mV22Shift=false;
+    std::string mV22Raw,mV22Transfer;
+    v12::Stock mV22StockBefore;
+    std::optional<BlockPos> mV22Furnace;
+    AimController mV22Aim;
+    bool tickV21Combat(sdk::Player*);
+    void resetV21Combat();
+    bool mV21Combat=false;
+    int mV21CombatPoll=0,mV21CombatTicks=0,mV21CombatSwing=0,mV21CombatSlot=0;
+    AimController mV21CombatAim;
+
+    std::vector<BlockPos> mV18FailedOres;
+    void failV18Break(sdk::Player*, const BlockPos&, const std::string&);
+    std::optional<BlockPos> mV18DropPos;
+    std::vector<BlockPos> mV18PickupChoices;
+    bool mV37PickupSearching=false;
+    int mV18PickupWait=0, mV18PickupAttempts=0, mV18PickupBaseline=-1;
+    bool nextV18Pickup(sdk::Player*);
+    bool planV26Pickup(sdk::Player*,const BlockPos&);
+    int mV26PickupCuts=0;
+    bool mV26PickupReplan=false;
+    bool mV26FloorBreak=false;
+    int mV26LandingWait=0;
+    std::optional<BlockPos> mV26PendingPickup;
+    bool safeV26Mine(sdk::Player*,const BlockPos&);
+    void resetV26Landing(){mV26FloorBreak=false;mV26LandingWait=0;mV26PendingPickup.reset();}
+    bool mV18Torches=true, mV18TorchRequested=false;
+    std::optional<BlockPos> mV18TorchPos, mV18LastFeet;
+    int mV18TorchSteps=0, mV18TorchPhase=0, mV18TorchTicks=0, mV18TorchSlot=0, mV18TorchCooldown=0;
+    AimController mV18TorchAim;
+    void resetV18Torch();
+    bool tickV18Torch(sdk::Player*,const BlockPos&);
+    void beginV10Pickup(sdk::Player*, const BlockPos&);
+    void tickV10Pickup(sdk::Player*);
+    void finishV10Pickup(sdk::Player* player,bool reached);
     std::atomic<std::uint32_t> mGeneration{0};
 
     // Builder state.
@@ -110,7 +252,18 @@ private:
         bool valid = false;
         std::vector<BlockPos> matches;
         bool exhausted = false;
+        int radius = 0, checked = 0, hiddenMatches = 0;
     };
+    struct IncrementalScan {
+        std::uint32_t generation = 0;
+        BlockPos origin{0,0,0};
+        std::string target;
+        Mode mode = Mode::Idle;
+        int radius = 4, r = 1, x = -1, y = -1, z = -1, checked = 0;
+        int firstMatchShell = -1, hiddenMatches = 0;
+        ScanResult result;
+    };
+    std::optional<IncrementalScan> mScanState;
     std::mutex mScanMutex;
     std::optional<ScanResult> mPendingScan;
     std::atomic<bool> mScanComputing{false};

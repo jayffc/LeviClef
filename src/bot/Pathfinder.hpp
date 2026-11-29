@@ -1,8 +1,10 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
+#include <utility>
 
 #include "levibatone/sdk/Types.hpp"
 
@@ -62,6 +64,10 @@ struct Path {
 class Pathfinder {
 public:
     struct Budget {
+        std::optional<BlockPos> avoidFirst;
+        std::vector<std::pair<BlockPos,BlockPos>> avoidEdges;
+        bool bridgeTerrain = false;
+        bool digTerrain = false; // opt-in per search, never for pickup
         int maxNodes = 15000;
         int timeoutMs = 300;
         int failureTimeoutMs = 1500;

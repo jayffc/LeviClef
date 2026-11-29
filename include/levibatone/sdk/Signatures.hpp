@@ -26,6 +26,17 @@ enum class SignatureId : std::uint16_t {
     ActorFetchNearbyActorsSorted,
     BlockSourceGetBlock,
     LocalPlayerApplyTurnDelta,
+    V13ItemStackRawName,
+    V23ContainerOpen,
+    V23ContainerDtor,
+    V23GetStack,
+    V23AutoPlace,
+    V29SelectedInfo,
+    V29SelectSlot,
+    V33VisualStack,
+    V33RecipeSelect,
+    V34AutoCraft,
+    V35RecipeSlot,
     Count,
 };
 

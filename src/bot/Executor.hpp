@@ -5,6 +5,7 @@
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Pathfinder.hpp"
+#include "AimController.hpp"
 
 namespace levibatone::bot {
 
@@ -62,6 +63,7 @@ private:
 
     void executeEdge(sdk::Player *player, const PathEdge &edge, const sdk::Vec3 &pos);
 
+    sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced
     std::shared_ptr<const Path> mPath;
     std::size_t mEdgeIndex = 0;
     Act mAct = Act::Move;
@@ -71,6 +73,8 @@ private:
     int mEdgeTicks = 0;
     int mStuckTicks = 0;
     sdk::Vec3 mLastPosition{0, 0, 0};
+    AimController mV14WalkAim;
+    bool mV14WalkAimFailed=false;
     bool mBreakingNow = false;
     bool mPlacingNow = false;
 };

@@ -5,7 +5,9 @@
 
 #include "../core/GameActions.hpp"
 #include "Settings.hpp"
+#include "PlayerPosition.hpp"
 #include "World.hpp"
+#include "Terrain14.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 
 namespace levibatone::bot {
@@ -28,9 +30,9 @@ std::uint8_t faceTowards(const sdk::Vec3 &eye, const sdk::Vec3 &center) {
     const float dy = center.y - eye.y;
     const float dz = center.z - eye.z;
     const float ax = std::abs(dx), ay = std::abs(dy), az = std::abs(dz);
-    if (ay >= ax && ay >= az) return dy > 0 ? 1 : 0;
-    if (az >= ax) return dz > 0 ? 3 : 2;
-    return dx > 0 ? 5 : 4;
+    if (ay >= ax && ay >= az) return dy > 0 ? 0 : 1;
+    if (az >= ax) return dz > 0 ? 2 : 3;
+    return dx > 0 ? 4 : 5;
 }
 
 float distance(const sdk::Vec3 &a, const sdk::Vec3 &b) {
@@ -58,6 +60,7 @@ Executor::Snapshot Executor::snapshot() const {
 }
 
 void Executor::setPath(std::shared_ptr<const Path> path) {
+    mV14WalkAim=AimController{};mV14WalkAimFailed=false;
     mPath = std::move(path);
     mEdgeIndex = 0;
     mAct = Act::Move;
@@ -68,11 +71,9 @@ void Executor::setPath(std::shared_ptr<const Path> path) {
 }
 
 void Executor::reset(sdk::Player *player) {
-    if (player && mPath && mEdgeIndex < mPath->edges.size()) {
-        // Release an in-progress destroy so the game does not keep mining.
-        stopBreaking(player, mPath->edges[mEdgeIndex].toBreak.empty()
-                                 ? mPath->edges[mEdgeIndex].dest
-                                 : mPath->edges[mEdgeIndex].toBreak[mActionIndex]);
+    if (player && mBreakingNow && mPath && mEdgeIndex < mPath->edges.size()) {
+        const auto &blocks = mPath->edges[mEdgeIndex].toBreak;
+        if (mActionIndex < blocks.size()) stopBreaking(player, blocks[mActionIndex]);
     }
     if (player) clearInput(player);
     mPath.reset();
@@ -85,8 +86,14 @@ void Executor::reset(sdk::Player *player) {
 }
 
 bool Executor::applyInput(sdk::Player *player, const Input &input) {
+    // Start in observation-only mode. Enable only after manual input is verified.
+    if (!Settings::get().getBool("v5MoveEnabled", true) && mInputOwner != player) return false;
     auto *move = sdk::getMoveInputComponent(player);
     if (!move) return false;
+    mInputOwner = player;
+    const float sx = Settings::get().getDouble("v4StrafeSign", 1) < 0 ? -1.f : 1.f;
+    const float sy = Settings::get().getDouble("v4ForwardSign", 1) < 0 ? -1.f : 1.f;
+    const sdk::Vec2 analog{sx * input.analogX, sy * input.analogY};
 
     const auto set = [](sdk::MoveInputState &state, sdk::MoveInputFlag flag, bool value) {
         sdk::setFlag(state, flag, value);
@@ -99,18 +106,22 @@ bool Executor::applyInput(sdk::Player *player, const Input &input) {
         set(*state, sdk::MoveInputFlag::JumpDown, input.jump);
         set(*state, sdk::MoveInputFlag::SneakDown, input.sneak);
         set(*state, sdk::MoveInputFlag::SprintDown, input.sprint);
-        state->mAnalogMoveVector = {input.analogX, input.analogY};
+        state->mAnalogMoveVector = analog;
     }
+    // Experimental: this field exists in the supplied 1.26.60 SDK layout.
+    if (Settings::get().getBool("v4WriteMove", true)) move->mMove = analog;
     return true;
 }
 
 void Executor::clearInput(sdk::Player *player) {
-    applyInput(player, Input{});
+    if (!mInputOwner) return;
+    if (mInputOwner == player) applyInput(player, Input{});
+    mInputOwner = nullptr;
 }
 
 void Executor::lookAt(sdk::Player *player, const sdk::Vec3 &target, float maxStepYaw, float maxStepPitch) {
     if (!core::actions.applyTurnDelta) return;
-    const sdk::Vec3 eye{player->position().x, player->position().y + kEyeHeight, player->position().z};
+    const auto eye = eyePosition(player->position());
     const float dx = target.x - eye.x;
     const float dy = target.y - eye.y;
     const float dz = target.z - eye.z;
@@ -129,7 +140,7 @@ bool Executor::lookBlock(sdk::Player *player, const BlockPos &pos) {
     if (!core::actions.applyTurnDelta) return false;
     const sdk::Vec3 center = sdk::blockCenter(pos);
     lookAt(player, center, 45.0f, 40.0f);
-    const sdk::Vec3 eye{player->position().x, player->position().y + kEyeHeight, player->position().z};
+    const auto eye = eyePosition(player->position());
     return distance(eye, center) <= kBlockReach;
 }
 
@@ -138,7 +149,7 @@ bool Executor::breakBlock(sdk::Player *player, const BlockPos &pos, bool *instan
     auto startDestroy = core::actions.startDestroy.load(std::memory_order_acquire);
     if (!mode || !startDestroy) return false;
     if (!lookBlock(player, pos)) return false;
-    const sdk::Vec3 eye{player->position().x, player->position().y + kEyeHeight, player->position().z};
+    const auto eye = eyePosition(player->position());
     const std::uint8_t face = faceTowards(eye, sdk::blockCenter(pos));
     bool destroyed = false;
     const bool result = startDestroy(mode, &pos, face, &destroyed);
@@ -291,18 +302,37 @@ void Executor::executeEdge(sdk::Player *player, const PathEdge &edge, const sdk:
         break;
     }
 
-    lookAt(player, {center.x, center.y + (edge.kind == PathEdge::Kind::Descend ? -0.6f : 0.2f), center.z});
+    if(Settings::get().getBool("v14LookWalk",true)&&core::actions.applyTurnDelta&&!mV14WalkAimFailed&&horizontal>.15f){
+        const auto eye=eyePosition(player->position());
+        auto desired=AimController::angles(eye,{center.x,eye.y,center.z});
+        auto turn=mV14WalkAim.tick(player->rotation(),desired);
+        if(turn.state==AimController::State::Failed)mV14WalkAimFailed=true;
+        else if(turn.delta.x!=0||turn.delta.y!=0)core::actions.applyTurnDelta(player,turn.delta);
+    }
+    // V4: walk in camera-relative coordinates.
+    // Minecraft yaw zero faces +Z; positive local X means left (+X at yaw zero).
+    if (edge.kind != PathEdge::Kind::Pillar) {
+        const float yaw = player->rotation().y * (3.14159265f / 180.f);
+        const float scale = horizontal > 0.0001f ? std::min(1.f, horizontal * 2.f) / horizontal : 0.f;
+        const float f = (-dx * std::sin(yaw) + dz * std::cos(yaw)) * scale;
+        const float l = ( dx * std::cos(yaw) + dz * std::sin(yaw)) * scale;
+        input.analogX = l;
+        input.analogY = f;
+        input.forward = f > .10f; input.back = f < -.10f;
+        input.left = l > .10f; input.right = l < -.10f;
+        input.sprint = false; // controlled diagnostic walking speed
+    }
     applyInput(player, input);
 }
 
 void Executor::tick(sdk::Player *player) {
     if (!player) return;
-    if (!mPath) {
+    if (!mPath || !Settings::get().getBool("v5MoveEnabled", true)) {
         clearInput(player);
         return;
     }
 
-    const sdk::Vec3 pos = player->position();
+    const sdk::Vec3 pos = feetPosition(player->position());
     const World &world = World::get();
 
     if (mEdgeIndex >= mPath->edges.size()) {
@@ -310,11 +340,14 @@ void Executor::tick(sdk::Player *player) {
         return;
     }
 
-    const PathEdge &edge = mPath->edges[mEdgeIndex];
     const BlockPos feet = feetBlock(pos);
 
     // Advance over reached destinations.
     while (mEdgeIndex < mPath->edges.size() && feet == mPath->edges[mEdgeIndex].dest) {
+        const auto& done=mPath->edges[mEdgeIndex];
+        if(mEdgeIndex+1==mPath->edges.size() && done.kind==PathEdge::Kind::Walk && !done.jump){
+            auto c=sdk::blockCenter(done.dest);if(std::hypot(pos.x-c.x,pos.z-c.z)>.32f)break;
+        }
         ++mEdgeIndex;
         mAct = Act::Move;
         mActionIndex = 0;
@@ -327,6 +360,7 @@ void Executor::tick(sdk::Player *player) {
         return;
     }
 
+    const PathEdge &edge = mPath->edges[mEdgeIndex];
     // Stuck detection: no meaningful movement for 20 ticks triggers a replan
     // upstream (the Bot drops the path when stuckTicks grows past a threshold).
     const float moved = distance(pos, mLastPosition);
@@ -340,19 +374,30 @@ void Executor::tick(sdk::Player *player) {
     ++mEdgeTicks;
     const int timeout = static_cast<int>(edge.cost) * 4 +
                         Settings::get().getInt("movementTimeoutTicks", 100);
-    if (mEdgeTicks > timeout || mStuckTicks > 20) {
+    if (mEdgeTicks > timeout || mStuckTicks > 60) {
         reset(player);
         return;
     }
 
     // Off-path recovery: the feet block is neither the previous destination nor
     // the current one — drop the path and let the Bot replan.
-    const bool onTrack = feet == edge.dest || feet.x == edge.dest.x || feet.z == edge.dest.z;
+    const BlockPos origin = mEdgeIndex == 0 ? mPath->start : mPath->edges[mEdgeIndex-1].dest;
+    const bool onTrack = feet.x >= std::min(origin.x,edge.dest.x)-1 &&
+                         feet.x <= std::max(origin.x,edge.dest.x)+1 &&
+                         feet.z >= std::min(origin.z,edge.dest.z)-1 &&
+                         feet.z <= std::max(origin.z,edge.dest.z)+1;
     if (!onTrack && mEdgeTicks > 5) {
         reset(player);
         return;
     }
 
+    // Recheck the actual destination immediately before emitting movement.
+    // A flood or newly loaded chunk invalidates a previously safe edge.
+    const int lo=std::min(origin.y,edge.dest.y),hi=std::max(origin.y,edge.dest.y)+1;
+    for(int y=lo;y<=hi;++y){
+        if(terrain14::hazard(world,{edge.dest.x,y,edge.dest.z})){reset(player);return;}
+    }
+    if(terrain14::hazard(world,{edge.dest.x,edge.dest.y-1,edge.dest.z})){reset(player);return;}
     executeEdge(player, mPath->edges[mEdgeIndex], pos);
 }
 

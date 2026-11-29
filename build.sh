@@ -43,23 +43,26 @@ clang++ -std=c++20 -shared -fPIC -O0 -w \
     -Wl,-soname,libpreloader.so \
     -o "$OUT_DIR/libpreloader.so" "$OUT_DIR/preloader_stub.cpp"
 
-clang++ -std=c++20 -shared -fPIC -O2 -w \
-    -fno-rtti -fexceptions \
-    -fvisibility=hidden -fvisibility-inlines-hidden \
-    -DFMT_HEADER_ONLY=1 \
-    -DENTT_PACKED_PAGE=128 -DENTT_SPARSE_PAGE=2048 \
-    -Iinclude -Isrc \
-    -Ithird_party/fmt/include \
-    -Ithird_party/entt/src \
-    -I"$PRELOADER_INCLUDE" \
-    $SOURCES \
-    -L"$OUT_DIR" -lpreloader \
-    -llog -lz \
-    -Wl,--gc-sections \
-    -Wl,--unresolved-symbols=ignore-all \
-    -Wl,-z,max-page-size=16384 \
-    -o "$OUT_DIR/$SO_NAME"
-
+# Compile translation units sequentially; lower optimization for mobile RAM.
+mkdir -p "$OUT_DIR/objects"
+objects=()
+while IFS= read -r source; do
+    object="$OUT_DIR/objects/${source#src/}.o"
+    mkdir -p "$(dirname "$object")"
+    echo "Compiling $source"
+    clang++ -std=c++20 -fPIC -O0 -w -fno-rtti -fexceptions \
+        -fvisibility=hidden -fvisibility-inlines-hidden \
+        -DFMT_HEADER_ONLY=1 -DENTT_PACKED_PAGE=128 -DENTT_SPARSE_PAGE=2048 \
+        -Iinclude -Isrc -Ithird_party/fmt/include -Ithird_party/entt/src \
+        -I"$PRELOADER_INCLUDE" -c "$source" -o "$object"
+    objects+=("$object")
+done < <(find src -name '*.cpp' ! -name 'test_*.cpp' | sort)
+clang++ -shared -fPIC "${objects[@]}" -L"$OUT_DIR" -lpreloader -llog -lz -ldl \
+    -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all \
+    -Wl,-z,max-page-size=16384 -o "$OUT_DIR/$SO_NAME"
+if patchelf --print-needed "$OUT_DIR/$SO_NAME" | grep -Fxq libz.so.1; then
+    patchelf --replace-needed libz.so.1 libz.so "$OUT_DIR/$SO_NAME"
+fi
 # Own symbols must all be defined; only preloader/system symbols may stay UND.
 if readelf --dyn-syms -W "$OUT_DIR/$SO_NAME" | awk '$7=="UND" {print $8}' | grep -q levibatone; then
     echo "error: undefined levibatone symbols:" >&2

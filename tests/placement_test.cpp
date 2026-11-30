@@ -129,7 +129,7 @@ void stationApproachTests(){
 }
 void foodSearchTests(){
  testworld::reset();auto& huntWorld=World::get();
- const BlockPos hunter{0,0,0};const sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
+ const BlockPos hunter{0,0,0};const levibatone::sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
  CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
  testworld::put({2,1,0},"stone"); // Mob reported across a solid wall.
  CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));

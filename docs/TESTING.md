@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.6-dev**.
+This document describes the experimental development branch through **1.6.7-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -172,3 +172,24 @@ block into water remain rejected. This is not deep-water swimming support.
 World/Pathfinder tests cover opt-in shallow crossings and unsafe water rejection;
 region tests cover unique destinations and negative chunk coordinates. Device
 verification remains necessary for actual water movement and hunting behavior.
+
+
+## 1.6.7-dev progression and portal expansion
+
+Local regression coverage includes dimension-dependent next steps, existing
+higher-tier equipment, hunting drop profiles, ten-obsidian frame geometry,
+construction materials, protected portal cells in pathfinding, End ring geometry,
+workstation-use avoidance and eye insertion verification rules, actor-result buffer release and
+packaged third-party license notices. Seven production C++ test programs run
+under ASan/UBSan, followed by Python packaging tests.
+
+The read-only dimension getter evidence is recorded in
+[dimension-arm64.json](abi/dimension-arm64.json). The actor-query ownership adapter
+uses the game library's allocator pair, following the credited BedrockTools
+reference; actor queries are disabled if its deallocator is unavailable.
+
+Device validation is still required: frame construction on ordinary flat ground,
+portal ignition and return travel, recipe/furnace regression, mob type filtering,
+food consumption, full inventory recovery and End frame insertion. These tests
+and the Android build do not prove a complete successful Minecraft playthrough.
+No stronghold locator or dragon combat routine is included.

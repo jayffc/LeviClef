@@ -1,0 +1,16 @@
+{
+  "binary_sha256": "6c7b409d832e182537c0b1dbb8cc3c92f60b7795db7ea5e9f626fb6d6cb8c77f",
+  "dimension_id_getter": "0x10b3ebd4",
+  "getter_bytes": "00 70 41 b9 c0 03 5f d6",
+  "disassembly": ["ldr w0, [x0, #0x170]", "ret"],
+  "dimension_id_offset": "0x170",
+  "primary_vtables": {
+    "OverworldDimension": "0x137e2ba8",
+    "NetherDimension": "0x137e28a0",
+    "TheEndDimension": "0x137e2eb0"
+  },
+  "getter_vtable_slot": 4,
+  "bedrocktools_reference": "cc577aa0c167c3b4bf8fa315214865cc64ad2c7c",
+  "bedrocktools_blocksource_dimension_slot": 19,
+  "note": "Read-only getter layout evidence. No new hook or game memory write. Device behavior still needs verification."
+}

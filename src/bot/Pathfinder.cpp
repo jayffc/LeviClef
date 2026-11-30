@@ -72,9 +72,9 @@ struct MovementCandidate {
 
 const Settings &settings() { return Settings::get(); }
 
-thread_local bool digTerrain14=false, bridge21=false, shallowWaterAllowed=false;
+thread_local bool digTerrain14=false, bridge21=false, shallowWaterAllowed=false, leavesOnly=false;
 double breakCost(const World &world, const BlockPos &pos) {
-    if (!digTerrain14 || !settings().getBool("allowBreak") || !terrain14::diggable(world,pos)) return kCostInf;
+    if (!digTerrain14 || !settings().getBool("allowBreak") || !terrain14::diggable(world,pos) || (leavesOnly&&!terrain14::leaves(terrain14::name(world,pos)))) return kCostInf;
     double cost = 5.0 + settings().getDouble("blockBreakAdditionalPenalty", 2.0);
     const void *block = world.getBlock(pos);
     if (block) {
@@ -554,7 +554,7 @@ namespace { Pathfinder::Stats gLastStats; }
 Pathfinder::Stats Pathfinder::lastStats() { return gLastStats; }
 
 std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const Goal &goal, const Budget &budget) {
-    struct Scope {bool old,oldBridge,oldWater; ~Scope(){digTerrain14=old;bridge21=oldBridge;shallowWaterAllowed=oldWater;}} scope{digTerrain14,bridge21,shallowWaterAllowed};digTerrain14=budget.digTerrain;bridge21=budget.bridgeTerrain;shallowWaterAllowed=budget.allowShallowWater;
+    struct Scope {bool old,oldBridge,oldWater,oldLeaves; ~Scope(){digTerrain14=old;bridge21=oldBridge;shallowWaterAllowed=oldWater;leavesOnly=oldLeaves;}} scope{digTerrain14,bridge21,shallowWaterAllowed,leavesOnly};digTerrain14=budget.digTerrain;bridge21=budget.bridgeTerrain;shallowWaterAllowed=budget.allowShallowWater;leavesOnly=budget.leavesOnly;
     const auto startTime = std::chrono::steady_clock::now();
     const auto elapsedMs = [&] {
         return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(

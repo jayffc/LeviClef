@@ -6,12 +6,13 @@ inline std::string_view name(const World& w, const BlockPos& p) {
     auto b=w.getBlock(p);auto n=b?static_cast<const sdk::Block*>(b)->fullName():nullptr;
     if(!n)return {};std::string_view v(*n);if(v.starts_with("minecraft:"))v.remove_prefix(10);return v;
 }
+inline bool leaves(std::string_view n){return n=="leaves"||n=="leaves2"||n.ends_with("_leaves");}
 inline bool disposable(std::string_view n){
     return n=="snow_layer"||n=="short_grass"||n=="tall_grass"||n=="tallgrass"||
         n=="grass"||n=="fern"||n=="large_fern"||n=="dead_bush"||n=="deadbush";
 }
 inline bool natural(std::string_view n){
-    if(disposable(n)||n=="snow")return true;
+    if(disposable(n)||leaves(n)||n=="snow")return true;
     for(auto k:{"stone","granite","diorite","andesite","deepslate","cobbled_deepslate","tuff","calcite","dirt","grass_block","coarse_dirt","cobblestone","netherrack","blackstone","basalt","smooth_basalt","end_stone"})if(n==k)return true;return false;
 }
 inline bool hazard(const World& w,const BlockPos& p){
@@ -34,7 +35,7 @@ inline bool diggable(const World& w,const BlockPos& p){
 // A vertical cut is a single-block descent, never an unverified shaft.
 inline bool fullSupport26(const World& w,const BlockPos& p){
     auto n=name(w,p);
-    return w.canWalkOn(p)&&(natural(n)||n=="bedrock"||n=="obsidian"||n=="ancient_debris"||n.ends_with("_ore"));
+    return !leaves(n)&&w.canWalkOn(p)&&(natural(n)||n=="bedrock"||n=="obsidian"||n=="ancient_debris"||n.ends_with("_ore"));
 }
 inline bool safeVertical26(const World& w,const BlockPos& feet,const BlockPos& target){
     if(target.x!=feet.x||target.z!=feet.z||target.y!=feet.y-1)return false;

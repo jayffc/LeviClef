@@ -127,6 +127,23 @@ void stationApproachTests(){
  testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
 }
+void leafRouteTests(){
+ testworld::reset();auto& world=World::get();
+ CHECK(terrain14::leaves("oak_leaves")&&terrain14::leaves("leaves2"));
+ CHECK(!terrain14::leaves("oak_log"));
+ for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"oak_leaves");
+ CHECK(terrain14::diggable(world,{1,0,0}));
+ CHECK(!terrain14::fullSupport26(world,{1,0,0})); // Do not rely on decaying foliage as a new scaffold support.
+ Goal goal;goal.type=Goal::Type::Block;goal.x=2;
+ Pathfinder::Budget b;b.maxNodes=2048;b.timeoutMs=b.failureTimeoutMs=200;b.digTerrain=true;b.leavesOnly=true;
+ auto path=Pathfinder::calculate({0,0,0},goal,b);CHECK(path&&path->complete);
+ CHECK(std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return !e.toBreak.empty();}));
+ for(const auto& e:path->edges)for(auto p:e.toBreak)CHECK(terrain14::leaves(terrain14::name(world,p)));
+ for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
+ path=Pathfinder::calculate({0,0,0},goal,b);CHECK(!path||!path->complete);
+ b.leavesOnly=false;path=Pathfinder::calculate({0,0,0},goal,b);CHECK(path&&path->complete);
+ testworld::reset();
+}
 void foodSearchTests(){
  testworld::reset();auto& huntWorld=World::get();
  const BlockPos hunter{0,0,0};const levibatone::sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
@@ -212,4 +229,4 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

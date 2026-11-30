@@ -801,7 +801,7 @@ void Bot::requestPath(sdk::Player *player) {
     if(mEndTravelling||mPortalBuildTravelling)budget.digTerrain=false;
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
     if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
-    if(mMode==Mode::Mine&&v12::normalize(mMineTarget)=="wood_log"&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.digTerrain=false;
+    if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.leavesOnly=true;
     if((budget.digTerrain||mStationTerrainTravelling||mHuntTravelling||mPortalBuildTravelling)&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
         std::string err;if(refreshV13(player,err)){
             for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}
@@ -1336,7 +1336,7 @@ bool Bot::clearV36Cover(sdk::Player* player,const BlockPos& target){
     if(!player)return false;
     auto eye=eyePosition(player->position());
     auto hit=v19Ray(World::get(),eye,AimController::angles(eye,sdk::blockCenter(target)));
-    return hit.valid&&hit.pos!=target&&terrain14::disposable(terrain14::name(World::get(),hit.pos))&&beginTerrain14(player,hit.pos);
+    return hit.valid&&hit.pos!=target&&(terrain14::disposable(terrain14::name(World::get(),hit.pos))||terrain14::leaves(terrain14::name(World::get(),hit.pos)))&&beginTerrain14(player,hit.pos);
 }
 bool Bot::beginTerrain14(sdk::Player* player,const BlockPos& p){
     if(!player||!Settings::get().getBool("allowBreak")||!Settings::get().getBool("v14Dig",true))return false;
@@ -3191,7 +3191,10 @@ void Bot::tickImpl(sdk::Player *player) {
             if(!hit.valid||hit.pos!=target||snowMisaligned){
                 if(mV11Primed){core::attack::release();mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();}
                 auto desired=v19Aim(world,eye,target);
-                if(!desired){failV18Break(player,target,"no visible safe face");return;}
+                if(!desired){
+                    if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&clearV36Cover(player,target))return;
+                    failV18Break(player,target,"no visible safe face");return;
+                }
                 if(++mV19AimTicks>80){failV18Break(player,target,"aim correction timeout");return;}
                 auto step=mV7Aim.tick(current,*desired,0.12f);
                 if(step.state==AimController::State::Failed){mV7Aim=AimController{};if(++mV17AimFailures>2){failV18Break(player,target,"aim retry limit");return;}}

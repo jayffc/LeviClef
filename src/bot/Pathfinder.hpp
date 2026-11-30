@@ -70,6 +70,7 @@ public:
         bool allowShallowWater = false;
         bool bridgeTerrain = false;
         bool digTerrain = false; // opt-in per search, never for pickup
+        bool leavesOnly = false; // early wood routes may clear foliage without mining stone
         int maxNodes = 15000;
         int timeoutMs = 300;
         int failureTimeoutMs = 1500;

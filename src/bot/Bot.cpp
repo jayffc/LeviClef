@@ -745,8 +745,9 @@ void Bot::requestPath(sdk::Player *player) {
     budget.maxNodes = std::clamp(Settings::get().getInt("maxNodes", 15000), 16, 512);
     budget.timeoutMs = budget.failureTimeoutMs = 15;
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
+    if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
     if(mMode==Mode::Mine&&v12::normalize(mMineTarget)=="wood_log"&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.digTerrain=false;
-    if(budget.digTerrain&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
+    if((budget.digTerrain||mStationTerrainTravelling)&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
         std::string err;if(refreshV13(player,err)){
             for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}
             if(!budget.bridgeTerrain)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
@@ -771,7 +772,7 @@ void Bot::requestPath(sdk::Player *player) {
     }
     // Never hand speculative terrain changes to the legacy executor.
     // Commit only the first obstacle-free edge, or mine one verified obstacle and replan.
-    if(budget.digTerrain){
+    if(budget.digTerrain||budget.bridgeTerrain){
         const auto& edge=path->edges.front();
         mV14EdgeDest=edge.dest;
         if(!edge.toBreak.empty()){
@@ -1576,7 +1577,7 @@ bool Bot::beginV21Place(sdk::Player* player,const PlaceTask& requested,const std
     // Never place in either occupied player cell; use a visible face of a safe support.
     auto feet=feetBlock(feetPosition(player->position()));if(t.target==feet||t.target==BlockPos{feet.x,feet.y+1,feet.z})return false;
     auto eye=eyePosition(player->position());
-    auto reachable=[&](const PlaceTask& q){auto name=terrain14::name(w,q.click);if(!w.canWalkOn(q.click)||(!terrain14::natural(name)&&!v21::buildingBlock(std::string(name))))return false;
+    auto reachable=[&](const PlaceTask& q){if(!station::support(w,q.click))return false;
         auto c=sdk::blockCenter(q.click);sdk::Vec3 point{c.x+.46f*(q.target.x-q.click.x),c.y+.46f*(q.target.y-q.click.y),c.z+.46f*(q.target.z-q.click.z)};
         auto hit=v19Ray(w,eye,AimController::angles(eye,point));return hit.valid&&hit.pos==q.click&&hit.face==q.face;};
     if(!reachable(t)){bool found=false;static constexpr int ds[5][4]={{0,-1,0,1},{1,0,0,4},{-1,0,0,5},{0,0,1,2},{0,0,-1,3}};
@@ -1617,30 +1618,45 @@ int Bot::tickV21Place(sdk::Player* player){
 }
 void Bot::resetStationRecovery(){
     mRejectedStationSites.clear();mStationApproachChoices.clear();mStationApproachGoal.reset();
-    mStationSeeking=mStationTravelling=false;mStationTravelTicks=mStationMoves=mStationFailures=0;
+    mStationSeeking=mStationTravelling=mStationTerrainTravelling=false;mStationSearchPass=mStationTravelTicks=mStationMoves=mStationFailures=0;
 }
 void Bot::failStationRecovery(sdk::Player* player,const std::string& why){
+    if(mStationTerrainTravelling){mMode=Mode::Idle;mGoal.reset();mStationTerrainTravelling=false;}
     core::attack::release();mExecutor.reset(player);mStationSeeking=mStationTravelling=false;
     mV24LastUi="station recovery: "+why;mV30LastUiFailure=mV24LastUi;log(mV24LastUi);
     if(mV20Wait&&mV20Wait->action=="smelt")mV22Phase=-1;else mV21CraftPhase=-1;
     core::v23::watch(false);
 }
 int Bot::approachStation(sdk::Player* player){
-    if(!player||!core::attack::gameplay()||mStationMoves>=3){mStationSeeking=false;return -1;}
+    if(!player||!core::attack::gameplay()||mStationMoves>=6){mStationSeeking=false;return -1;}
     const auto feet=feetBlock(feetPosition(player->position()));auto& world=World::get();
-    if(!mStationSeeking){mStationSeeking=true;mStationApproachChoices=station::nearby(feet,4,-2,1);}
-    // At most two small A* searches per player tick; never dig/place while relocating.
+    if(!mStationSeeking){mStationSeeking=true;mStationApproachChoices=station::nearby(feet,mStationSearchPass?6:4,mStationSearchPass?-3:-2,mStationSearchPass?4:1);}
+    bool blocks=false;for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){blocks=true;break;}
+    const bool dig=Settings::get().getBool("allowBreak")&&Settings::get().getBool("v14Dig",true)&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)>0;
+    const bool place=blocks&&Settings::get().getBool("allowPlace")&&Settings::get().getBool("v21Bridge",true);
+    // Two bounded searches per tick. Prefer walking; expand to verified terrain actions.
     for(int checked=0;checked<2&&!mStationApproachChoices.empty();++checked){
         auto stand=mStationApproachChoices.front();mStationApproachChoices.erase(mStationApproachChoices.begin());
-        if(stand==feet||!station::canStand(world,stand)||station::placements(world,stand,{},2).empty())continue;
-        Goal goal;goal.type=Goal::Type::Block;goal.x=stand.x;goal.y=stand.y;goal.z=stand.z;
-        Pathfinder::Budget budget;budget.maxNodes=256;budget.timeoutMs=budget.failureTimeoutMs=4;
-        auto path=Pathfinder::calculate(feet,goal,budget);
-        if(!path||!station::walkingOnly(*path)||path->edges.size()>8)continue;
-        mExecutor.setPath(path);mStationApproachGoal=stand;mStationTravelling=true;mStationSeeking=false;
-        mStationTravelTicks=0;++mStationMoves;log("station: moving to another support position");return 1;
+        auto path=station::approachPath(world,feet,stand,mStationSearchPass>0,dig,place);
+        if(!path)continue;
+        mStationApproachGoal=stand;mStationTravelling=true;mStationSeeking=false;
+        mStationTravelTicks=0;++mStationMoves;
+        if(mStationSearchPass){
+            Goal goal;goal.type=Goal::Type::Block;goal.x=stand.x;goal.y=stand.y;goal.z=stand.z;
+            mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mStationTerrainTravelling=true;
+            mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;mV14RouteBlocks=0;
+            log("station: approaching support using verified digging/placement");
+        }else{mExecutor.setPath(path);log("station: walking to another support position");}
+        return 1;
     }
-    if(mStationApproachChoices.empty()){mStationSeeking=false;return -1;}return 0;
+    if(mStationApproachChoices.empty()){
+        if(!mStationSearchPass&&(dig||place)){
+            mStationSearchPass=1;mStationSeeking=false;
+            log("station: walking search exhausted; expanding radius and terrain actions");return 0;
+        }
+        mStationSeeking=false;return -1;
+    }
+    return 0;
 }
 // UI bridge: fixed layout profile based on user's Pocket UI screenshot. Never forge inventory.
 bool Bot::tickV21Craft(sdk::Player* player){
@@ -1668,7 +1684,11 @@ bool Bot::tickV21Craft(sdk::Player* player){
     if(mV21CraftPhase==20){int r=tickV21Place(player);if(r<0){
         if(mV21Station)mRejectedStationSites.push_back(*mV21Station);
         log("table placement retry: "+mLastPlaceFailure);
-        if(++mStationFailures>=8)return fail("table placement failed on 8 supports; inspect diagnostics");
+        if(++mStationFailures>=8){
+            phase(0);mStationFailures=0;
+            if(approachStation(player)>=0)return true;
+            return fail("table placement failed; no reachable alternative support");
+        }
         phase(0);return true;
     }if(r>0){mV21PlaceAim.resetTarget();phase(21);}return true;}
     if(mV21CraftPhase==21){if(!hud||!mV21Station)return fail("table screen changed");auto eye=eyePosition(player->position());auto rot=player->rotation();auto hit=v19Ray(w,eye,rot);
@@ -1778,7 +1798,11 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     if(mV22Phase==1){int r=tickV21Place(player);if(r<0){
         if(mV22Furnace)mRejectedStationSites.push_back(*mV22Furnace);
         log("furnace placement retry: "+mLastPlaceFailure);
-        if(++mStationFailures>=8)return fail("furnace placement failed on 8 supports");
+        if(++mStationFailures>=8){
+            phase(0);mStationFailures=0;
+            if(approachStation(player)>=0)return true;
+            return fail("furnace placement failed; no reachable alternative support");
+        }
         phase(0);return true;
     }if(r>0){mV22Aim.resetTarget();phase(2);}return true;}
     if(mV22Phase==2){
@@ -2009,7 +2033,7 @@ void Bot::tickV20Wait(sdk::Player* player){
         }
     }
     if(mStationSeeking){
-        if(approachStation(player)<0)failStationRecovery(player,"no safe walking route to another support");
+        if(approachStation(player)<0)failStationRecovery(player,"no reachable support after walking and terrain search");
         return;
     }
     std::string requiredHotbar;
@@ -2204,6 +2228,11 @@ void Bot::onPathFinished(sdk::Player *player) {
         return;
     }
     mRouteFailures = 0;
+    if(mStationTerrainTravelling&&mMode==Mode::Goto){
+        mStationTerrainTravelling=mStationTravelling=false;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);
+        mRejectedStationSites.clear();mStationFailures=0;
+        log("station: support approach reached; resuming workstation task");return;
+    }
     if(mHuntTravelling&&mMode==Mode::Goto){
         mHuntTravelling=false;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);
         mRouteFailures=0;log("Hunt waypoint reached; resuming food search");return;
@@ -2335,6 +2364,9 @@ void Bot::tickImpl(sdk::Player *player) {
         mV13CommandPlayer=nullptr;
         if (mV8Breaking && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
+    }
+    if(player&&mStationTerrainTravelling&&core::attack::gameplay()&&++mStationTravelTicks>1200){
+        failStationRecovery(player,"terrain approach timed out; goal retained");return;
     }
     if(player&&mHuntTravelling&&core::attack::gameplay()&&++mHuntTravelTicks>1200){
         if(recoverHuntRoute(player,"waypoint timeout"))return;

@@ -92,6 +92,21 @@ void returnTests(){
  path=Pathfinder::calculate({0,0,0},goal,budget);
  CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
 }
+void stationApproachTests(){
+ testworld::reset();auto& world=World::get();
+ for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
+ const BlockPos start{0,0,0},stand{2,0,0};
+ CHECK(!station::approachPath(world,start,stand,false,false,false));
+ CHECK(!station::approachPath(world,start,stand,true,false,false));
+ auto path=station::approachPath(world,start,stand,true,true,false);
+ CHECK(path&&path->complete);
+ CHECK(std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& edge){return !edge.toBreak.empty();}));
+ testworld::put(stand,"lava");CHECK(!station::approachPath(world,start,stand,true,true,true));
+ testworld::reset();CHECK(!station::approachPath(world,start,start,true,true,true));
+ testworld::put({1,-1,0},"bedrock");CHECK(station::safeTarget(world,{1,0,0},start));
+ testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
+ testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
+}
 void jumpTests(){
  testworld::reset();auto& world=World::get();
  CHECK(jumpHeadroom(world,{.5f,0,.5f}));
@@ -113,4 +128,4 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

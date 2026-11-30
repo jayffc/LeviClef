@@ -197,8 +197,8 @@ private:
     std::string mLastPlaceFailure;
     std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices;
     std::optional<BlockPos> mStationApproachGoal;
-    bool mStationSeeking=false,mStationTravelling=false;
-    int mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
+    bool mStationSeeking=false,mStationTravelling=false,mStationTerrainTravelling=false;
+    int mStationSearchPass=0,mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
     int approachStation(sdk::Player*);
     void resetStationRecovery();
     void failStationRecovery(sdk::Player*,const std::string&);

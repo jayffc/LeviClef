@@ -7,7 +7,7 @@
 namespace levibatone::bot::station {
 inline bool support(const World& world,const BlockPos& p){
  const auto name=terrain14::name(world,p);
- return world.canWalkOn(p)&&(terrain14::natural(name)||v21::buildingBlock(std::string(name)));
+ return terrain14::fullSupport26(world,p)||(world.canWalkOn(p)&&v21::buildingBlock(std::string(name)));
 }
 inline bool safeTarget(const World& world,const BlockPos& p,const BlockPos& feet){
  return p!=feet&&p!=BlockPos{feet.x,feet.y+1,feet.z}&&world.classify(p)==World::Class::Air&&
@@ -32,6 +32,17 @@ inline std::vector<PlaceTask> placements(const World& world,const BlockPos& feet
 inline bool canStand(const World& world,const BlockPos& p){
  return world.canWalkThrough(p)&&world.canWalkThrough({p.x,p.y+1,p.z})&&
   support(world,{p.x,p.y-1,p.z})&&!terrain14::hazard(world,p)&&!terrain14::hazard(world,{p.x,p.y+1,p.z});
+}
+inline std::shared_ptr<const Path> approachPath(const World& world,const BlockPos& start,const BlockPos& stand,bool terrain,bool dig,bool place){
+ if(start==stand||!canStand(world,stand)||placements(world,stand,{},2).empty())return {};
+ Goal goal;goal.type=Goal::Type::Block;goal.x=stand.x;goal.y=stand.y;goal.z=stand.z;
+ Pathfinder::Budget budget;budget.maxNodes=terrain?1024:256;
+ budget.timeoutMs=budget.failureTimeoutMs=terrain?8:4;
+ budget.digTerrain=terrain&&dig;budget.bridgeTerrain=terrain&&place;
+ auto path=Pathfinder::calculate(start,goal,budget);
+ if(!path||!path->complete||path->edges.empty()||path->edges.size()>32)return {};
+ if(!terrain&&std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return !e.toBreak.empty()||!e.toPlace.empty();}))return {};
+ return path;
 }
 inline bool walkingOnly(const Path& path){
  return path.complete&&!path.edges.empty()&&std::none_of(path.edges.begin(),path.edges.end(),[](const PathEdge& e){return !e.toBreak.empty()||!e.toPlace.empty();});

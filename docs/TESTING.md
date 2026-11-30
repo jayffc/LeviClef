@@ -1,136 +1,157 @@
-# Validação do LeviClef
+# Validation and diagnostics
 
-O desenvolvimento tem quatro níveis de evidência distintos. Um teste de host
-ou uma compilação Android não prova que uma interação funcionou no Minecraft.
+This document describes the experimental development branch through **1.6.5-dev**.
+Host tests and an Android build do not prove that an interaction worked inside
+Minecraft. Keep the following evidence levels separate.
 
-| Nível | O que executa | O que não comprova |
+| Level | What runs | What it does not establish |
 | --- | --- | --- |
-| Host | Os módulos C++ de produção, com ASan/UBSan e adaptadores para as chamadas externas | ABI ou hooks no processo real do jogo |
-| Binário local | Assinatura única, RTTI e entrada virtual registradas para a fornalha | Estado de uma tela em execução |
-| Android | Todas as unidades C++ com NDK r28c, libc++ e headers reais; linkagem e pacote arm64 | Instalação e comportamento no aparelho |
-| Minecraft | Abertura de telas, inventário, crafting, forno e terreno real | Outras versões/ABIs não testadas |
+| Host tests | Production C++ modules with ASan/UBSan and external boundary adapters | Real-game hooks or runtime ABI correctness |
+| Local binary inspection | Unique signatures, RTTI and recorded furnace virtual entry | The current state of a live game screen |
+| Android build | NDK r28c, real dependency headers, arm64 linking and package validation | Installation or behavior on a phone |
+| Minecraft runtime | Actual inventory, crafting, furnace, equipment and terrain interaction | Untested game versions, architectures or scenarios |
 
-## Testes sem compilar no celular
+## Host tests
+
+On the development branch:
 
 ```bash
 python3 scripts/test_host.py
 ```
 
-Requer compilador C++20 e zlib no computador. O runner compila os arquivos
-reais de produção; não recorta funções do código e não testa uma cópia da
-implementação. Os adaptadores simulam apenas o motor do jogo, o preloader,
-a fonte de blocos e o relógio. Não há hook visual nem ação executada em getter.
+Requires Python 3, a C++20 compiler and zlib development headers. The runner builds
+production modules; it does not extract functions into a separate copied
+implementation. Adapters replace external engine/preloader/block-source/clock
+boundaries. Native mutations are not executed from visual/stack getters.
 
-ASan e UBSan ficam habilitados. LeakSanitizer fica desabilitado por padrão
-porque alguns executores usam ptrace; isso não equivale a verificar vazamentos.
-É possível definir `ASAN_OPTIONS=detect_leaks=1` em um host compatível.
+AddressSanitizer and UndefinedBehaviorSanitizer are enabled. LeakSanitizer is
+**disabled by default** because some hosted executors use ptrace. This is not a
+leak-test result. A compatible host can set `ASAN_OPTIONS=detect_leaks=1`.
 
-Os casos incluem callbacks ausentes, cancelamento em troca/fechamento de tela,
-receitas esparsas, rejeição de dados alterados, reentrada, falha de instalação
-de hook, leitura passiva, callback específico de fornalha sem seleção de slot,
-colocação com atualização atrasada, apoio alternativo/desnível e rotas sem
-escavação durante reposicionamento. Também há testes de inventário, progressão,
-NBT, Litematic, logs JSONL e empacotamento.
+Coverage includes missing callbacks, request deadlines, cancellation across
+screen changes/closure, empty recipe-book readiness retries, changed slot data,
+reentrancy, hook installation failure, passive getter behavior, furnace updates
+without selected-slot callbacks, armor-slot queries, delayed placement,
+workstation supports, inventory conservation, progression, return breadcrumbs,
+constructed steps, low headroom, hazards, NBT/Litematic and JSONL/packaging checks.
 
-## Compilação Android fora do aparelho
+Reports are written under `build/host-tests/`, including `results.json` and native
+bridge/diagnostic traces. These tests do not run a Minecraft simulation.
 
-```bash
-python3 scripts/build_android.py --ndk /caminho/android-ndk-r28c --fetch-deps
-```
-
-As revisões de preloader, fmt e EnTT são fixadas no script. A biblioteca
-`libpreloader.so` gerada no diretório de build é apenas um stub de importação
-para a linkagem, e **não é incluída no pacote**. O runtime real é fornecido pelo
-launcher. Símbolos indefinidos do aplicativo continuam causando erro de link.
-
-O pacote inclui apenas a biblioteca do mod, manifesto, ícone e fonte já usados
-pela base. Não inclui APK ou biblioteca proprietária do Minecraft. O arquivo
-`build-info.json` registra compilador, revisões, commit e hash do mod.
-
-## Verificação opcional do binário local
+## Android build without compiling on the phone
 
 ```bash
-python3 verify/native_ui.py /caminho/local/libminecraftpe.so
+python3 scripts/build_android.py --ndk /path/to/android-ndk-r28c --fetch-deps
 ```
 
-O arquivo precisa corresponder ao SHA-256 em `docs/abi/furnace-arm64.json`.
-O verificador usa apenas a biblioteca padrão do Python, não distribui o jogo e
-não deve aceitar silenciosamente outra versão. Atualizar padrões exige nova
-evidência do binário e teste no runtime.
+Requires Git and NDK r28c. The script pins preloader, fmt and EnTT revisions. It
+builds all production translation units and validates the arm64 shared library
+and package. The generated `libpreloader.so` is a **link-time import stub only**;
+it is not packaged. The launcher provides the actual runtime. Undefined symbols
+owned by the mod still fail the link.
 
-## Diagnósticos persistentes
+Output directory:
 
-Os eventos são gravados em `data/diagnostics/events.jsonl` dentro do diretório
-do mod e também na tag `LeviClef` do logcat. O diretório raiz do mod varia
-conforme a instalação do launcher. Os arquivos de log rodam ao atingir 1 MiB,
-retendo um arquivo anterior. Não é necessário capturar a mensagem do HUD em
-um único frame.
+```text
+build/android/arm64-v8a/release/
+  LeviBatone.levipack
+  liblevibatone.so
+  build-info.json
+```
 
-Cada pedido nativo registra identificador, geração de tela, entrada na fila,
-leitura, transferência/fabricação, cancelamento ou timeout. Uma ação expirada
-não pode ser reaproveitada em outra tela. As mensagens do bot incluem as
-causas de falha na colocação de estações.
+`build-info.json` records the compiler, dependency revisions, source commit,
+working-tree state and library hash. The package includes the mod library and
+inherited package resources, not Minecraft's APK or proprietary library.
 
-## Matriz de runtime
+The development Actions workflow `Validate and build` runs host tests before
+cross-compiling. Download its `LeviClef-dev-<sha>` artifact only from a successful
+run for the intended branch/commit. The default branch may still have the older
+`Build` workflow; check the branch and workflow before comparing artifacts.
 
-- V40: usuário confirmou abertura de menus, crafting e organização da hotbar
-  sem o crash anterior no S20 FE.
-- V40: usuário relatou falha na colocação em terreno irregular e pausa da
-  fornalha por ausência de contexto seguro.
-- Desenvolvimento 1.6.1-dev: as correções têm testes de host, evidência estática
-  e cross-compilação Android; a nova rodada ainda exige validação no Minecraft.
+## Optional inspection of an owned local game binary
 
-Os artefatos da branch de desenvolvimento são experimentais. CI verde não deve
-ser apresentado como confirmação de que o jogo foi zerado ou de que os hooks
-funcionam em qualquer versão.
+On the development branch:
 
-### 1.6.2-dev survival transitions
+```bash
+python3 verify/native_ui.py /local/path/libminecraftpe.so
+```
 
-- Supply roots are retained independently of transient mining/crafting/smelting
-  state. Verified checkpoints reset bounded continuation retries. Missing pickup
-  confirmation gets delayed inventory checks; failure stays visibly paused.
-- Preparation gathers a batch of 16 logs below eight plank equivalents. Torch
-  stock refills to 32 below four; owned torches use native hotbar rearrangement.
-  Walking can pause for lighting without discarding its route.
-- Live jump clearance includes the player's width under adjacent overhangs.
-- Empty recipe books finish their scan and retry from zero, matching V40.
-- Defense also runs between supply checkpoints and during pickup; missing swords
-  fall back to a hotbar axe/pickaxe. Monster filtering still needs runtime testing.
-- Required phone checks: smelt -> next supply action; coal pickup -> next action;
-  torch in main inventory -> hotbar -> verified placement; low ceiling detour;
-  nearby hostile -> defend -> resume. Host tests do not certify these interactions.
+The binary must match the SHA-256 in `docs/abi/furnace-arm64.json`. The verifier
+uses Python's standard library. It does not distribute the game and must not
+silently accept another version. New patterns need fresh ABI/signature evidence
+and runtime tests. Do not commit or upload the proprietary game binary.
 
-### 1.6.3-dev inventory and equipment
+## Persistent diagnostics
 
-Owned replacement tools and crafted tool upgrades request native hotbar transfer
-before continuing a parent supply goal. A ten-tick mining check detects a missing
-selected tool; without a spare it replans the retained preparation goal rather
-than treating tool breakage as completion. Newly owned armor is transferred one
-piece at a time and verified in the native `armor_items` collection (four slots).
-Verified equipped pieces count toward preparation milestones. Armor replacement
-stores the old piece first and verifies item conservation after closing inventory;
-golden boots take priority for Nether preparation without repeatedly swapping back.
-The collection name exists in the supplied Minecraft binary; transfer routing and
-live equipment behavior still require runtime validation. No screen coordinates
-or new memory-write offsets are introduced.
+Development events are written under the mod's own directory:
 
-### 1.6.4-dev survival audit and cave return
+```text
+data/diagnostics/events.jsonl
+```
 
-| Routine reviewed | Change / existing boundary | Validation |
+The launcher installation determines that directory's actual root; do not assume
+it is in Downloads. Events also use the Android logcat tag `LeviClef`. Logs rotate
+at 1 MiB and retain a previous file. A one-frame HUD screenshot is not the only
+way to capture a failure.
+
+Native events record request IDs, screen generations, queueing, reads,
+crafts/transfers, cancellation and timeouts. Expired requests must not be
+reused on a later screen. Bot events include station placement and route
+failures. `!uistatus;` exposes current native/UI status and the latest failure.
+
+## Runtime evidence and remaining checks
+
+Earlier V40 feedback confirmed crafting, menus and hotbar handling without the
+previous crash on the maintainer's S20 FE. That feedback also reported station
+placement problems and missing safe furnace context. Later development feedback
+confirmed iron insertion, output collection and iron-pickaxe crafting, followed
+by reports of intermittent context failures and supply goals returning to idle.
+These reports apply to their tested builds/scenarios, not every subsequent change.
+
+Versions 1.6.2-dev through 1.6.5-dev include host regression checks and Android
+cross-builds. The following complete flows still require device confirmation:
+
+- Craft/smelt/collect a drop, then continue the same parent preparation goal.
+- Equip a main-inventory replacement after tool breakage, or craft a replacement.
+- Equip acquired armor, conserve the previous piece and avoid repeated swaps.
+- Move torches to the hotbar and verify an actual placed torch.
+- Reuse, drain, mine and collect a furnace without losing contents.
+- Leave a cave to find food using breadcrumbs, safe digging and adjacent steps.
+- Defend against a nearby hostile and resume the interrupted task.
+
+## Survival transition review
+
+| Routine | Boundary / recovery | Evidence |
 | --- | --- | --- |
-| Food search navigation | Uses the regular terrain-aware route executor; preserves hunt checkpoint across travel | Android compile; runtime pending |
-| Cave return | 512 observed breadcrumbs, dimension isolation, monotonic reverse cursor; blocked return falls back to bounded ascending waypoints | Production return-route host tests |
-| Building a route | Adjacent stair supports, one verified placement then replan; main-inventory blocks requested when hotbar lacks them | Actual World/Pathfinder tests |
-| Hazards/headroom | Reject liquid, unknown supports, occupied feet placements and low overhead clearance | Actual World/Pathfinder tests |
-| Unreachable animals/routes | Reject nearby failed targets, bounded alternative attempts, per-waypoint deadline | Android compile; runtime pending |
-| Inventory/tool checkpoints | Failed hotbar transfers pause once; broken tools retain supply root | Native bridge/progression host tests; runtime pending |
-| Crafting/smelting | Keep existing safe callback boundaries and inventory-gain verification; failed UI phase is labelled paused | Native bridge host tests; runtime pending |
-| Stop/world changes | Cancel also recognizes a paused supply root; breadcrumbs are reset on dimension/world change | Return-route host tests; Android compile |
+| Parent supply goals | Separate session, verified checkpoints, bounded retries, visible pause | Host progression tests; runtime pending |
+| Inventory/tools | Owned snapshots, native transfer, conservation checks, tool-presence checks | Host/native tests and Android build |
+| Crafting/smelting | Safe callback dispatch, observed outputs, actual inventory gain | Host/native tests; partial earlier device feedback |
+| Food route | Shared terrain-aware executor; retain hunt checkpoint across travel | Android build; runtime pending |
+| Cave return | 512 observed breadcrumbs, dimension isolation, monotonic reverse cursor | Production return-route tests |
+| Step construction | Adjacent supports, one verified placement then replan | Actual World/Pathfinder tests |
+| Hazards/headroom | Reject liquids, unknown supports, occupied placements and low ceiling | Actual World/Pathfinder tests |
+| Unreachable targets | Rejected-target list, bounded alternatives, waypoint deadline | Android build; runtime pending |
+| Stop/world changes | Cancel retained goals; reset dimension/world breadcrumbs | Host tests and Android build |
 
-This is a bounded review of survival task transitions and shared navigation,
-not a claim that every Minecraft interaction is runtime-tested. Open-sky detection
-requires a known clear column to Overworld height 320 (leaf canopy tolerated);
-unknown or obstructed columns do not count as a verified surface location.
-Escaping still requires loaded terrain, reachable support faces and suitable
-owned tools/blocks. Impossible cases retain an explicit reason instead of
-announcing completion. No direct shaft digging or coordinate UI clicks are added.
+Open-sky detection requires a known clear Overworld column up to height 320;
+leaf canopies are tolerated. Unknown columns are not verified surface locations.
+Escape still needs loaded terrain, suitable tools/blocks and reachable support
+faces. The worn-equipment cache is not a complete continuous armor-durability
+monitor. Supported food collection/cooking is not complete automatic eating or
+health management. Green CI is not evidence that the bot can beat the game.
+
+## 1.6.5-dev workstation relocation regression
+
+Walking-only support searches could pause preparation even when a suitable
+station site was reachable by safe excavation or placed steps. Recovery now
+tries walking first, then a wider bounded terrain-aware search using the shared
+verified-action executor. A complete candidate path is required before starting
+relocation; the live route is still revalidated one action at a time. Station
+checkpoints survive travel and resume after arrival. Eight failed placement
+sites trigger relocation before a final pause. Six relocation starts, small
+per-tick search budgets and a terrain-approach timeout bound recovery.
+
+Production World/Pathfinder tests cover a standable workstation site behind a
+wall: walking and tool-free traversal reject it, suitable excavation finds a
+complete route, and a lava destination is rejected. Support checks also cover
+bedrock and ore floors. Real-device placement and relocation remain unconfirmed.

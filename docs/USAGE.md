@@ -1,0 +1,186 @@
+# User guide
+
+This guide describes the experimental development branch through **1.6.5-dev**.
+The default branch may contain earlier behavior. Check the installed HUD version
+before comparing a bug report with this guide.
+
+## 1. Install and update
+
+Use Minecraft Bedrock **1.26.60 for Android arm64** with a compatible LeviLauncher
+native runtime. Other versions are not verified. Back up your world and start
+with a disposable test world because mining and building modify terrain.
+
+Download an actual `.levipack`, or extract `LeviBatone.levipack` from a successful
+development Actions artifact. Close Minecraft before importing an update through
+LeviLauncher's mod manager. Enable only one LeviBatone/LeviClef package and restart
+the game. Verify the version in the HUD; the panel can retain its original name.
+
+A source-code ZIP is not a package. A `.so` is the native library inside the
+package, not the file to import through this workflow. There is no requirement
+to compile in Termux just to try an already-built package.
+
+## 2. Submit a command
+
+1. Open the mod panel and leave **Show HUD** enabled for feedback.
+2. Type one command into **Command**, including the leading `!` and trailing `;`.
+3. Close the mod panel and let the bot operate the game. An open launcher panel
+   can prevent normal gameplay input.
+4. Watch the task label and feedback. Stop before issuing a different goal.
+
+Example: `!craft torch 16;` requests a total of 16 owned torches, obtaining
+supported dependencies first. It does not request 16 extra torches if you already
+have enough. To repeat an identical command, clear the command field first.
+
+**STOP** / `!stop;` cancels the active and retained supply goal. Repeating
+`!netherprep;` is not supposed to be necessary after every completed subtask.
+If this happens, report the transition and diagnostic text instead of assuming
+the entire preparation goal completed.
+
+## 3. Start with small goals
+
+Run these separately, waiting for each result:
+
+```text
+!invauto on;
+!inventory 1;
+!craft wood_planks 4;
+!craft wooden_pickaxe 1;
+```
+
+`invauto on` enables live inventory reads and automatic tool handling when the
+runtime layout is available. Supply commands normally try to initialize this
+automatically. If inventory reading fails, stop and report the exact message;
+manually declaring stock is not a substitute for verified owned items.
+
+For the full inventory, use `!inventory 1;` through `!inventory 8;`. Pages show up
+to five slots each. Slots 1–9 are the hotbar; the remaining slots are the main
+inventory. `!count torch;` reads owned inventory items, not blocks placed in the
+world. It is not a complete worn-equipment report.
+
+## 4. Command reference
+
+| Command | Arguments and behavior |
+| --- | --- |
+| `!stop;` / `!cancel;` | Cancel tasks and release bot input |
+| `!inventory 2;` / `!inv 2;` | Inspect an inventory page, 1–8 |
+| `!count iron_ingot;` | Count an item ID in the owned inventory |
+| `!invauto on;` / `!invauto off;` | Enable/disable live inventory automation; stop first |
+| `!craft torch 16;` | Supported recipe, desired total quantity 1–64 |
+| `!smelt iron_ingot 3;` | Supported furnace output, desired total quantity 1–64 |
+| `!supply stone_pickaxe 1;` | Resolve supported dependencies toward a desired total, 1–64 |
+| `!craftplan iron_pickaxe 1;` | Display the next planned dependency; does not run the full supply goal |
+| `!mine coal_ore 8;` | Mine the named block; direct mining is not a complete survival plan |
+| `!goto 100 64 -20;` | Travel toward an exact block position |
+| `!goto 100 -20;` | Travel toward X/Z coordinates without a fixed Y |
+| `!food 16;` | Request 1–64 cooked meat items; default 16 |
+| `!diamonds 3;` | Request the supported diamond resource route; default 3 |
+| `!netherprep;` / `!nether;` | Supported Nether supply preparation |
+| `!nethermineprep;` | Nether preparation with an obsidian supply target |
+| `!endprep;` | Supported End supply preparation |
+| `!netheriteprep;` | Netherite upgrade material preparation |
+| `!torches on;` / `!torches off;` | Enable/disable automatic lighting attempts |
+| `!torch;` | Queue a single torch placement test while idle |
+| `!nativeui;` | Read native bridge status |
+| `!nativeui on;` / `!nativeui off;` | Enable/disable the experimental native bridge; stop first |
+| `!uistatus;` | Read current interface diagnostics and the last failure |
+| `!debug;` | Queue player/block diagnostics |
+
+Use English Minecraft IDs such as `raw_iron`, `iron_ingot`, `crafting_table`,
+`cooked_beef` and `torch`. The generic `wood_log` and `wood_planks` resource goals
+can match supported wood variants. Not every game recipe is implemented.
+The legacy `progress` alias currently starts the diamond route; use the explicit
+preparation commands above to avoid ambiguity.
+
+## 5. Survival preparation
+
+### Nether preparation
+
+```text
+!netherprep;
+```
+
+The planner works through tool milestones, torches, cooked food, combat/armor
+supplies and other supported resources. Current targets include an iron sword,
+shield, iron armor, diamond pickaxe, bucket, flint and steel, golden boots and
+building blocks. Existing higher-tier pickaxes satisfy earlier tool milestones.
+It requests a batch of 16 logs when wood drops below eight plank equivalents,
+and replenishes torches toward 32 when fewer than four remain.
+
+The command prepares supplies. It does **not** currently construct or enter the
+Nether portal or complete the Nether objectives for you. `nethermineprep` adds
+an obsidian supply goal; this is still not automated portal travel.
+
+### Food
+
+```text
+!food 16;
+```
+
+The supported route obtains an iron sword, searches for farm animals, hunts for
+raw meat and uses a furnace with coal. Existing raw meat can be cooked before
+more hunting is requested. Animals and terrain must be available in loaded
+regions; the bot cannot create them. Peaceful difficulty removes hostile mobs,
+not farm animals. Easy difficulty can still spawn hostile mobs.
+
+Development builds try recorded return waypoints when leaving caves, then bounded
+ascending routes if no usable entry route is known. They can mine safe obstacles
+and place adjacent steps when the required owned materials and support faces
+are available. Lava, unknown blocks, unsuitable tools and an unreachable support
+can still prevent a route. The bot reports a pause rather than claiming it escaped.
+Food preparation does not provide a guarantee of automatic eating, healing or
+complete hunger management.
+
+### End and netherite
+
+`!endprep;` adds supported goals such as eyes of ender, a bow, arrows and building
+blocks. `!netheriteprep;` requests upgrade materials including the smithing
+upgrade template. Unsupported acquisition steps can wait for manual inventory
+changes. Structure discovery, portal activation, the dragon fight and actually
+applying smithing upgrades remain manual.
+
+## 6. Inventory, equipment and workstations
+
+Development builds attempt to move useful owned items from the main inventory
+to the hotbar, store weaker/spare hotbar items when necessary, equip acquired
+armor pieces and replace broken tools while retaining a preparation goal.
+A sent native transfer is not considered proof: inventory/equipment observations
+must confirm the result. These interactions still need real-device testing.
+
+Keep at least one empty main-inventory slot when the hotbar is full. Armor
+replacement also needs space to store the previous piece. The bot does not
+throw away your items to make room. The currently verified equipment cache is
+not a continuous durability monitor for every worn armor piece.
+
+Crafting tables and furnaces are reused and recovered where supported. Furnace
+recovery drains its contents before mining it; breaking a furnace needs a suitable
+pickaxe. Do not assume a placed station is already back in the inventory until
+pickup is verified. Native furnace actions require a safe observed callback;
+missing context causes bounded reopen attempts and then a pause.
+
+## 7. Pauses and troubleshooting
+
+| Symptom / message | Meaning and next step |
+| --- | --- |
+| `supply paused ...` | The parent goal is retained but a prerequisite/action failed. Read `!uistatus;` and record the failure before restarting. |
+| `native recipe not observed` | The native recipe entry was not observed. Confirm the installed game/mod version and collect diagnostics. |
+| `no safe native furnace context` | The furnace callback/context was not confirmed; the bot does not force an unsafe transfer. |
+| `no empty inventory slot` | The requested rearrangement cannot safely store an item. Free a main-inventory slot manually. |
+| `native transfer ... not observed` | A transfer was not confirmed in the expected collection. Do not assume the item moved. |
+| Repeated blocked food routes | Record the coordinates, nearby hazards, available tools/blocks and the latest route failure. |
+| HUD says `idle` during unfinished preparation | Report the exact preceding subtask and version. This differs from a completed preparation goal or an explicit pause. |
+| A command has no effect | Check syntax, clear repeated text, stop a conflicting task and close the mod panel. |
+
+In development builds, persistent events are written to
+`data/diagnostics/events.jsonl` below the mod's own directory and to Android
+logcat under the `LeviClef` tag. The launcher determines the actual root path;
+there is no single universal Downloads path for these logs. Events rotate at
+1 MiB and retain one previous file. See [TESTING.md](TESTING.md).
+
+## 8. Report a useful bug
+
+Include the Minecraft version, LeviLauncher version, HUD mod version, starting
+command, expected result, actual result, last failure text and whether you
+intervened manually. Add a short screenshot/video or relevant log excerpt when
+possible. For movement failures, describe the ceiling, floor, water/lava and the
+available building blocks. Do not upload game APKs, proprietary libraries,
+account credentials or unrelated personal logs.

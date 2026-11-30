@@ -8,6 +8,7 @@
 #include "../bot/Hud.hpp"
 #include "../bot/Settings.hpp"
 #include "GameActions.hpp"
+#include "Diagnostics.hpp"
 #include "AttackInput.hpp"
 #include "GameHooks.hpp"
 #include "levibatone/sdk/Functions.hpp"
@@ -53,6 +54,7 @@ bool load() {
         std::filesystem::create_directories(self->getConfigDir(), ec);
         bot::Settings::get().loadStore(self->getConfigDir() / "settings.txt");
         bot::Bot::get().setBuildDir(self->getDataDir());
+        if(!setDiagnosticFile(self->getDataDir()/"diagnostics"/"events.jsonl"))self->getLogger().warn("diagnostic file unavailable; using logcat only");
         self->getLogger().info("LeviBatone {} loaded", std::string(Version));
     }
     return true;

@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Compile the production modules and test them without Minecraft or Android."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = {
+ 'progression': ['tests/progression_test.cpp'],
+ 'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
+ 'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
+ 'diagnostics': ['tests/diagnostics_test.cpp', 'src/core/Diagnostics.cpp'],
+ 'nbt': ['src/bot/test_nbt.cpp', 'src/bot/Nbt.cpp'],
+ 'litematic': ['src/bot/test_litematic.cpp', 'src/bot/Nbt.cpp', 'src/bot/Litematic.cpp', 'src/bot/Gzip.cpp'],
+}
+def main():
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--no-sanitize',action='store_true');a=p.parse_args()
+ directory=ROOT/'build/host-tests';directory.mkdir(parents=True,exist_ok=True)
+ env=os.environ.copy()
+ # LeakSanitizer cannot run under ptrace in some hosted executors. ASan and
+ # UBSan stay enabled. CI may opt into leak checks with ASAN_OPTIONS.
+ env.setdefault('ASAN_OPTIONS','detect_leaks=0')
+ env.setdefault('UBSAN_OPTIONS','halt_on_error=1:print_stacktrace=1')
+ flags=['-std=c++20','-g','-O1','-pthread','-fno-omit-frame-pointer']
+ if not a.no_sanitize:flags+=['-fsanitize=address,undefined']
+ compiler=shlex.split(env.get('CXX','c++'))
+ results={}
+ for name,sources in TARGETS.items():
+  binary=directory/name
+  command=compiler+flags+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
+  command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
+  print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)
+  args=[str(binary)]
+  if name in ('native_bridge','diagnostics'):
+   trace=directory/(name+'.jsonl');trace.unlink(missing_ok=True);args.append(str(trace))
+  subprocess.run(args,check=True,env=env)
+  results[name]='passed'
+ for name in ('native_bridge','diagnostics'):
+  rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text().splitlines()]
+  assert rows and all(set(row)=={'time_ms','category','message','request_id','screen_generation'} for row in rows)
+  if name=='native_bridge':
+   categories={r['category'] for r in rows}
+   assert {'ui.queue','ui.craft','ui.transfer','ui.cancel','ui.timeout'}<=categories
+  else:
+   assert rows[0]['message']=='quote " and backslash \\ and newline\n'
+   assert rows[0]['request_id']==7 and rows[0]['screen_generation']==9
+   assert rows[1]['message'].startswith('aá') and len(rows[1]['message'].encode())<=2048
+  results[name+'_jsonl']='passed'
+ subprocess.run([sys.executable,'-m','unittest','discover','-s',str(ROOT/'tests'),'-p','test_*.py','-v'],check=True,cwd=ROOT,env=env)
+ results['python']='passed'
+ (directory/'results.json').write_text(json.dumps({'results':results,'sanitizers':[] if a.no_sanitize else ['address','undefined'],'minecraft_runtime_test':False},indent=2)+'\n')
+ print('Host validation passed; this does not certify Minecraft runtime compatibility.')
+ return 0
+if __name__=='__main__':
+ try:raise SystemExit(main())
+ except (subprocess.CalledProcessError,AssertionError,OSError) as error:
+  print('Host validation failed:',error,file=sys.stderr);raise SystemExit(1)

@@ -7,6 +7,7 @@
 #include "Settings.hpp"
 #include "PlayerPosition.hpp"
 #include "World.hpp"
+#include "JumpClearance.hpp"
 #include "Terrain14.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 
@@ -361,6 +362,9 @@ void Executor::tick(sdk::Player *player) {
     }
 
     const PathEdge &edge = mPath->edges[mEdgeIndex];
+    // Recheck live clearance before committing to the jump. Resetting hands
+    // this edge back to Bot's bounded replan/blocked-edge recovery.
+    if(edge.jump&&!jumpHeadroom(world,pos)){reset(player);return;}
     // Stuck detection: no meaningful movement for 20 ticks triggers a replan
     // upstream (the Bot drops the path when stuckTicks grows past a threshold).
     const float moved = distance(pos, mLastPosition);

@@ -284,7 +284,7 @@ void Hud::tick(sdk::Player *player) {
     const auto *goal = bot.goal();
     const auto snap = bot.executorSnapshot();
 
-    std::string status = std::string("LeviClef V40 / ") + std::string(Version);
+    std::string status = std::string("LeviClef dev / ") + std::string(Version);
     status += " - " + bot.modeLabel();
     if (bot.mode() != Bot::Mode::Idle && !bot.executorHasPath() && goal) {
         status += " (finding path)";

@@ -22,3 +22,7 @@
 Este arquivo complementa os creditos originais em NOTICE. Nao transfere
 para o mantenedor a autoria do codigo original ou dos projetos citados.
 Recursos proprietarios eventualmente presentes na base nao se tornam LGPL.
+
+- **LeviLamina / LiteLDev** — declarações de referência consultadas para os
+  controladores de interface e `ui::DirtyFlag` durante a validação de ABI:
+  https://github.com/LiteLDev/LeviLamina

@@ -139,6 +139,9 @@ MovementCandidate walkEdge(const World &world, const BlockPos &from, int dx, int
 
     if (diagonal && !toBreak.empty()) return candidate;
     if (diagonal) {
+        cost += clearCost(world,{from.x+dx,from.y+1,from.z},toBreak);
+        cost += clearCost(world,{from.x,from.y+1,from.z+dz},toBreak);
+        if(cost>=kCostInf||!toBreak.empty())return candidate;
         // Corner-cut prevention: both orthogonal neighbours must be passable
         // (breaking them is allowed, like Baritone's diagonal movement).
         cost += clearCost(world, {from.x + dx, from.y, from.z}, toBreak);

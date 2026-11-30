@@ -15,8 +15,10 @@
 #include "Executor.hpp"
 #include "AimController.hpp"
 #include "SurvivalTasks.hpp"
+#include "SupplySession.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
+#include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
 namespace levibatone::bot {
@@ -165,6 +167,8 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    int mFurnaceContextRetries=0;
+    SupplySession mSupplySession;
     std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;
     std::vector<std::string> advanceV19Supply(const std::string&,int,int);
     std::optional<v12::Need> mV20Wait;
@@ -177,7 +181,15 @@ private:
     std::optional<BlockPos> mV21Station;
     std::optional<PlaceTask> mV21Place;
     std::string mV21PlaceItem;
-    int mV21PlacePhase=0,mV21PlaceTicks=0;
+    PlacementProgress mPlaceProgress;
+    std::string mLastPlaceFailure;
+    std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices;
+    std::optional<BlockPos> mStationApproachGoal;
+    bool mStationSeeking=false,mStationTravelling=false;
+    int mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
+    int approachStation(sdk::Player*);
+    void resetStationRecovery();
+    void failStationRecovery(sdk::Player*,const std::string&);
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
     int mV37HotbarPhase=0,mV37HotbarTicks=0;
@@ -224,7 +236,7 @@ private:
     std::optional<BlockPos> mV26PendingPickup;
     bool safeV26Mine(sdk::Player*,const BlockPos&);
     void resetV26Landing(){mV26FloorBreak=false;mV26LandingWait=0;mV26PendingPickup.reset();}
-    bool mV18Torches=true, mV18TorchRequested=false;
+    bool mV18Torches=true, mV18TorchRequested=false, mTorchEquipping=false;
     std::optional<BlockPos> mV18TorchPos, mV18LastFeet;
     int mV18TorchSteps=0, mV18TorchPhase=0, mV18TorchTicks=0, mV18TorchSlot=0, mV18TorchCooldown=0;
     AimController mV18TorchAim;

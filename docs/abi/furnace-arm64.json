@@ -1,0 +1,15 @@
+{
+  "binary_sha256": "6c7b409d832e182537c0b1dbb8cc3c92f60b7795db7ea5e9f626fb6d6cb8c77f",
+  "machine": "AArch64",
+  "class": "FurnaceScreenController",
+  "typeinfo": "0x13771108",
+  "primary_vtable": "0x1376f6c0",
+  "tick_slot": "0x18",
+  "tick": "0x890d924",
+  "return_type": "uint32_t (ui::DirtyFlag)",
+  "parameters": [
+    "self"
+  ],
+  "signature": "FD 7B BE A9 F4 4F 01 A9 FD 03 00 91 F3 03 00 AA 00 80 28 91 ? ? ? ? 1F B8 00 71 ? ? ? ? 68 52 79 39 ? ? ? ? 7F 52 39 39 ? ? ? ? 60 A6 0E B9 ? ? ? ? ? ? ? ? 69 A6 8E B9 68 F2 44 F9 14 00 09 CB E0 03 08 AA ? ? ? ? 9F C2 20 EB ? ? ? ? 62 9A 4D B9 61 02 36 91 E0 03 13 AA ? ? ? ? 08 88 40 39 1F 09 00 71 ? ? ? ? 64 72 4E B9 60 82 28 91 63 62 39 91 41 02 80 52 02 00 80 12 ? ? ? ? 28 00 80 52 68 AA 35 39 68 A6 7A 39 ? ? ? ? 68 42 7B 39",
+  "verification": "RTTI relocation to primary vtable; vtable override matches FurnaceScreenController::tick; full function preserves DirtyFlag return. No visual/getter hook."
+}

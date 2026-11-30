@@ -37,6 +37,7 @@ enum class SignatureId : std::uint16_t {
     V33RecipeSelect,
     V34AutoCraft,
     V35RecipeSlot,
+    FurnaceScreenTick,
     Count,
 };
 

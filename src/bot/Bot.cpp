@@ -1448,7 +1448,7 @@ void Bot::resetV20Wait(){
     core::v23::watch(false);mV23CraftNativeWait=0;mV23UiPulseLogged=false;mV24SkipNativeRecipe=false;
     resetV22Smelt();
     if(mV20ClickPhase||mV21CraftPhase>0)core::attack::release();
-    mCraftStockBefore.clear();mCraftNoGainRetries=0;mRecoveryStationSeen.reset();
+    mCraftStockBefore.clear();mCraftRecipeItem.clear();mCraftNoGainRetries=0;mRecoveryStationSeen.reset();
     core::attack::keyUp();mV21CraftPhase=mV21CraftTicks=mV21CraftAttempts=mV21CraftIndex=mV21CraftBefore=0;mV21Query.clear();mV21Station.reset();
     mV20Wait.reset();mV20Expected=mV20Poll=mV20ClickPhase=mV20ClickTicks=0;
 }
@@ -1789,6 +1789,8 @@ bool Bot::tickV21Craft(sdk::Player* player){
     if(mV21CraftPhase==0){if(!hud)return false;
         std::string err;if(!refreshV13(player,err))return false;
         mCraftStockBefore=mV13Inventory.stock;
+        mCraftRecipeItem=v12::craftRecipeItem(step.item,mCraftStockBefore);
+        if(mCraftRecipeItem.empty())return fail("no exact plank recipe for owned wood; refusing an unrelated species");
         mV21CraftBefore=v12::quantity(mV13Inventory.stock,step.item);if(mV21CraftBefore>=mV20Expected)return false;
         if(++mV21CraftAttempts>64)return fail("attempt limit");mV21Query=v21::query(step.item);mV21CraftIndex=-8;
         if(step.station=="inventory"){if(!core::attack::keyDown('E'))return fail("inventory key unavailable");phase(1);return true;}
@@ -1822,8 +1824,8 @@ bool Bot::tickV21Craft(sdk::Player* player){
     if(mV21CraftPhase==2){
         if(!ui||mV21CraftTicks<10)return true;
         // Prefer observed recipe slots, never a guessed index. Native auto-place semantics experimental.
-        if(!mV24SkipNativeRecipe){auto action=core::v23::quickMove("recipe_book",step.item,1);
-            if(action==core::v23::Move::Sent){log("V34 native craft-one requested: "+step.item);mV23CraftNativeWait=1;phase(13);return true;}
+        if(!mV24SkipNativeRecipe){auto action=core::v23::quickMove("recipe_book",mCraftRecipeItem,1);
+            if(action==core::v23::Move::Sent){log("Native craft-one requested: "+mCraftRecipeItem+" for goal "+step.item);mV23CraftNativeWait=1;phase(13);return true;}
             if(action==core::v23::Move::Rejected)return fail("native recipe changed");}
         if(mV21CraftTicks<160)return true;
         return fail("native recipe not observed; inspect uistatus");

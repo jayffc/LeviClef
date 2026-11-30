@@ -22,7 +22,7 @@ namespace {
 struct Stack { std::string item; int count=0; };
 struct View {
  std::map<std::pair<std::string,int>,Stack> slots;
- int crafts=0,transfers=0,reads=0,frames=0;
+ int crafts=0,transfers=0,reads=0,frames=0,lastCraftIndex=-1;
  bool stale=false,reenter=false;
 };
 std::array<std::uintptr_t,memory::SignatureCount> symbols{};
@@ -59,7 +59,7 @@ NativeSlotData resolveOriginal(const void*,const NativeSlotData& input){
 }
 std::uint32_t craftOriginal(void* self,const std::string& c,int index,int type){
  CHECK(std::this_thread::get_id()==uiThread);CHECK(c=="crafting_construction");CHECK(index>=100);CHECK(type==1);
- auto& v=*static_cast<View*>(self);++v.crafts;if(v.reenter)select(v);return 1;
+ auto& v=*static_cast<View*>(self);++v.crafts;v.lastCraftIndex=index;if(v.reenter)select(v);return 1;
 }
 void transferOriginal(void* self,int amount,const std::string& c,int index){
  CHECK(std::this_thread::get_id()==uiThread);CHECK(amount>0&&amount<=64);
@@ -86,6 +86,18 @@ void testCraftAndThread(){
  std::thread worker([&]{CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);});worker.join();
  CHECK(v.crafts==0);select(v);CHECK(v.crafts==1);
  CHECK(quickMove("recipe_book","wood_planks",1)==Move::Sent);pump(v);CHECK(v.crafts==1);
+}
+void testOwnedWoodVariant(){
+ setup();View v;
+ v.slots[{"recipe_book",0}]={"oak_planks",4};v.slots[{"crafting_construction",100}]={"oak_planks",4};
+ v.slots[{"recipe_book",3}]={"birch_planks",4};v.slots[{"crafting_construction",103}]={"birch_planks",4};
+ const bot::v12::Stock owned{{"oak_planks",3},{"birch_log",13}};
+ const auto exact=bot::v12::craftRecipeItem("wood_planks",owned);
+ CHECK(exact=="birch_planks");
+ CHECK(quickMove("recipe_book",exact,1)==Move::Unavailable);select(v);
+ CHECK(quickMove("recipe_book",exact,1)==Move::Sent);
+ CHECK(v.crafts==1&&v.lastCraftIndex==103);
+ pump(v);CHECK(v.crafts==1);
 }
 void testQueriesAndPassiveGetters(){
  setup();View v;v.slots[{"inventory_items",3}]={"raw_iron",4};v.slots[{"furnace_fuel_items",0}]={"coal",1};
@@ -178,7 +190,7 @@ int main(int argc,char** argv){
  int failures=0;
  const std::pair<const char*,void(*)()> tests[]={
   {"craft/thread/reentrancy",testCraftAndThread},{"queries/passive getters",testQueriesAndPassiveGetters},
-  {"stale recipe",testStaleRecipe},{"hook lifecycle",testDisableAndHooks},
+  {"owned wood variant skips unrelated preview",testOwnedWoodVariant},{"stale recipe",testStaleRecipe},{"hook lifecycle",testDisableAndHooks},
   {"armor slots and transfer",testArmorCollection},{"deadline without UI callbacks",testNoCallbackDeadline},{"close cancels pending",testCloseCancelsPending},
   {"screen change cancels transfer",testDifferentViewNeverReceivesOldTransfer},{"recipe opening readiness",testOpeningRecipeReadiness},
   {"furnace frame without selection callback",testFurnaceCallbackWithoutSelectedInfo},

@@ -11,7 +11,7 @@ inline std::string normalize(std::string s) {
     if(s.rfind("minecraft:",0)==0)s.erase(0,10);
     return s;
 }
-inline bool woodLog(std::string_view s){return s=="log"||s=="log2"||s.ends_with("_log")||s.ends_with("_stem");}
+inline bool woodLog(std::string_view s){return s=="log"||s=="log2"||s.ends_with("_log")||s.ends_with("_stem")||s.ends_with("_wood")||s.ends_with("_hyphae");}
 inline bool woodPlanks(std::string_view s){return s=="planks"||s.ends_with("_planks");}
 inline int tier(const std::string& s,const std::string& kind) {
     if(s=="wooden_"+kind||s=="golden_"+kind)return 1;
@@ -49,6 +49,25 @@ inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
 }
 using Stock=std::map<std::string,int>;
+// A recipe preview is not proof that its ingredients are owned. Resolve the
+// generic plank goal to the exact result supported by a real owned wood stack.
+inline std::string plankRecipeFor(const Stock& stock){
+ std::string result;int largest=0;
+ for(const auto& [raw,count]:stock){
+  if(count<=largest)continue;
+  std::string_view name=raw;if(name.starts_with("stripped_"))name.remove_prefix(9);
+  std::string_view species;
+  for(auto suffix:{"_log","_wood","_stem","_hyphae"})if(name.ends_with(suffix)){species=name.substr(0,name.size()-std::string_view(suffix).size());break;}
+  for(auto valid:{"oak","spruce","birch","jungle","acacia","dark_oak","mangrove","cherry","pale_oak","crimson","warped"}){
+   if(species==valid){result=std::string(species)+"_planks";largest=count;break;}
+  }
+ }
+ // Legacy log/log2 lack species information here; never guess their recipe.
+ return result;
+}
+inline std::string craftRecipeItem(const std::string& requested,const Stock& stock){
+ return requested=="wood_planks"?plankRecipeFor(stock):requested;
+}
 struct Need {std::string action,item;int count;std::string station;};
 struct Recipe {int output;std::string station;std::vector<std::pair<std::string,int>> ingredients;};
 inline const std::map<std::string,Recipe>& recipes(){

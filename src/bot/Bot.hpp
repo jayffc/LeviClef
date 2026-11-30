@@ -223,7 +223,7 @@ private:
     std::optional<BlockPos> observedDrop(sdk::Player*,const BlockPos&);
     void completeSupplyCheckpoint(sdk::Player*);
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
-    std::string mV21Query;
+    std::string mV21Query,mCraftRecipeItem;
     std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
     std::optional<PlaceTask> mV21Place;
     std::string mV21PlaceItem;

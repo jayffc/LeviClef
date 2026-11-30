@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.8-dev**.
+This document describes the experimental development branch through **1.6.9-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -209,3 +209,19 @@ a failed table task by manually obtaining its requested pickaxe; verify that the
 root preparation advances and collects its recorded station; mine an item near
 a shallow drop and confirm the owned-item count increases. A sent craft action
 without an inventory increase must remain a failure, not a completed checkpoint.
+
+
+## 1.6.9-dev wrong-species recipe regression
+
+A device report from 1.6.7 showed `wood_planks` dispatched as
+`recipe_search[0] item=oak_planks result=0`, with birch logs in the hotbar. The
+previous generic result matcher accepted the first plank preview regardless of
+owned input species. The fix resolves the result identity from the live stock
+before dispatch, and keeps generic inventory verification afterward.
+
+The regression test runs the production resolver and production native bridge
+with oak first and birch later in the book: three oak planks plus thirteen birch
+logs must dispatch the birch mapped slot exactly once. Additional cases cover
+stripped wood, hyphae, zero-count stacks and ambiguous legacy identifiers.
+This reproduces the selection failure locally; successful device crafting still
+needs confirmation. The native return value alone is not used as proof of gain.

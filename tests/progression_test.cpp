@@ -5,6 +5,19 @@
 using namespace levibatone::bot;
 int main(){
  {
+  // Device regression: oak preview first, three oak planks owned, thirteen
+  // birch logs. Existing planks must not choose the oak-log recipe.
+  v12::Stock stock{{"oak_planks",3},{"birch_log",13}};
+  assert(v12::craftRecipeItem("wood_planks",stock)=="birch_planks");
+  assert(v12::craftRecipeItem("crafting_table",stock)=="crafting_table");
+  stock={{"stripped_dark_oak_wood",2}};assert(v12::plankRecipeFor(stock)=="dark_oak_planks");
+  stock={{"crimson_hyphae",1}};assert(v12::plankRecipeFor(stock)=="crimson_planks");
+  stock={{"oak_log",0},{"warped_stem",2}};assert(v12::plankRecipeFor(stock)=="warped_planks");
+  stock={{"log2",13},{"oak_planks",3}};assert(v12::plankRecipeFor(stock).empty());
+  assert(v12::woodLog("stripped_birch_wood")&&v12::woodLog("warped_hyphae"));
+ }
+
+ {
   v12::Hotbar hotbar{};v12::Stock stock{{"diamond_sword",1},{"diamond_helmet",1}};
   assert(v21::satisfied(stock,hotbar,"iron_sword",1));
   assert(v21::satisfied(stock,hotbar,"iron_helmet",1));

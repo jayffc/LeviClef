@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.8-dev**.
+This guide describes the experimental development branch through **1.6.9-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -262,3 +262,17 @@ actor API and never reads a guessed dropped-stack layout. Nearby unrelated drops
 can also be selected as route anchors; only an increase in the requested owned
 item confirms pickup. Drops in lava, unloaded terrain, deep water or inaccessible
 spaces may still require intervention. A full inventory can prevent pickup.
+
+
+### Exact plank recipes in 1.6.9-dev
+
+Generic `wood_planks` is a planning goal, not a native recipe identity. Before
+opening the inventory the bot resolves it to a concrete plank result using an
+owned log/stem/wood/hyphae stack. For example, owning three oak planks and thirteen
+birch logs selects `birch_planks`, even if the recipe book lists oak first.
+Recipe previews are not treated as proof that ingredients are available.
+
+Stripped forms and current named vanilla wood types are recognized. Ambiguous
+legacy `log`/`log2` identifiers cause an explicit pause instead of guessing oak.
+The owned total still verifies the generic goal after crafting. No new native
+hook, UI coordinate action or inventory write was introduced for this fix.

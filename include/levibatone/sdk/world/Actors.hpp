@@ -1,6 +1,6 @@
 #pragma once
 
-#include <levibatone/sdk/Signatures.hpp>
+#include <levibatone/sdk/Functions.hpp>
 #include <levibatone/sdk/Types.hpp>
 
 // Nearby-actor access, ABI verified against BedrockTools' hitbox module

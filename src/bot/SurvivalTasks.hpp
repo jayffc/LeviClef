@@ -1,4 +1,5 @@
 #pragma once
+#include "HuntTargets.hpp"
 #include <array>
 #include <string>
 #include <string_view>
@@ -105,14 +106,18 @@ inline int quantity(const Stock& s,const std::string& item){
         if(item=="wood_log"?woodLog(id):woodPlanks(id))n+=q;
     return n;
 }
-inline int availableTier(const Hotbar& h,const Stock& s){int t=0;for(auto& i:h)t=std::max(t,tier(i,"pickaxe"));for(auto& [i,n]:s)if(n>0)t=std::max(t,tier(i,"pickaxe"));return t;}
+inline int availableTier(const Hotbar& h,const Stock& s,const std::string& kind="pickaxe"){int t=0;for(auto& i:h)t=std::max(t,tier(i,kind));for(auto& [i,n]:s)if(n>0)t=std::max(t,tier(i,kind));return t;}
 // Return one actionable dependency, using a scratch copy to avoid double-counting inputs.
 inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need& out,int depth=0){
     if(depth>24){out={"unsupported",item,n,""};return false;}
     int have=quantity(s,item);if(have>=n){s[item]=have-n;return true;}
     int missing=n-have;auto recipe=recipes().find(item);
     if(recipe==recipes().end()){
-        auto block=mineBlock(item);if(block.empty()){out={"obtain",item,missing,""};return false;}
+        auto block=mineBlock(item);if(block.empty()){
+            const bool hunt=!huntTarget(item).types.empty();
+            if(hunt&&availableTier(h,s,"sword")<3){Stock copy=s;if(!resolve(copy,h,"iron_sword",1,out,depth+1))return false;}
+            out={hunt?"hunt":"obtain",item,missing,""};return false;
+        }
         auto req=requirement(block);int t=availableTier(h,s);
         if(req.kind=="pickaxe"&&t<req.minimum){
             std::string tool=req.minimum==1?"wooden_pickaxe":req.minimum==2?"stone_pickaxe":req.minimum==3?"iron_pickaxe":"diamond_pickaxe";

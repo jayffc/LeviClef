@@ -18,6 +18,8 @@
 #include "SupplySession.hpp"
 #include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
+#include "EndPortal.hpp"
+#include "NetherPortal.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "PlacementProgress.hpp"
@@ -173,9 +175,34 @@ private:
     std::vector<BlockPos> mHuntRejected;
     int mHuntRecoveries=0;
     ReturnRoute mReturnRoute;
-    bool mHuntTravelling=false,mHuntSurfaceReady=false;
+    bool mHuntTravelling=false,mHuntSurfaceReady=false,mHuntRequiresSurface=true;
     FoodRegions mFoodRegions;
+    bool mHuntWeaponReady=false;
+    int mHuntEquipWait=0;
     int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
+    bool tickPortalConstruction(sdk::Player*);
+    bool approachPortalCell(sdk::Player*,const netherportal::Cell&);
+    bool mPortalBuildTravelling=false;
+    int mPortalBuildMoves=0,mPortalBuildTicks=0,mPortalBuildDimension=-1;
+    std::optional<netherportal::Frame> mPortalBuildFrame;
+    bool tickNetherPortal(sdk::Player*);
+    std::array<std::optional<netherportal::Frame>,2> mPortalBookmarks;
+    bool mPortalReturning=false;
+    int mPortalWantedDimension=-1,mLastDimensionId=-1;
+    std::optional<netherportal::Frame> mNetherFrame;
+    bool tickEndPortal(sdk::Player*);
+    bool approachEndFrame(sdk::Player*,const BlockPos&);
+    std::optional<BlockPos> mEndCenter;
+    std::array<BlockPos,12> mEndFrames{};
+    int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
+    bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
+    const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
+    AimController mEndAim;
+    bool tickEating(sdk::Player*);
+    bool mEatHeld=false;
+    AimController mEatAim;
+    int mEatCooldown=200,mEatTicks=0,mEatBefore=0;
+    std::string mEatItem;
     int mToolWatchTicks=0,mActiveToolSlot=0;
     std::string mArmorToStore;
     std::string mInventoryRequired;

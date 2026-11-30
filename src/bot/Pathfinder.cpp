@@ -611,6 +611,9 @@ std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const G
             if(std::any_of(budget.avoidEdges.begin(),budget.avoidEdges.end(),[&](const auto& edge){
                 return edge.first==pos&&edge.second==candidate.edge.dest;
             }))continue;
+            auto protectedCell=[&](const BlockPos& p){return std::find(budget.protectedCells.begin(),budget.protectedCells.end(),p)!=budget.protectedCells.end();};
+            if(std::any_of(candidate.edge.toBreak.begin(),candidate.edge.toBreak.end(),protectedCell)||
+               std::any_of(candidate.edge.toPlace.begin(),candidate.edge.toPlace.end(),[&](const PlaceTask& p){return protectedCell(p.target);}))continue;
             const std::uint64_t nextKey = nodeKey(candidate.edge.dest);
             const double g = currentG + candidate.edge.cost;
             auto &next = nodes[nextKey];

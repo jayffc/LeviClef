@@ -9,6 +9,7 @@ import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+ 'nearby_actors': ['tests/nearby_actors_test.cpp'],
  'progression': ['tests/progression_test.cpp'],
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
  'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],

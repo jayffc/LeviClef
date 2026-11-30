@@ -2,6 +2,9 @@
 #include "bot/JumpClearance.hpp"
 #include "bot/ReturnRoute.hpp"
 #include "bot/FoodSearch.hpp"
+#include "bot/EndPortal.hpp"
+#include "bot/NetherPortal.hpp"
+#include "bot/UseSafety.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
@@ -87,6 +90,9 @@ void returnTests(){
  CHECK(path->edges.front().toPlace.size()==2);
  CHECK(path->edges.front().toPlace[0].target==BlockPos({1,-1,0}));
  CHECK(path->edges.front().toPlace[1].click==path->edges.front().toPlace[0].target);
+ budget.protectedCells={{1,-1,0},{1,0,0}};
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.protectedCells.clear();
  testworld::reset();testworld::put({1,1,0},"lava");
  path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
  testworld::reset();testworld::put({0,2,0},"stone");
@@ -125,6 +131,39 @@ void foodSearchTests(){
  testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
 }
+void netherPortalTests(){
+ testworld::reset();auto& world=World::get();netherportal::Frame frame{{0,0,0},true};
+ for(int x=1;x<=2;++x){testworld::put(frame.at(x,0),"obsidian");testworld::put(frame.at(x,4),"obsidian");}
+ for(int y=1;y<=3;++y){testworld::put(frame.at(0,y),"obsidian");testworld::put(frame.at(3,y),"obsidian");}
+ CHECK(netherportal::ring(world,frame));CHECK(!netherportal::active(world,frame));
+ auto cells=netherportal::construction(frame);CHECK(cells.size()==14);
+ CHECK(std::count_if(cells.begin(),cells.end(),[](const auto& c){return c.item=="obsidian";})==10);
+ CHECK(netherportal::missingObsidian(world,frame)==0);
+ auto protectedCells=netherportal::protectedCells(frame);CHECK(protectedCells.size()==20);
+ CHECK(netherportal::find(world,{1,0,-2}));
+ for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)testworld::put(frame.at(x,y),"portal");
+ CHECK(netherportal::active(world,frame));testworld::put(frame.at(2,4),"crying_obsidian");CHECK(!netherportal::ring(world,frame));
+ testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
+ auto site=netherportal::site(world,{0,0,-2});CHECK(site);
+ testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
+ CHECK(opensInterface("crafting_table")&&opensInterface("red_shulker_box")&&!opensInterface("stone"));
+}
+void endPortalTests(){
+ testworld::reset();auto& world=World::get();BlockPos center{0,0,0};
+ auto frames=endportal::frames(center);CHECK(frames.size()==12);
+ for(auto p:frames)testworld::put(p,"end_portal_frame");
+ CHECK(endportal::ring(world,center));CHECK(!endportal::active(world,center));
+ CHECK(endportal::find(world,{0,1,-3})==center);
+ for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)testworld::put({x,0,z},"end_portal");
+ CHECK(endportal::active(world,center));
+ testworld::put({0,0,0},"air");CHECK(!endportal::active(world,center));
+ testworld::put(frames[0],"air");CHECK(!endportal::ring(world,center));
+ int a=1,b=2;
+ CHECK(endportal::eyeChange(12,11,&a,&b)==endportal::EyeChange::Inserted);
+ CHECK(endportal::eyeChange(12,11,&a,&a)==endportal::EyeChange::Unexpected);
+ CHECK(endportal::eyeChange(12,10,&a,&b)==endportal::EyeChange::Unexpected);
+ CHECK(endportal::eyeChange(12,12,&a,&b)==endportal::EyeChange::None);
+}
 void jumpTests(){
  testworld::reset();auto& world=World::get();
  CHECK(jumpHeadroom(world,{.5f,0,.5f}));
@@ -146,4 +185,4 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();foodSearchTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

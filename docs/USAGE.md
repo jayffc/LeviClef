@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.6-dev**.
+This guide describes the experimental development branch through **1.6.7-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -106,9 +106,9 @@ building blocks. Existing higher-tier pickaxes satisfy earlier tool milestones.
 It requests a batch of 16 logs when wood drops below eight plank equivalents,
 and replenishes torches toward 32 when fewer than four remain.
 
-The command prepares supplies. It does **not** currently construct or enter the
-Nether portal or complete the Nether objectives for you. `nethermineprep` adds
-an obsidian supply goal; this is still not automated portal travel.
+`netherprep` prepares supplies; `nethermineprep` also requests obsidian.
+In 1.6.7, `endprep` can continue through constructing or reusing a Nether portal
+and travelling between dimensions. This does not include locating a fortress.
 
 ### Food
 
@@ -127,16 +127,53 @@ ascending routes if no usable entry route is known. They can mine safe obstacles
 and place adjacent steps when the required owned materials and support faces
 are available. Lava, unknown blocks, unsuitable tools and an unreachable support
 can still prevent a route. The bot reports a pause rather than claiming it escaped.
-Food preparation does not provide a guarantee of automatic eating, healing or
-complete hunger management.
+Development 1.6.7 periodically attempts to eat owned cooked meat during supported
+active tasks. It first moves the food to the hotbar if needed, avoids aiming at
+an interactable block and verifies consumption by an inventory decrease. Hunger
+and health values are not read through a verified native API; this is not a
+complete hunger/healing controller.
 
 ### End and netherite
 
-`!endprep;` adds supported goals such as eyes of ender, a bow, arrows and building
-blocks. `!netheriteprep;` requests upgrade materials including the smithing
-upgrade template. Unsupported acquisition steps can wait for manual inventory
-changes. Structure discovery, portal activation, the dragon fight and actually
-applying smithing upgrades remain manual.
+`!endprep;` prepares Nether equipment and food, enters the Nether when needed,
+hunts supported blaze/pearl drops, returns to the Overworld, and requests a total
+of 20 eyes of ender, a diamond sword, bow, 64 arrows and 128 building blocks.
+Hunting is restricted to nearby loaded actors and bounded exploration; fortress
+and warped-forest discovery are not implemented. It can pause without finding
+these resources. Hostile mobs must be enabled to obtain the relevant drops.
+
+`!netheriteprep;` requests upgrade materials including the smithing upgrade
+template. It distinguishes Nether debris collection from Overworld preparation;
+unsupported template acquisition and applying smithing upgrades remain manual.
+Netherite is optional for beating the game.
+
+### Portal and recovery commands (1.6.7 experimental)
+
+| Command | Behavior |
+| --- | --- |
+| `!progress;` | Show next resource steps using the current dimension |
+| `!resume;` | Retry the retained paused preparation goal |
+| `!hunt blaze_rod 6;` | Obtain a total of six rods from supported nearby actors |
+| `!hunt ender_pearl 12;` | Obtain a total of twelve pearls; other supported drops include feather, leather, string and bone |
+| `!lightnether;` | Ignite a nearby complete ten-obsidian frame using owned flint and steel |
+| `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
+| `!returnoverworld;` | Attempt to return through a nearby Nether portal |
+| `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
+| `!enterend;` | Activate if needed, then attempt entry |
+
+Commands require an idle bot and live inventory access. Supply goals use portal
+steps internally and recover portable workstations before leaving. A missing
+Nether frame can be constructed on a suitable nearby clear site with obsidian
+and cobblestone scaffolding. Every placed block is checked; obstructed sites,
+unreachable supports or missing materials cause a bounded pause. Protect the
+world yourself before testing experimental terrain changes.
+
+Transitions are accepted only after the observed dimension changes to the
+expected destination. End activation requires a complete twelve-frame ring and
+nine actual portal blocks; issued input alone is not completion. Portal locations
+are retained in memory during the current world session, not across restarts.
+Arriving in the Nether without a known or nearby portal may need manual travel.
+The bot does not locate strongholds or fight the dragon yet.
 
 ## 6. Inventory, equipment and workstations
 

@@ -4,6 +4,25 @@
 #include <cassert>
 using namespace levibatone::bot;
 int main(){
+ {
+  v12::Hotbar hotbar{};v12::Stock stock{{"diamond_sword",1},{"diamond_helmet",1}};
+  assert(v21::satisfied(stock,hotbar,"iron_sword",1));
+  assert(v21::satisfied(stock,hotbar,"iron_helmet",1));
+  assert(!v21::satisfied(stock,hotbar,"golden_boots",1));
+  auto resource=v21::next(stock,hotbar,"hunt_ender_pearl",16);
+  assert(resource.action=="hunt"&&resource.item=="ender_pearl"&&resource.count==16);
+  stock["ender_pearl"]=16;assert(v21::next(stock,hotbar,"hunt_ender_pearl",16).action=="have");
+  stock["blaze_powder"]=16;stock["ender_pearl"]=0;
+  resource=v12::next(stock,hotbar,"ender_eye",16);assert(resource.action=="hunt"&&resource.item=="ender_pearl");
+  stock["ender_pearl"]=16;resource=v12::next(stock,hotbar,"ender_eye",16);assert(resource.action=="craft");
+  stock.clear();stock["iron_sword"]=1;
+  resource=v12::next(stock,hotbar,"blaze_rod",8);assert(resource.action=="hunt"&&resource.item=="blaze_rod");
+  resource=v12::next(stock,hotbar,"string",3);assert(resource.action=="hunt");
+  assert(huntTarget("blaze_rod").hostile&&!huntTarget("blaze_rod").surface);
+  assert(huntTarget("feather").types==std::vector<int>{4874});
+  assert(huntTarget("netherite_upgrade_smithing_template").types.empty());
+ }
+
  SupplySession session;session.start("nether_prep",1,256);session.progress(255);
  for(int i=0;i<10;++i)assert(!session.retry());
  assert(session.retry()&&session.goal=="nether_prep");
@@ -56,8 +75,15 @@ int main(){
  for(auto id:{"iron_sword","shield","iron_helmet","iron_chestplate","iron_leggings","iron_boots","bucket","flint_and_steel","golden_boots"})s[id]=1;
  s["cobblestone"]=128;s["cooked_mutton"]=16;s["oak_planks"]=8;
  assert(v21::next(s,h,"nether_prep",1).action=="have");
- s["diamond_sword"]=1;s["ender_eye"]=16;s["bow"]=1;s["arrow"]=64;
+ s["diamond_sword"]=1;s["ender_eye"]=20;s["bow"]=1;s["arrow"]=64;
  assert(v21::next(s,h,"end_prep",1).action=="have");
+ auto dimensional=s;dimensional.erase("ender_eye");
+ auto stage=v21::next(dimensional,h,"end_prep",1,0);assert(stage.action=="portal"&&stage.item=="nether");
+ stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="blaze_rod");
+ dimensional["blaze_rod"]=10;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="ender_pearl");
+ dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
+ stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
+ stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");
  s["cooked_mutton"]=15;
  assert(v21::next(s,h,"end_prep",1).action=="hunt");
 }

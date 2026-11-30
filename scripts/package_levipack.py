@@ -61,6 +61,13 @@ def write_package(library: Path, icon: Path, font: Path, version_header: Path, o
         raise FileNotFoundError(f"Version header not found: {version_header}")
 
     validate_library(library)
+    license_root = Path(__file__).resolve().parents[1]
+    notices = {"licenses/" + name: license_root / name for name in ("LICENSE", "COPYING.GPLv3", "NOTICE", "CREDITS.md")}
+    notices["licenses/BedrockTools-MIT.txt"] = license_root / "third_party/bedrocktools/LICENSE"
+    notices["licenses/AltoClef-MIT.txt"] = license_root / "third_party/altoclef/LICENSE"
+    for notice in notices.values():
+        if not notice.is_file():
+            raise FileNotFoundError(f"License notice not found: {notice}")
     manifest = build_manifest(parse_version(version_header))
     output.parent.mkdir(parents=True, exist_ok=True)
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
@@ -75,8 +82,10 @@ def write_package(library: Path, icon: Path, font: Path, version_header: Path, o
             archive.write(library, "liblevibatone.so")
             archive.write(icon, "icon.png")
             archive.write(font, "resources/minecraft.ttf")
+            for name, source in notices.items():
+                archive.write(source, name)
         with zipfile.ZipFile(temporary, "r") as archive:
-            expected = {"manifest.json", "liblevibatone.so", "icon.png", "resources/minecraft.ttf"}
+            expected = {"manifest.json", "liblevibatone.so", "icon.png", "resources/minecraft.ttf"} | set(notices)
             if set(archive.namelist()) != expected or archive.testzip() is not None:
                 raise RuntimeError("Package content verification failed")
             if json.loads(archive.read("manifest.json")) != manifest:

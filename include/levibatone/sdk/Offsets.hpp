@@ -25,6 +25,8 @@ inline constexpr std::size_t mCategories = 0x220;
 }
 
 namespace Dimension {
+// Verified getter at 0x10b3ebd4: ldr w0,[x0,#0x170]; ret (owned 1.26.60 binary).
+inline constexpr std::size_t mId = 0x170;
 inline constexpr std::size_t mBlockSource = 208;
 }
 

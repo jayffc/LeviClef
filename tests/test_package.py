@@ -23,7 +23,8 @@ class PackageTests(unittest.TestCase):
   self.build()
   with zipfile.ZipFile(self.output) as archive:
    self.assertEqual(json.loads(archive.read('manifest.json'))['author'],'João')
-   self.assertEqual(set(archive.namelist()),{'manifest.json','liblevibatone.so','icon.png','resources/minecraft.ttf'})
+   self.assertEqual(set(archive.namelist()),{'manifest.json','liblevibatone.so','icon.png','resources/minecraft.ttf','licenses/LICENSE','licenses/COPYING.GPLv3','licenses/NOTICE','licenses/CREDITS.md','licenses/BedrockTools-MIT.txt','licenses/AltoClef-MIT.txt'})
+   self.assertIn(b"Copyright (c) 2026 RadiantByte",archive.read("licenses/BedrockTools-MIT.txt"))
    self.assertIsNone(archive.testzip())
  def test_rejects_wrong_architecture_without_destroying_previous_package(self):
   self.output.write_bytes(b'previous package');header=bytearray(self.library.read_bytes());struct.pack_into('<H',header,18,62);self.library.write_bytes(header)

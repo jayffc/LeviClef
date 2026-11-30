@@ -15,8 +15,14 @@
 #include "Executor.hpp"
 #include "AimController.hpp"
 #include "SurvivalTasks.hpp"
+#include "SupplySession.hpp"
+#include "ReturnRoute.hpp"
+#include "FoodSearch.hpp"
+#include "EndPortal.hpp"
+#include "NetherPortal.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
+#include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
 namespace levibatone::bot {
@@ -165,6 +171,45 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    bool recoverHuntRoute(sdk::Player*,const std::string&);
+    std::vector<BlockPos> mHuntRejected;
+    int mHuntRecoveries=0;
+    ReturnRoute mReturnRoute;
+    bool mHuntTravelling=false,mHuntSurfaceReady=false,mHuntRequiresSurface=true;
+    FoodRegions mFoodRegions;
+    bool mHuntWeaponReady=false;
+    int mHuntEquipWait=0;
+    int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
+    bool tickPortalConstruction(sdk::Player*);
+    bool approachPortalCell(sdk::Player*,const netherportal::Cell&);
+    bool mPortalBuildTravelling=false;
+    int mPortalBuildMoves=0,mPortalBuildTicks=0,mPortalBuildDimension=-1;
+    std::optional<netherportal::Frame> mPortalBuildFrame;
+    bool tickNetherPortal(sdk::Player*);
+    std::array<std::optional<netherportal::Frame>,2> mPortalBookmarks;
+    bool mPortalReturning=false;
+    int mPortalWantedDimension=-1,mLastDimensionId=-1;
+    std::optional<netherportal::Frame> mNetherFrame;
+    bool tickEndPortal(sdk::Player*);
+    bool approachEndFrame(sdk::Player*,const BlockPos&);
+    std::optional<BlockPos> mEndCenter;
+    std::array<BlockPos,12> mEndFrames{};
+    int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
+    bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
+    const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
+    AimController mEndAim;
+    bool tickEating(sdk::Player*);
+    bool mEatHeld=false;
+    AimController mEatAim;
+    int mEatCooldown=200,mEatTicks=0,mEatBefore=0;
+    std::string mEatItem;
+    int mToolWatchTicks=0,mActiveToolSlot=0;
+    std::string mArmorToStore;
+    std::string mInventoryRequired;
+    v12::Stock mVerifiedArmor;
+    bool mEquippingArmor=false;
+    int mFurnaceContextRetries=0;
+    SupplySession mSupplySession;
     std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;
     std::vector<std::string> advanceV19Supply(const std::string&,int,int);
     std::optional<v12::Need> mV20Wait;
@@ -177,7 +222,15 @@ private:
     std::optional<BlockPos> mV21Station;
     std::optional<PlaceTask> mV21Place;
     std::string mV21PlaceItem;
-    int mV21PlacePhase=0,mV21PlaceTicks=0;
+    PlacementProgress mPlaceProgress;
+    std::string mLastPlaceFailure;
+    std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices;
+    std::optional<BlockPos> mStationApproachGoal;
+    bool mStationSeeking=false,mStationTravelling=false,mStationTerrainTravelling=false;
+    int mStationSearchPass=0,mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
+    int approachStation(sdk::Player*);
+    void resetStationRecovery();
+    void failStationRecovery(sdk::Player*,const std::string&);
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
     int mV37HotbarPhase=0,mV37HotbarTicks=0;
@@ -224,7 +277,7 @@ private:
     std::optional<BlockPos> mV26PendingPickup;
     bool safeV26Mine(sdk::Player*,const BlockPos&);
     void resetV26Landing(){mV26FloorBreak=false;mV26LandingWait=0;mV26PendingPickup.reset();}
-    bool mV18Torches=true, mV18TorchRequested=false;
+    bool mV18Torches=true, mV18TorchRequested=false, mTorchEquipping=false;
     std::optional<BlockPos> mV18TorchPos, mV18LastFeet;
     int mV18TorchSteps=0, mV18TorchPhase=0, mV18TorchTicks=0, mV18TorchSlot=0, mV18TorchCooldown=0;
     AimController mV18TorchAim;

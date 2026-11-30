@@ -4,6 +4,9 @@ import argparse
 import json
 import re
 import sys
+import os
+import struct
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -16,7 +19,7 @@ def parse_version(path: Path) -> dict[str, str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         match = VALUE_PATTERN.match(line)
         if match:
-            values[match.group(1)] = bytes(match.group(2), "utf-8").decode("unicode_escape")
+            values[match.group(1)] = json.loads('"' + match.group(2) + '"')
     missing = [name for name in REQUIRED_VALUES if not values.get(name)]
     if missing:
         raise ValueError("Missing version metadata: " + ", ".join(missing))
@@ -37,6 +40,16 @@ def build_manifest(values: dict[str, str]) -> dict[str, object]:
     }
 
 
+def validate_library(path: Path) -> None:
+    with path.open("rb") as source:
+        header = source.read(64)
+    if len(header) < 64 or header[:6] != b"\x7fELF\x02\x01":
+        raise ValueError("Expected a little-endian ELF64 Android library")
+    kind, machine = struct.unpack_from("<HH", header, 16)
+    if kind != 3 or machine != 183:
+        raise ValueError("Expected an AArch64 shared library (ET_DYN)")
+
+
 def write_package(library: Path, icon: Path, font: Path, version_header: Path, output: Path) -> None:
     if not library.is_file():
         raise FileNotFoundError(f"Library not found: {library}")
@@ -47,26 +60,39 @@ def write_package(library: Path, icon: Path, font: Path, version_header: Path, o
     if not version_header.is_file():
         raise FileNotFoundError(f"Version header not found: {version_header}")
 
+    validate_library(library)
+    license_root = Path(__file__).resolve().parents[1]
+    notices = {"licenses/" + name: license_root / name for name in ("LICENSE", "COPYING.GPLv3", "NOTICE", "CREDITS.md")}
+    notices["licenses/BedrockTools-MIT.txt"] = license_root / "third_party/bedrocktools/LICENSE"
+    notices["licenses/AltoClef-MIT.txt"] = license_root / "third_party/altoclef/LICENSE"
+    for notice in notices.values():
+        if not notice.is_file():
+            raise FileNotFoundError(f"License notice not found: {notice}")
     manifest = build_manifest(parse_version(version_header))
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        output.unlink()
-
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        archive.writestr("manifest.json", manifest_bytes)
-        archive.write(library, "liblevibatone.so")
-        archive.write(icon, "icon.png")
-        archive.write(font, "resources/minecraft.ttf")
-
-    with zipfile.ZipFile(output, "r") as archive:
-        names = set(archive.namelist())
-        expected = {"manifest.json", "liblevibatone.so", "icon.png", "resources/minecraft.ttf"}
-        if names != expected:
-            raise RuntimeError(f"Unexpected package entries: {sorted(names)}")
-        parsed = json.loads(archive.read("manifest.json"))
-        if parsed != manifest:
-            raise RuntimeError("Manifest verification failed")
+    # Verify a temporary archive first. A failed build must not destroy the last
+    # importable package already present at the output path.
+    handle, temporary = tempfile.mkstemp(prefix=output.name+".", suffix=".tmp", dir=output.parent)
+    os.close(handle)
+    temporary = Path(temporary)
+    try:
+        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            archive.writestr("manifest.json", manifest_bytes)
+            archive.write(library, "liblevibatone.so")
+            archive.write(icon, "icon.png")
+            archive.write(font, "resources/minecraft.ttf")
+            for name, source in notices.items():
+                archive.write(source, name)
+        with zipfile.ZipFile(temporary, "r") as archive:
+            expected = {"manifest.json", "liblevibatone.so", "icon.png", "resources/minecraft.ttf"} | set(notices)
+            if set(archive.namelist()) != expected or archive.testzip() is not None:
+                raise RuntimeError("Package content verification failed")
+            if json.loads(archive.read("manifest.json")) != manifest:
+                raise RuntimeError("Manifest verification failed")
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def main() -> int:

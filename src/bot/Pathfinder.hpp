@@ -66,6 +66,8 @@ public:
     struct Budget {
         std::optional<BlockPos> avoidFirst;
         std::vector<std::pair<BlockPos,BlockPos>> avoidEdges;
+        std::vector<BlockPos> protectedCells;
+        bool allowShallowWater = false;
         bool bridgeTerrain = false;
         bool digTerrain = false; // opt-in per search, never for pickup
         int maxNodes = 15000;

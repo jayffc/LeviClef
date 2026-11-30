@@ -30,6 +30,7 @@ public:
 
     void setPath(std::shared_ptr<const Path> path);
     void reset(sdk::Player *player = nullptr);
+    void pause(sdk::Player* player){clearInput(player);}
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
 

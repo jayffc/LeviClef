@@ -1,0 +1,188 @@
+#include "bot/PlacementProgress.hpp"
+#include "bot/JumpClearance.hpp"
+#include "bot/ReturnRoute.hpp"
+#include "bot/FoodSearch.hpp"
+#include "bot/EndPortal.hpp"
+#include "bot/NetherPortal.hpp"
+#include "bot/UseSafety.hpp"
+#include "bot/StationPlacement.hpp"
+#include "bot/InventoryProbe.hpp"
+#include "world_fixture.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace levibatone::bot;
+using Action=PlacementProgress::Action;
+#define CHECK(c) do{if(!(c))throw std::runtime_error(std::string(#c)+" at line "+std::to_string(__LINE__));}while(false)
+void progressTests(){
+ PlacementProgress progress;PlacementProgress::Observation o;
+ for(int i=0;i<4;++i)CHECK(progress.tick(o)==Action::Wait);
+ CHECK(progress.tick(o)==Action::Aim);o.aligned=true;CHECK(progress.tick(o)==Action::Press);
+ CHECK(progress.tick(o)==Action::Wait);CHECK(progress.tick(o)==Action::Release);
+ // The old timeout was only 20 ticks. A delayed world update is still accepted.
+ for(int i=0;i<40;++i)CHECK(progress.tick(o)==Action::Wait);
+ o.placed=true;CHECK(progress.tick(o)==Action::Complete);
+ progress.reset();o={};o.hazard=true;CHECK(progress.tick(o)==Action::Failed);
+ progress.reset();o={};o.targetEmpty=false;CHECK(progress.tick(o)==Action::Failed);
+ progress.reset();o={};o.supportSafe=false;CHECK(progress.tick(o)==Action::Failed);
+ progress.reset();o={};for(int i=0;i<5;++i)progress.tick(o);o.aligned=true;CHECK(progress.tick(o)==Action::Press);
+ int press=0,release=0;bool failed=false;
+ for(int i=0;i<100;++i){auto action=progress.tick(o);press+=action==Action::Press;release+=action==Action::Release;if(action==Action::Failed){failed=true;break;}}
+ CHECK(failed&&press==0&&release==1&&progress.reason()=="placement not observed after use");
+}
+void terrainTests(){
+ auto& world=World::get();BlockPos feet{0,0,0};testworld::reset();
+ auto flat=station::placements(world,feet,{});CHECK(!flat.empty());
+ auto first=flat.front().target;auto alternative=station::placements(world,feet,{first});
+ CHECK(!alternative.empty()&&alternative.front().target!=first);
+ testworld::put({1,0,0},"stone");auto step=station::placements(world,feet,{});
+ CHECK(std::any_of(step.begin(),step.end(),[](const PlaceTask& p){return p.target==BlockPos{1,1,0};}));
+ testworld::reset();
+ for(int x=-2;x<=2;++x)for(int z=-2;z<=2;++z)if(x||z)for(int y=-3;y<0;++y)testworld::put({x,y,z},"air");
+ auto edge=station::placements(world,feet,{});CHECK(!edge.empty());
+ CHECK(std::all_of(edge.begin(),edge.end(),[](const PlaceTask& p){return std::abs(p.target.x)>2||std::abs(p.target.z)>2;}));
+ testworld::reset();testworld::put({1,-1,0},"air");testworld::put({1,-2,0},"air");
+ auto depression=station::placements(world,feet,{});
+ CHECK(std::any_of(depression.begin(),depression.end(),[](const PlaceTask& p){return p.target==BlockPos{1,-2,0};}));
+ testworld::reset();testworld::put({2,0,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},feet));
+ testworld::reset();testworld::put({1,0,0},"snow_layer");CHECK(!station::safeTarget(world,{1,0,0},feet));
+ CHECK(!station::safeTarget(world,feet,feet));CHECK(!station::safeTarget(world,{32,0,0},feet));
+ testworld::reset();Goal goal;goal.type=Goal::Type::Block;goal.x=2;goal.y=0;goal.z=0;
+ Pathfinder::Budget budget;budget.maxNodes=256;budget.timeoutMs=budget.failureTimeoutMs=100;
+ auto path=Pathfinder::calculate(feet,goal,budget);CHECK(path&&station::walkingOnly(*path));
+ Path unsafe=*path;unsafe.edges.front().toBreak.push_back({1,0,0});CHECK(!station::walkingOnly(unsafe));
+ unsafe=*path;unsafe.edges.front().toPlace.push_back({{1,0,0},{1,-1,0},1});CHECK(!station::walkingOnly(unsafe));
+ budget.avoidEdges.push_back({{1,0,0},{2,0,0}});path=Pathfinder::calculate(feet,goal,budget);CHECK(path&&path->complete);
+ auto previous=feet;for(const auto& e:path->edges){CHECK(!(previous==BlockPos{1,0,0}&&e.dest==BlockPos{2,0,0}));previous=e.dest;}
+}
+void returnTests(){
+ ReturnRoute route;int overworld=1,nether=2;
+ route.record({0,0,0},&overworld,true);
+ route.record({3,-2,0},&overworld,false);route.record({6,-4,0},&overworld,false);
+ CHECK(route.size()==3);
+ auto point=route.retreat({6,-4,0});CHECK(point&&*point==BlockPos({3,-2,0}));
+ route.record({8,-4,0},&overworld,false);CHECK(route.size()==3);
+ point=route.retreat({3,-2,0});CHECK(point&&*point==BlockPos({0,0,0}));
+ CHECK(!route.retreat({0,0,0}));CHECK(!route.retreat({4,3,0}));
+ route.finish();route.abandon();CHECK(!route.retreat({6,-4,0}));
+ route.record({0,0,0},&nether,false);CHECK(route.size()==1);
+ route.clear();CHECK(!route.retreat({0,0,0}));
+ for(int i=0;i<1000;++i)route.record({i*3,0,0},&overworld,false);
+ CHECK(route.size()==512);
+ // Escape from a flat cave floor to a raised waypoint requires a placed step.
+ testworld::reset();auto& world=World::get();
+ CHECK(openToSky(world,{0,0,0}));
+ testworld::put({0,4,0},"stone");CHECK(!openToSky(world,{0,0,0}));
+ testworld::put({0,4,0},"oak_leaves");CHECK(openToSky(world,{0,0,0}));
+ CHECK(!openToSky(world,{33,0,0}));testworld::reset();
+ Goal goal;goal.type=Goal::Type::Block;goal.x=1;goal.y=1;goal.z=0;
+ Pathfinder::Budget budget;budget.maxNodes=2048;budget.timeoutMs=budget.failureTimeoutMs=200;
+ auto path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.bridgeTerrain=true;
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(!path->edges.empty()&&!path->edges.front().toPlace.empty());
+ const auto placement=path->edges.front().toPlace.front();
+ CHECK(placement.target!=BlockPos({0,0,0}));
+ CHECK(world.canWalkOn(placement.click));
+ testworld::put(placement.target,"cobblestone");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete&&path->edges.front().toPlace.empty());
+ testworld::reset();testworld::put({1,-1,0},"air");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(path->edges.front().toPlace.size()==2);
+ CHECK(path->edges.front().toPlace[0].target==BlockPos({1,-1,0}));
+ CHECK(path->edges.front().toPlace[1].click==path->edges.front().toPlace[0].target);
+ budget.protectedCells={{1,-1,0},{1,0,0}};
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.protectedCells.clear();
+ testworld::reset();testworld::put({1,1,0},"lava");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ testworld::reset();testworld::put({0,2,0},"stone");
+ path=Pathfinder::calculate({0,0,0},goal,budget);
+ CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
+}
+void stationApproachTests(){
+ testworld::reset();auto& world=World::get();
+ for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
+ const BlockPos start{0,0,0},stand{2,0,0};
+ CHECK(!station::approachPath(world,start,stand,false,false,false));
+ CHECK(!station::approachPath(world,start,stand,true,false,false));
+ auto path=station::approachPath(world,start,stand,true,true,false);
+ CHECK(path&&path->complete);
+ CHECK(std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& edge){return !edge.toBreak.empty();}));
+ testworld::put(stand,"lava");CHECK(!station::approachPath(world,start,stand,true,true,true));
+ testworld::reset();CHECK(!station::approachPath(world,start,start,true,true,true));
+ testworld::put({1,-1,0},"bedrock");CHECK(station::safeTarget(world,{1,0,0},start));
+ testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
+ testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
+}
+void foodSearchTests(){
+ FoodRegions regions;std::vector<BlockPos> attempted;
+ for(int i=0;i<20;++i){auto next=regions.next({-1,0,-1});CHECK(next);
+  CHECK(std::find(attempted.begin(),attempted.end(),*next)==attempted.end());attempted.push_back(*next);}
+ regions.clear();auto negative=regions.next({-16,0,-16});CHECK(negative&&negative->x==8&&negative->z==-8);
+ testworld::reset();auto& world=World::get();
+ for(int z=-32;z<=32;++z)testworld::put({1,0,z},"water");
+ CHECK(shallowWater(world,{1,0,0}));
+ Goal goal;goal.type=Goal::Type::Block;goal.x=2;goal.y=0;goal.z=0;
+ Pathfinder::Budget budget;budget.maxNodes=1024;budget.timeoutMs=budget.failureTimeoutMs=100;
+ auto path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.allowShallowWater=true;path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(std::all_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return e.toBreak.empty();}));
+ testworld::put({1,-1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
+ testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
+ testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
+}
+void netherPortalTests(){
+ testworld::reset();auto& world=World::get();netherportal::Frame frame{{0,0,0},true};
+ for(int x=1;x<=2;++x){testworld::put(frame.at(x,0),"obsidian");testworld::put(frame.at(x,4),"obsidian");}
+ for(int y=1;y<=3;++y){testworld::put(frame.at(0,y),"obsidian");testworld::put(frame.at(3,y),"obsidian");}
+ CHECK(netherportal::ring(world,frame));CHECK(!netherportal::active(world,frame));
+ auto cells=netherportal::construction(frame);CHECK(cells.size()==14);
+ CHECK(std::count_if(cells.begin(),cells.end(),[](const auto& c){return c.item=="obsidian";})==10);
+ CHECK(netherportal::missingObsidian(world,frame)==0);
+ auto protectedCells=netherportal::protectedCells(frame);CHECK(protectedCells.size()==20);
+ CHECK(netherportal::find(world,{1,0,-2}));
+ for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)testworld::put(frame.at(x,y),"portal");
+ CHECK(netherportal::active(world,frame));testworld::put(frame.at(2,4),"crying_obsidian");CHECK(!netherportal::ring(world,frame));
+ testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
+ auto site=netherportal::site(world,{0,0,-2});CHECK(site);
+ testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
+ CHECK(opensInterface("crafting_table")&&opensInterface("red_shulker_box")&&!opensInterface("stone"));
+}
+void endPortalTests(){
+ testworld::reset();auto& world=World::get();BlockPos center{0,0,0};
+ auto frames=endportal::frames(center);CHECK(frames.size()==12);
+ for(auto p:frames)testworld::put(p,"end_portal_frame");
+ CHECK(endportal::ring(world,center));CHECK(!endportal::active(world,center));
+ CHECK(endportal::find(world,{0,1,-3})==center);
+ for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)testworld::put({x,0,z},"end_portal");
+ CHECK(endportal::active(world,center));
+ testworld::put({0,0,0},"air");CHECK(!endportal::active(world,center));
+ testworld::put(frames[0],"air");CHECK(!endportal::ring(world,center));
+ int a=1,b=2;
+ CHECK(endportal::eyeChange(12,11,&a,&b)==endportal::EyeChange::Inserted);
+ CHECK(endportal::eyeChange(12,11,&a,&a)==endportal::EyeChange::Unexpected);
+ CHECK(endportal::eyeChange(12,10,&a,&b)==endportal::EyeChange::Unexpected);
+ CHECK(endportal::eyeChange(12,12,&a,&b)==endportal::EyeChange::None);
+}
+void jumpTests(){
+ testworld::reset();auto& world=World::get();
+ CHECK(jumpHeadroom(world,{.5f,0,.5f}));
+ testworld::put({0,2,0},"stone");CHECK(!jumpHeadroom(world,{.5f,0,.5f}));
+ testworld::reset();testworld::put({1,2,0},"stone");
+ CHECK(jumpHeadroom(world,{.5f,0,.5f}));
+ CHECK(!jumpHeadroom(world,{.8f,0,.5f}));
+}
+void hotbarTests(){
+ CHECK(v13::armorItem("iron_chestplate")&&!v13::armorItem("iron_pickaxe"));
+ CHECK(v13::preferArmor("diamond_helmet","iron_helmet","nether_prep"));
+ CHECK(v13::preferArmor("golden_boots","iron_boots","nether_prep"));
+ CHECK(!v13::preferArmor("iron_boots","golden_boots","nether_prep"));
+ CHECK(!v13::preferArmor("iron_helmet","diamond_helmet","nether_prep"));
+
+ v13::Snapshot inventory;inventory.size=36;
+ for(int i=0;i<9;++i)inventory.slots[i]={"iron_pickaxe",1};inventory.slots[8]={"dirt",32};inventory.slots[9]={"furnace",1};
+ CHECK(!v13::hotbarRoom(inventory)&&v13::inventoryRoom(inventory));CHECK(v13::hotbarSpare(inventory)=="dirt");
+ inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
+ CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
+}
+int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

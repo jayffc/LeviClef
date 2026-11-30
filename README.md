@@ -1,45 +1,145 @@
-# LeviClef — experimental
+# LeviClef
 
-Fork de [LeviBatone](https://github.com/sang765/levibatone), mantido por
-[@jayffc](https://github.com/jayffc), para automacao de Minecraft Bedrock
-no Android com LeviLauncher e compilacao pelo Termux.
+Experimental Minecraft Bedrock survival automation for **Android arm64**, loaded
+through **LeviLauncher**. Maintained by [@jayffc](https://github.com/jayffc), based
+on [LeviBatone](https://github.com/sang765/levibatone), with task-planning inspiration
+from [AltoClef](https://github.com/gaucho-matrero/altoclef).
 
-## Estado do projeto
+LeviClef works toward resource and equipment goals: it plans dependencies, mines,
+crafts, uses workstations and verifies inventory changes. **It does not currently
+beat Minecraft automatically.**
 
-Codigo em desenvolvimento e testes. Este snapshot registra o codigo presente
-no aparelho no momento da publicacao. Houve relatos de travamentos ao abrir
-menus e falhas no crafting, na fornalha, na coleta e na organizacao da hotbar.
-Nao e uma versao estavel e ainda nao zera Minecraft automaticamente.
+## Start here
 
-As alteracoes foram desenvolvidas de forma iterativa com assistencia de IA.
-Testes locais com simulacoes nao substituem testes no Minecraft real.
+- [Installation, commands and examples](docs/USAGE.md)
+- [Testing, diagnostics and known limitations](docs/TESTING.md)
+- [Contributing](CONTRIBUTING.md)
+- [Repository protection setup](docs/REPOSITORY_SETUP.md)
+- [Credits](CREDITS.md) · [Original documentation](README.upstream.md)
 
-## Areas em desenvolvimento
+## Compatibility and development status
 
-- Fabricacao nativa, leitura de inventario e organizacao da hotbar.
-- Navegacao, mineracao e verificacao de coleta de itens.
-- Reutilizacao de bancadas e fornalhas.
-- Planejamento de recursos, comida e preparacao para progressao.
+| Item | Current target / status |
+| --- | --- |
+| Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
+| Loader | LeviLauncher with its compatible native mod runtime |
+| Default branch | `leviclef-20261129-232203`; earlier V40-based code |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.5-dev** |
+| Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
+| Validation | Host tests and Android cross-compilation; game validation remains necessary |
 
-## Compilacao no Termux
+The development branch name is historical; check the version shown in the HUD,
+not the branch name, to identify an installed build. Native signatures and memory
+layouts are game-version-specific. Other game versions and architectures are not
+verified. Samsung DeX is optional.
 
-A compatibilidade depende da versao exata do Minecraft e dos offsets nativos.
-A base foi direcionada ao Minecraft Bedrock 1.26.60 arm64 via LeviLauncher.
-Veja [a documentacao original](README.upstream.md) para detalhes da base.
+Features described as **development** below refer to the development branch and
+are not automatically present in the default branch. A successful build is not a
+claim that every interaction has passed a real Minecraft test.
 
-As dependencias fmt e EnTT precisam ser obtidas separadamente em third_party/.
-Os headers do preloader tambem precisam estar disponiveis. No ambiente do
-mantenedor, a compilacao foi executada com:
+## Install without compiling on your phone
 
-```bash
-export PRELOADER_INCLUDE="$HOME/sdk-preloader/include"
-./build.sh
+1. Obtain a `.levipack` from a trusted project build. For development builds, open
+   [Actions](https://github.com/jayffc/LeviClef/actions), select a successful
+   **Validate and build** run for the development branch, and download its
+   `LeviClef-dev-<commit>` artifact. If no successful run/artifact exists, there is
+   no downloadable CI package from that run. Fork owners may need to enable Actions.
+2. Extract the artifact ZIP. Import **`LeviBatone.levipack`**, not the ZIP or `.so`.
+3. Close Minecraft, import the package in LeviLauncher's mod manager and enable it.
+4. Keep only one LeviBatone/LeviClef implementation enabled. Start a test world.
+5. Open the mod panel and check the HUD version. The inherited panel/package name
+   can still say **LeviBatone**.
+
+The original package identity is retained for compatibility. Downloading the
+repository's source ZIP does not produce an installable mod.
+
+## First commands
+
+Enter **one command at a time** in the mod panel's **Command** field. Start with
+`!` and end with `;`, then close the panel so the game can receive input.
+
+```text
+!invauto on;
 ```
 
-O repositorio nao inclui o APK nem a biblioteca proprietaria do Minecraft.
+Once that command succeeds, try a small crafting goal:
 
-## Creditos e licenca
+```text
+!craft wood_planks 4;
+```
 
-Veja [CREDITS.md](CREDITS.md) e [NOTICE](NOTICE). Os avisos originais foram
-preservados. Este fork mantem a LGPL-3.0 da base, conforme [LICENSE](LICENSE).
-Os componentes de terceiros conservam suas respectivas licencas.
+To begin survival preparation:
+
+```text
+!netherprep;
+```
+
+Use **STOP** or `!stop;` to cancel. Before starting a different goal, stop the current
+one. To submit the same command again, clear the field before typing it again;
+unchanged consecutive field values can be ignored.
+
+| Command | Purpose |
+| --- | --- |
+| `!stop;` | Cancel the current task, including a retained paused supply goal |
+| `!inventory 1;` | Read inventory page 1; pages 1–8 cover the 36 slots |
+| `!count iron_ingot;` | Read the owned inventory count |
+| `!craft stone_pickaxe 1;` | Plan resources and craft toward one stone pickaxe |
+| `!smelt iron_ingot 3;` | Plan ingredients, furnace and coal for three iron ingots |
+| `!mine coal_ore 8;` | Request direct mining of eight coal ore blocks |
+| `!food 16;` | Work toward a reserve of 16 cooked meat items |
+| `!netherprep;` | Gather the currently supported Nether preparation supplies |
+| `!endprep;` | Gather the currently supported End preparation supplies |
+| `!netheriteprep;` | Gather upgrade materials; applying the smithing upgrade is manual |
+| `!torches on;` | Enable automatic torch placement attempts |
+| `!uistatus;` | Show native UI diagnostics and the latest interface failure |
+
+Craft/smelt/supply goals use a desired **total owned quantity**, not an additional
+stack. Direct `mine` counts blocks, which may drop a different quantity of items.
+Use item IDs such as `iron_ingot`, not translated display names.
+
+## What development builds attempt to automate
+
+- Dependency planning for tools, crafting tables, furnaces, food and preparation
+  supplies; reuse and recovery of portable workstations.
+- Native crafting and furnace transfers, verified against observed slots and
+  inventory gains rather than treating an input event as success.
+- Hotbar rearrangement using owned inventory items, tool replacement and early
+  equipment transfer attempts. A full hotbar requires free main-inventory space.
+- Wood collection in batches, torch reserves and lighting attempts on safe supports.
+- Cave-return breadcrumbs, terrain excavation, adjacent stair construction and
+  bounded recovery from failed food-search routes.
+- Nearby-monster defense during supported active tasks.
+
+These are implementation goals with local regression coverage, **not guarantees
+of successful survival**. See [the detailed guide](docs/USAGE.md) for prerequisites
+and [validation evidence](docs/TESTING.md) for what was actually checked.
+
+Portal construction/travel, locating fortresses and strongholds, unsupported item
+acquisition, applying smithing upgrades and the Ender Dragon fight still require
+manual work. Food preparation is not a promise of complete hunger/health management.
+
+## Build and contribute
+
+The following commands belong to the **development branch**:
+
+```bash
+git clone https://github.com/jayffc/LeviClef.git
+cd LeviClef
+git switch improve/survival-1.6.2-dev
+python3 scripts/test_host.py
+python3 scripts/build_android.py --ndk /path/to/android-ndk-r28c --fetch-deps
+```
+
+Host tests require Python 3, a C++20 compiler and zlib development headers. The
+Android build requires NDK r28c and Git; dependency revisions are pinned by the
+build script. See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports, pull requests
+and the rules for testing native changes.
+
+## License and attribution
+
+The base is licensed under **LGPL-3.0**; preserve [LICENSE](LICENSE),
+[COPYING.GPLv3](COPYING.GPLv3), [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
+Third-party components retain their own licenses. References and inspiration do
+not imply endorsement or authorship of the original projects. Development is
+AI-assisted, with device feedback from the maintainer. Do not upload Minecraft
+APKs or proprietary game libraries to this repository.

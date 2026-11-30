@@ -128,6 +128,20 @@ void stationApproachTests(){
  testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
 }
 void foodSearchTests(){
+ testworld::reset();auto& huntWorld=World::get();
+ const BlockPos hunter{0,0,0};const sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
+ CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ testworld::put({2,1,0},"stone"); // Mob reported across a solid wall.
+ CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ testworld::reset();testworld::put({0,3,0},"stone"); // Hunter below terrain.
+ CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ testworld::reset();testworld::put({5,3,0},"stone"); // Animal in a cave.
+ CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ testworld::reset();CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,{5.5f,8.f,.5f}));
+ testworld::put({0,3,0},"oak_leaves"); // Tree canopy is not a cave roof.
+ CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ testworld::reset();
+
  FoodRegions regions;std::vector<BlockPos> attempted;
  for(int i=0;i<20;++i){auto next=regions.next({-1,0,-1});CHECK(next);
   CHECK(std::find(attempted.begin(),attempted.end(),*next)==attempted.end());attempted.push_back(*next);}

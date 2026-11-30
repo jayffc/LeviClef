@@ -779,6 +779,12 @@ void Bot::requestPath(sdk::Player *player) {
         onPathFinished(player);
         return;
     }
+    if(mHuntTravelling&&mHuntRequiresSurface&&mHuntSurfaceReady&&!openToSky(World::get(),start)){
+        mHuntSurfaceReady=false;mHuntTravelling=false;mV28Target=nullptr;mV28LastAnimal.reset();
+        core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
+        mExecutor.reset(player);mMode=Mode::Idle;mGoal.reset();mV14EdgeDest.reset();
+        log("Food search lost surface clearance; abandoning animal route and finding an exit");return;
+    }
     trackV36RouteProgress(start);
     // Bounded game-thread search: no live BlockSource reads from a worker.
     Pathfinder::Budget budget;
@@ -2328,8 +2334,14 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         if(!held)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
             mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;break;
         }
-        log("Food navigation: "+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
+        log(std::string(mHuntSurfaceReady?"Food surface route: ":"Food cave-exit route: ")+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
     };
+    // Surface readiness is a live observation, never a permanent latch.
+    if(profile.surface&&mHuntSurfaceReady&&!openToSky(world,feet)){
+        mHuntSurfaceReady=false;mV28Target=nullptr;mV28LastAnimal.reset();
+        core::attack::release();mExecutor.reset(player);
+        log("Food search: covered terrain observed; exit cave before selecting animals");
+    }
     // Never chase an animal detected through the cave ceiling.
     if(!mHuntSurfaceReady){
         if(openToSky(world,feet)){mHuntSurfaceReady=true;mReturnRoute.finish();log("Food search reached surface; scanning animals and new regions");}
@@ -2358,16 +2370,15 @@ bool Bot::tickV28Hunt(sdk::Player* player){
             double distance=dx*dx+dy*dy+dz*dz;
             if(!std::isfinite(distance)||distance>32*32)continue;
             if(it->mActor!=mV28Target&&distance>=nearest)continue;
-            if(terrain14::hazard(world,feetBlock(position))||(profile.surface&&feetBlock(position).y<feet.y-3))continue;
+            if(terrain14::hazard(world,feetBlock(position))||(profile.surface&&!surfaceHuntCandidate(world,feet,eye,position)))continue;
             bool rejected=false;for(const auto& old:mHuntRejected)if(distSq(old,feetBlock(position))<=9){rejected=true;break;}
             if(rejected)continue;
             nearest=it->mActor==mV28Target?-1:distance;target=position;chosen=it->mActor;
         }
     }
-    if(mV28Target&&chosen!=mV28Target)target.reset();
     if(!target){
         core::attack::release();
-        if(mV28LastAnimal&&++mV28HuntLost<=80){walk(*mV28LastAnimal,0);return true;}
+        if(!profile.surface&&mV28LastAnimal&&++mV28HuntLost<=80){walk(*mV28LastAnimal,0);return true;}
         mV28LastAnimal.reset();mV28Target=nullptr;
         if(mV28HuntTicks%20!=0)return true;
         if(auto region=mFoodRegions.next(feet)){

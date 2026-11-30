@@ -1,6 +1,7 @@
 #include "bot/PlacementProgress.hpp"
 #include "bot/JumpClearance.hpp"
 #include "bot/ReturnRoute.hpp"
+#include "bot/FoodSearch.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
@@ -107,6 +108,23 @@ void stationApproachTests(){
  testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
 }
+void foodSearchTests(){
+ FoodRegions regions;std::vector<BlockPos> attempted;
+ for(int i=0;i<20;++i){auto next=regions.next({-1,0,-1});CHECK(next);
+  CHECK(std::find(attempted.begin(),attempted.end(),*next)==attempted.end());attempted.push_back(*next);}
+ regions.clear();auto negative=regions.next({-16,0,-16});CHECK(negative&&negative->x==8&&negative->z==-8);
+ testworld::reset();auto& world=World::get();
+ for(int z=-32;z<=32;++z)testworld::put({1,0,z},"water");
+ CHECK(shallowWater(world,{1,0,0}));
+ Goal goal;goal.type=Goal::Type::Block;goal.x=2;goal.y=0;goal.z=0;
+ Pathfinder::Budget budget;budget.maxNodes=1024;budget.timeoutMs=budget.failureTimeoutMs=100;
+ auto path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.allowShallowWater=true;path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(std::all_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return e.toBreak.empty();}));
+ testworld::put({1,-1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
+ testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
+ testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
+}
 void jumpTests(){
  testworld::reset();auto& world=World::get();
  CHECK(jumpHeadroom(world,{.5f,0,.5f}));
@@ -128,4 +146,4 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();foodSearchTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

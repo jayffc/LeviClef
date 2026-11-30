@@ -745,9 +745,11 @@ void Bot::requestPath(sdk::Player *player) {
     budget.maxNodes = std::clamp(Settings::get().getInt("maxNodes", 15000), 16, 512);
     budget.timeoutMs = budget.failureTimeoutMs = 15;
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
+    budget.allowShallowWater=mHuntTravelling&&mHuntSurfaceReady;
+    if(mHuntTravelling&&mHuntSurfaceReady)budget.digTerrain=false;
     if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
     if(mMode==Mode::Mine&&v12::normalize(mMineTarget)=="wood_log"&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.digTerrain=false;
-    if((budget.digTerrain||mStationTerrainTravelling)&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
+    if((budget.digTerrain||mStationTerrainTravelling||mHuntTravelling)&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
         std::string err;if(refreshV13(player,err)){
             for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}
             if(!budget.bridgeTerrain)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
@@ -770,9 +772,13 @@ void Bot::requestPath(sdk::Player *player) {
         } else { stop(); }
         return;
     }
+    if(mHuntTravelling&&mHuntSurfaceReady&&!openToSky(World::get(),path->edges.front().dest)){
+        mV14EdgeDest=path->edges.front().dest;
+        retryV16Route(player,"surface food route would re-enter covered terrain");return;
+    }
     // Never hand speculative terrain changes to the legacy executor.
     // Commit only the first obstacle-free edge, or mine one verified obstacle and replan.
-    if(budget.digTerrain||budget.bridgeTerrain){
+    if(budget.digTerrain||budget.bridgeTerrain||(mHuntTravelling&&mHuntSurfaceReady)){
         const auto& edge=path->edges.front();
         mV14EdgeDest=edge.dest;
         if(!edge.toBreak.empty()){
@@ -787,7 +793,7 @@ void Bot::requestPath(sdk::Player *player) {
             retryV16Route(player,"V21 bridge support not reachable");return;
         }
         auto one=std::make_shared<Path>(*path);std::size_t count=1;
-        if(edge.kind==PathEdge::Kind::Walk&&!edge.jump){
+        if(edge.kind==PathEdge::Kind::Walk&&!edge.jump&&!(mHuntTravelling&&mHuntSurfaceReady)){
             while(count<one->edges.size()&&count<4){const auto& next=one->edges[count];
                 if(next.kind!=PathEdge::Kind::Walk||next.jump||!next.toBreak.empty()||!next.toPlace.empty()||next.dest.y!=edge.dest.y)break;
                 ++count;
@@ -1372,6 +1378,7 @@ bool Bot::nextV18Pickup(sdk::Player* player){
     return false;
 }
 void Bot::resetV20Wait(){
+    mHuntSurfaceReady=false;mFoodRegions.clear();
     mHuntRejected.clear();mHuntRecoveries=mHuntEscapeAttempts=0;
     resetStationRecovery();
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();mV39EvictItem.clear();mV39Evicting=false;mV39HotbarBefore.clear();
@@ -1931,6 +1938,32 @@ bool Bot::tickV28Hunt(sdk::Player* player){
     if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return pause("world unavailable");
     const auto feet=feetBlock(feetPosition(player->position()));
     const auto eye=eyePosition(player->position());
+    auto walk=[&](const BlockPos& destination,int radius,bool explore=false){
+        Goal goal;goal.type=explore?Goal::Type::XZ:Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
+        if(goal.isInGoal(feet))return;
+        mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mHuntTravelling=true;mHuntTravelTicks=0;
+        mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;
+        mV14RouteBlocks=0;mV14EdgeDest.reset();
+        // Native inventory rearrangement supplies blocks before constructing steps.
+        bool held=false;for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){held=true;break;}
+        if(!held)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
+            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;break;
+        }
+        log("Food navigation: "+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
+    };
+    // Never chase an animal detected through the cave ceiling.
+    if(!mHuntSurfaceReady){
+        if(openToSky(world,feet)){mHuntSurfaceReady=true;mReturnRoute.finish();log("Food search reached surface; scanning animals and new regions");}
+        else{
+            mV28Target=nullptr;mV28LastAnimal.reset();core::attack::release();
+            if(mV28HuntTicks%20!=0)return true;
+            if(auto previous=mReturnRoute.retreat(feet)){walk(*previous,0);return true;}
+            if(mHuntEscapeAttempts>=24)return pause("no verified cave exit after bounded ascent attempts");
+            static constexpr int directions[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+            const auto& d=directions[mHuntEscapeAttempts++%4];
+            walk({feet.x+d[0]*8,std::min(318,feet.y+8),feet.z+d[1]*8},1);return true;
+        }
+    }
     sdk::Vec3 extent{32,12,32};
     std::optional<sdk::Vec3> target;
     double nearest=1e9;void* chosen=nullptr;
@@ -1946,48 +1979,21 @@ bool Bot::tickV28Hunt(sdk::Player* player){
             double distance=dx*dx+dy*dy+dz*dz;
             if(!std::isfinite(distance)||distance>32*32)continue;
             if(it->mActor!=mV28Target&&distance>=nearest)continue;
-            if(terrain14::hazard(world,feetBlock(position)))continue;
+            if(terrain14::hazard(world,feetBlock(position))||feetBlock(position).y<feet.y-3)continue;
             bool rejected=false;for(const auto& old:mHuntRejected)if(distSq(old,feetBlock(position))<=9){rejected=true;break;}
             if(rejected)continue;
             nearest=it->mActor==mV28Target?-1:distance;target=position;chosen=it->mActor;
         }
     }
-    auto walk=[&](const BlockPos& destination,int radius){
-        Goal goal;goal.type=Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
-        if(goal.isInGoal(feet))return;
-        mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mHuntTravelling=true;mHuntTravelTicks=0;
-        mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;
-        mV14RouteBlocks=0;mV14EdgeDest.reset();
-        // Native inventory rearrangement supplies blocks before constructing steps.
-        bool held=false;for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){held=true;break;}
-        if(!held)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
-            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;break;
-        }
-        log("Food navigation: "+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
-    };
     if(mV28Target&&chosen!=mV28Target)target.reset();
     if(!target){
         core::attack::release();
         if(mV28LastAnimal&&++mV28HuntLost<=80){walk(*mV28LastAnimal,0);return true;}
         mV28LastAnimal.reset();mV28Target=nullptr;
         if(mV28HuntTicks%20!=0)return true;
-        if(!openToSky(world,feet)){
-            if(auto previous=mReturnRoute.retreat(feet)){
-                walk(*previous,0);return true;
-            }
-            // No recorded entry: try bounded ascending staircases, not a shaft.
-            if(mHuntEscapeAttempts>=16)return pause("no verified cave exit after bounded ascent attempts");
-            static constexpr int directions[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
-            const auto& d=directions[mHuntEscapeAttempts++%4];
-            walk({feet.x+d[0]*6,std::min(318,feet.y+6),feet.z+d[1]*6},1);return true;
-        }
-        mReturnRoute.finish();mHuntEscapeAttempts=0;
-        // Explore a bounded ring of known walkable terrain using the existing pathfinder.
-        if(!mExecutor.hasPath()&&mV28HuntTicks%20==0){
-            int direction=(mV28HuntTicks/80)%4;
-            const int dx[4]={12,0,-12,0},dz[4]={0,12,0,-12};
-            walk({feet.x+dx[direction],feet.y,feet.z+dz[direction]},2);
-        }
+        if(auto region=mFoodRegions.next(feet)){
+            log("No food animals found; exploring another chunk");walk(*region,1,true);
+        }else return pause("no food found within bounded region search");
         return true;
     }
     mV28Target=chosen;mV28LastAnimal=feetBlock(*target);mV28HuntLost=0;
@@ -2462,7 +2468,7 @@ void Bot::tickImpl(sdk::Player *player) {
 
     if(mMode!=Mode::Idle||mV18TorchRequested||mV18TorchPos){
         auto wet=[](const BlockPos& p){auto c=World::get().classify(p);return c==World::Class::Liquid||c==World::Class::Dangerous;};
-        if(wet(feet)||wet({feet.x,feet.y+1,feet.z})){
+        if((wet(feet)&&!(mHuntTravelling&&mHuntSurfaceReady&&shallowWater(World::get(),feet)))||wet({feet.x,feet.y+1,feet.z})){
             mExecutor.reset(player);stop();log("V14 liquid/hazard at player; manual escape required");return;
         }
     }

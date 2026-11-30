@@ -17,6 +17,7 @@
 #include "SurvivalTasks.hpp"
 #include "SupplySession.hpp"
 #include "ReturnRoute.hpp"
+#include "FoodSearch.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "PlacementProgress.hpp"
@@ -172,7 +173,8 @@ private:
     std::vector<BlockPos> mHuntRejected;
     int mHuntRecoveries=0;
     ReturnRoute mReturnRoute;
-    bool mHuntTravelling=false;
+    bool mHuntTravelling=false,mHuntSurfaceReady=false;
+    FoodRegions mFoodRegions;
     int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
     int mToolWatchTicks=0,mActiveToolSlot=0;
     std::string mArmorToStore;

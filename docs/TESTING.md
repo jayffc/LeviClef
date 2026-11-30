@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.5-dev**.
+This document describes the experimental development branch through **1.6.6-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -155,3 +155,20 @@ Production World/Pathfinder tests cover a standable workstation site behind a
 wall: walking and tool-free traversal reject it, suitable excavation finds a
 complete route, and a lava destination is rejected. Support checks also cover
 bedrock and ore floors. Real-device placement and relocation remain unconfirmed.
+
+## 1.6.6-dev surface-first food search
+
+Animal pursuit cannot begin until an open-sky surface column is observed. Cave
+exit uses return breadcrumbs or bounded ascending waypoints independently of
+nearby actor positions. After reaching the surface, food routes disable digging
+and validate open-sky clearance before every committed movement edge. Empty
+regions select unattempted chunk centers with X/Z goals, allowing natural terrain
+height changes instead of repeating a four-direction loop at one fixed height.
+
+Food travel alone opts into shallow-water wading: a water cell needs solid floor
+immediately below, breathable space above and no adjacent unknown/lava hazard.
+Deep water, bubble columns, flowing-water identifiers and drops exceeding one
+block into water remain rejected. This is not deep-water swimming support.
+World/Pathfinder tests cover opt-in shallow crossings and unsafe water rejection;
+region tests cover unique destinations and negative chunk coordinates. Device
+verification remains necessary for actual water movement and hunting behavior.

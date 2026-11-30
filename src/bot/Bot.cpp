@@ -779,11 +779,16 @@ void Bot::requestPath(sdk::Player *player) {
         onPathFinished(player);
         return;
     }
-    if(mHuntTravelling&&mHuntRequiresSurface&&mHuntSurfaceReady&&!openToSky(World::get(),start)){
-        mHuntSurfaceReady=false;mHuntTravelling=false;mV28Target=nullptr;mV28LastAnimal.reset();
-        core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
-        mExecutor.reset(player);mMode=Mode::Idle;mGoal.reset();mV14EdgeDest.reset();
-        log("Food search lost surface clearance; abandoning animal route and finding an exit");return;
+    if(mHuntTravelling&&mHuntRequiresSurface){
+        const bool outside=openToSky(World::get(),start);
+        if(outside!=mHuntSurfaceReady){
+            mHuntSurfaceReady=outside;mHuntTravelling=false;mV28Target=nullptr;mV28LastAnimal.reset();
+            core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
+            mExecutor.reset(player);mMode=Mode::Idle;mGoal.reset();mV14EdgeDest.reset();
+            if(outside)mReturnRoute.finish();
+            log(outside?"Food search reached surface; cancelling remaining cave-exit excavation":
+                "Food search lost surface clearance; abandoning animal route and finding an exit");return;
+        }
     }
     trackV36RouteProgress(start);
     // Bounded game-thread search: no live BlockSource reads from a worker.

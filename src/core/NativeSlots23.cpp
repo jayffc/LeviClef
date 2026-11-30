@@ -119,7 +119,7 @@ void service(){
  const bool recipe=request.collection=="recipe_book";
  // Recipe entries use the native recipe_book collection from inventory_screen.json.
  // Stop at the end of the collection; item identity is rechecked before selection.
- int limit=recipe?128:(request.collection=="inventory_items"?27:request.collection=="hotbar_items"?9:1);
+ int limit=recipe?128:request.collection=="armor_items"?4:(request.collection=="inventory_items"?27:request.collection=="hotbar_items"?9:1);
  int examined=0;
  for(int index=request.cursor;index<limit&&examined<8;++index,++examined){
   request.cursor=index+1;

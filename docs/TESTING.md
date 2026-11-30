@@ -99,3 +99,17 @@ funcionam em qualquer versão.
 - Required phone checks: smelt -> next supply action; coal pickup -> next action;
   torch in main inventory -> hotbar -> verified placement; low ceiling detour;
   nearby hostile -> defend -> resume. Host tests do not certify these interactions.
+
+### 1.6.3-dev inventory and equipment
+
+Owned replacement tools and crafted tool upgrades request native hotbar transfer
+before continuing a parent supply goal. A ten-tick mining check detects a missing
+selected tool; without a spare it replans the retained preparation goal rather
+than treating tool breakage as completion. Newly owned armor is transferred one
+piece at a time and verified in the native `armor_items` collection (four slots).
+Verified equipped pieces count toward preparation milestones. Armor replacement
+stores the old piece first and verifies item conservation after closing inventory;
+golden boots take priority for Nether preparation without repeatedly swapping back.
+The collection name exists in the supplied Minecraft binary; transfer routing and
+live equipment behavior still require runtime validation. No screen coordinates
+or new memory-write offsets are introduced.

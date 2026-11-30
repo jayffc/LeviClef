@@ -4,6 +4,24 @@
 namespace levibatone::bot::v13 {
 struct Slot { std::string item; int count=0; };
 struct Snapshot { std::array<Slot,36> slots{}; int size=0; v12::Hotbar hotbar{}; v12::Stock stock; };
+inline std::string armorKind(std::string_view item){
+ for(auto kind:{"helmet","chestplate","leggings","boots"})if(item.ends_with(std::string("_")+kind))return kind;
+ return {};
+}
+inline bool preferArmor(const std::string& candidate,const std::string& current,const std::string& goal){
+ if(current.empty())return true;
+ if(armorKind(candidate)!=armorKind(current))return false;
+ const bool nether=goal=="nether_prep"||goal=="nether_mine_prep"||goal=="end_prep";
+ if(nether&&armorKind(candidate)=="boots"){
+  if(candidate=="golden_boots")return current!=candidate;
+  if(current=="golden_boots")return false;
+ }
+ return v12::tier(candidate,armorKind(candidate))>v12::tier(current,armorKind(current));
+}
+inline bool armorItem(std::string_view item){
+ for(auto suffix:{"_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(suffix))return true;
+ return false;
+}
 // Rearrangement uses owned snapshots only. No item is dropped or deleted.
 inline bool hotbarRoom(const Snapshot& s){
  if(s.size<9)return false;

@@ -14,6 +14,14 @@ int main(){
  assert(v12::requirement("furnace").kind=="pickaxe"&&v12::requirement("furnace").minimum==1);
  assert(v12::requirement("crafting_table").minimum==0);
  v12::Hotbar h{};v12::Stock s;
+ // A replacement in the main inventory is equipped before attempting the ore.
+ s["iron_pickaxe"]=1;
+ auto replacement=v12::next(s,h,"diamond",1);
+ assert(replacement.action=="equip"&&replacement.item=="iron_pickaxe");
+ s.clear();s["stone_pickaxe"]=1;s["raw_iron"]=3;s["furnace"]=1;s["coal"]=1;
+ replacement=v12::next(s,h,"iron_pickaxe",1);
+ assert(replacement.action!="have");
+ s.clear();
  auto reserve=v21::next(s,h,"nether_prep",1);
  assert(reserve.action=="mine"&&reserve.item=="wood_log"&&reserve.count==16);
  s["spruce_log"]=1;s["birch_planks"]=3;

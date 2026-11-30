@@ -167,6 +167,11 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    int mToolWatchTicks=0,mActiveToolSlot=0;
+    std::string mArmorToStore;
+    std::string mInventoryRequired;
+    v12::Stock mVerifiedArmor;
+    bool mEquippingArmor=false;
     int mFurnaceContextRetries=0;
     SupplySession mSupplySession;
     std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;

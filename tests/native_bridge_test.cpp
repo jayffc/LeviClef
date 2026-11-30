@@ -106,6 +106,13 @@ void testStaleRecipe(){
  CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);select(v);
  CHECK(quickMove("recipe_book","wood_planks",1)==Move::Rejected&&v.crafts==0);
 }
+void testArmorCollection(){
+ setup();View v;v.slots[{"armor_items",3}]={"iron_boots",1};
+ int count=0;CHECK(inspect("armor_items","iron_boots",count)==Move::Unavailable);select(v);
+ CHECK(inspect("armor_items","iron_boots",count)==Move::Sent&&count==1);
+ CHECK(quickMove("armor_items","iron_boots",1)==Move::Unavailable);select(v);
+ CHECK(quickMove("armor_items","iron_boots",1)==Move::Sent&&v.transfers==1);
+}
 void testNoCallbackDeadline(){
  setup();CHECK(quickMove("inventory_items","raw_iron",1)==Move::Unavailable);
  clockMs+=4001;CHECK(quickMove("inventory_items","raw_iron",1)==Move::Rejected);
@@ -172,7 +179,7 @@ int main(int argc,char** argv){
  const std::pair<const char*,void(*)()> tests[]={
   {"craft/thread/reentrancy",testCraftAndThread},{"queries/passive getters",testQueriesAndPassiveGetters},
   {"stale recipe",testStaleRecipe},{"hook lifecycle",testDisableAndHooks},
-  {"deadline without UI callbacks",testNoCallbackDeadline},{"close cancels pending",testCloseCancelsPending},
+  {"armor slots and transfer",testArmorCollection},{"deadline without UI callbacks",testNoCallbackDeadline},{"close cancels pending",testCloseCancelsPending},
   {"screen change cancels transfer",testDifferentViewNeverReceivesOldTransfer},{"recipe opening readiness",testOpeningRecipeReadiness},
   {"furnace frame without selection callback",testFurnaceCallbackWithoutSelectedInfo},
   {"optional furnace failure keeps crafting",testOptionalFurnaceHookFailureKeepsCrafting}};

@@ -131,6 +131,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
+    mInventoryRequired.clear();mEquippingArmor=false;
     if(!mSupplySession.goal.empty())mSupplySession.paused=true;
     mV36RouteGoal.reset();mV36BlockedEdges.clear();mV36Stations.clear();
     resetV26Landing();
@@ -181,6 +182,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mInventoryRequired.clear();mVerifiedArmor.clear();mEquippingArmor=false;
     mSupplySession.clear();
     mV36RouteGoal.reset();mV36BlockedEdges.clear();mV36Stations.clear();
     resetV26Landing();
@@ -1370,6 +1372,7 @@ void Bot::resetV20Wait(){
 }
 std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int batches){
     auto stock=mV13Inventory.stock;
+    for(const auto& [id,count]:mVerifiedArmor)stock[id]=std::max(stock[id],count);
     auto* player=mV13CommandPlayer;
     if(player&&core::attack::gameplay()&&World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)){
         const auto feet=feetBlock(feetPosition(player->position()));
@@ -1383,6 +1386,28 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     // Nearby stations are reusable but do not count as an acquired final item.
     if(item=="crafting_table"||item=="furnace")stock[item]=v12::quantity(mV13Inventory.stock,item);
     auto step=v21::next(stock,mV12Hotbar,item,n);
+    // Promote useful owned tools immediately, including a newly crafted upgrade.
+    for(const auto& [id,count]:mV13Inventory.stock)if(count>0){
+        for(auto kind:{"pickaxe","sword","axe","shovel","hoe"}){
+            const int tier=v12::tier(id,kind);if(tier<=0)continue;
+            int held=0;for(const auto& current:mV12Hotbar)held=std::max(held,v12::tier(current,kind));
+            if(tier>held){
+                mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;
+                mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
+                return {"Equipping owned tool upgrade before continuing: "+id};
+            }
+        }
+    }
+    // Equip each newly owned armor piece before gathering the next dependency.
+    for(const auto& [id,count]:mV13Inventory.stock){
+        std::string current;
+        for(const auto& [worn,q]:mVerifiedArmor)if(q>0&&v13::armorKind(worn)==v13::armorKind(id)){current=worn;break;}
+        if(count>0&&v13::armorItem(id)&&!mVerifiedArmor.contains(id)&&v13::preferArmor(id,current,item)){
+            mInventoryRequired=id;mEquippingArmor=true;mV37HotbarPhase=0;
+            mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
+            return {"Equipping newly acquired armor before continuing: "+id};
+        }
+    }
     if(player&&batches>0&&(step.action=="mine"||step.action=="hunt"||step.action=="have")){
         while(!mV36Stations.empty()){
             auto station=mV36Stations.back();
@@ -1443,12 +1468,20 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         mV30LastUiFailure=std::string("V39 hotbar ")+item+": "+why;log(mV30LastUiFailure);return -1;};
     if(mV37HotbarPhase<0)return -1;
     if(mV37HotbarPhase==0){
+        if(mEquippingArmor&&mVerifiedArmor.contains(item))return 1;
         std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
-        if(std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)!=mV12Hotbar.end())return 1;
+        if(!mEquippingArmor&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)!=mV12Hotbar.end())return 1;
         if(v12::quantity(mV13Inventory.stock,item)<1)return fail("required item missing");
         if(!core::attack::gameplay())return 0;
+        mArmorToStore.clear();
+        if(mEquippingArmor)for(const auto& [worn,q]:mVerifiedArmor)
+            if(q>0&&v13::armorKind(worn)==v13::armorKind(item)){mArmorToStore=worn;break;}
         mV39EvictItem.clear();mV39Evicting=false;mV39HotbarBefore=mV13Inventory.stock;
-        if(!v13::hotbarRoom(mV13Inventory)){
+        if(!mArmorToStore.empty()){
+            if(!v13::inventoryRoom(mV13Inventory))return fail("no inventory space to store equipped armor");
+            mV39HotbarBefore[mArmorToStore]+=1;
+        }
+        if(!mEquippingArmor&&!v13::hotbarRoom(mV13Inventory)){
             if(!v13::inventoryRoom(mV13Inventory))return fail("no empty inventory slot for rearrangement");
             mV39EvictItem=v13::hotbarSpare(mV13Inventory);
             if(mV39EvictItem.empty())return fail("no valid owned hotbar item to store");
@@ -1462,7 +1495,7 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
     }
     if(item!=mV37HotbarItem)return fail("required item changed");
     if(++mV37HotbarTicks>180)return fail("transfer timeout; close inventory and retry");
-    if(mV37HotbarPhase==1){core::attack::keyUp();mV37HotbarPhase=mV39Evicting?5:2;return 0;}
+    if(mV37HotbarPhase==1){core::attack::keyUp();mV37HotbarPhase=!mArmorToStore.empty()?7:mV39Evicting?5:2;return 0;}
     if(mV37HotbarPhase==5){
         if(!core::attack::uiReady()||core::attack::gameplay()||mV37HotbarTicks<10)return 0;
         auto action=core::v23::quickMove("hotbar_items",mV39EvictItem,64);
@@ -1473,9 +1506,32 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
     }
     if(mV37HotbarPhase==2){
         if(!core::attack::uiReady()||core::attack::gameplay()||mV37HotbarTicks<10)return 0;
-        auto action=core::v23::quickMove("inventory_items",item,64);
+        const bool inHotbar=std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)!=mV12Hotbar.end();
+        auto action=core::v23::quickMove(mEquippingArmor&&inHotbar?"hotbar_items":"inventory_items",item,mEquippingArmor?1:64);
         if(action==core::v23::Move::Unavailable)return 0;
-        if(action==core::v23::Move::Rejected)return fail("native transfer rejected");
+        if(action!=core::v23::Move::Sent)return fail("native transfer not observed");
+        if(mEquippingArmor){mV37HotbarPhase=6;return 0;}
+        if(!core::attack::keyDown(27,true))return fail("close key unavailable");
+        mV37HotbarPhase=3;return 0;
+    }
+    if(mV37HotbarPhase==7){
+        if(!core::attack::uiReady()||mV37HotbarTicks<10)return 0;
+        const auto action=core::v23::quickMove("armor_items",mArmorToStore,1);
+        if(action==core::v23::Move::Unavailable)return 0;
+        if(action!=core::v23::Move::Sent)return fail("equipped armor storage not sent");
+        mV37HotbarPhase=8;return 0;
+    }
+    if(mV37HotbarPhase==8){
+        int count=0;const auto action=core::v23::inspect("armor_items",mArmorToStore,count);
+        if(action==core::v23::Move::Unavailable)return 0;
+        if(action!=core::v23::Move::NoMatch)return fail("old armor still equipped");
+        mVerifiedArmor.erase(mArmorToStore);mArmorToStore.clear();mV37HotbarPhase=2;return 0;
+    }
+    if(mV37HotbarPhase==6){
+        int count=0;const auto action=core::v23::inspect("armor_items",item,count);
+        if(action==core::v23::Move::Unavailable)return 0;
+        if(action!=core::v23::Move::Sent||count!=1)return fail("armor transfer not confirmed in equipment slots");
+        mVerifiedArmor[item]=1;
         if(!core::attack::keyDown(27,true))return fail("close key unavailable");
         mV37HotbarPhase=3;return 0;
     }
@@ -1492,11 +1548,13 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         mV39EvictItem.clear();mV39Evicting=false;mV37HotbarPhase=mV37HotbarTicks=0;
         return 0;
     }
-    if(std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)==mV12Hotbar.end()){
+    if(!mEquippingArmor&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)==mV12Hotbar.end()){
         if(mV37HotbarTicks<40)return 0;
         return fail("native transfer did not put required item in hotbar");
     }
-    if(!v13::conserved(mV39HotbarBefore,mV13Inventory.stock))return fail("item counts changed during transfer");
+    auto after=mV13Inventory.stock;
+    if(mEquippingArmor)after[item]+=mVerifiedArmor[item];
+    if(!v13::conserved(mV39HotbarBefore,after))return fail("item counts changed during transfer");
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();
     mV39HotbarBefore.clear();core::v23::watch(true);log("V39 hotbar verified: "+item);return 1;
 }
@@ -2169,7 +2227,7 @@ void Bot::onTick(sdk::Player *player) {
 
 void Bot::onClientUiTick(sdk::ClientInstance* client){
     using namespace std::chrono;
-    std::unique_lock lock(mV23TickMutex,std::try_to_lock);if(!lock||!client||(!mV20Wait&&!mTorchEquipping)||(mMode!=Mode::Idle&&!mTorchEquipping))return;
+    std::unique_lock lock(mV23TickMutex,std::try_to_lock);if(!lock||!client||(!mV20Wait&&!mTorchEquipping&&mInventoryRequired.empty())||(mMode!=Mode::Idle&&!mTorchEquipping&&mInventoryRequired.empty()))return;
     const auto now=steady_clock::now();
     if(now-mV23LastTick<milliseconds(150)||now-mV23LastUi<milliseconds(50))return;
     if(!Settings::get().getBool("v23UiPulse",true))return;
@@ -2230,6 +2288,13 @@ void Bot::tickImpl(sdk::Player *player) {
         mV13CommandPlayer=nullptr;
         if (mV8Breaking && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
+    }
+    if(player&&!mInventoryRequired.empty()){
+        mExecutor.pause(player);
+        const int result=tickV37Hotbar(player,mInventoryRequired);
+        if(result>0){mInventoryRequired.clear();mEquippingArmor=false;mV12Selected=false;mSupplySession.progress(mSupplySession.steps);}
+        else if(result<0){const auto failure=mV30LastUiFailure;stop();log("Inventory management paused: "+failure);}
+        return;
     }
     if(player&&mMode==Mode::Idle&&!mV20Wait&&!mSupplySession.goal.empty()&&!mSupplySession.paused&&core::attack::gameplay()){
         if(mSupplySession.retry()){
@@ -2492,12 +2557,34 @@ void Bot::tickImpl(sdk::Player *player) {
             return;
         }
         if((mMode==Mode::Mine||mV14RouteDig)&&mV12AutoTool){
+            if(mV12Selected&&mV13Live&&++mToolWatchTicks>=10){
+                mToolWatchTicks=0;std::string error;
+                if(refreshV13(player,error)){
+                    const auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);
+                    if(req.minimum>0&&(mActiveToolSlot<1||v12::tier(mV12Hotbar[mActiveToolSlot-1],req.kind)<req.minimum)){
+                        core::attack::release();cancelV8Break(true);mV12Selected=false;
+                    }
+                }
+            }
             if(!mV12Selected){
                 if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
                 auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);int slot=v12::choose(mV12Hotbar,req);
-                if(req.minimum>0&&slot<0){log("V15 no suitable tool in hotbar; move it to slots 1-9");stop();return;}
+                if(req.minimum>0&&slot<0){
+                    core::attack::release();cancelV8Break(true);mExecutor.pause(player);
+                    for(const auto& [id,count]:mV13Inventory.stock){
+                        if(count>0&&v12::tier(id,req.kind)>=req.minimum){
+                            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;
+                            log("Equipping owned replacement tool: "+id);return;
+                        }
+                    }
+                    const auto stations=mV36Stations;const int steps=mSupplySession.steps;
+                    stop();mV36Stations=stations;
+                    if(!mSupplySession.goal.empty()){mSupplySession.progress(steps);log("Tool missing or broken; replanning parent supply goal to replace it");}
+                    else log("Mining paused: no suitable owned tool");
+                    return;
+                }
                 if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
-                    log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;}
+                    log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;}
                 if(!mV14RouteDig && mV13Live && !mV13Drop.empty())mV18PickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
                 mV12Selected=true;
             }

@@ -58,6 +58,12 @@ void jumpTests(){
  CHECK(!jumpHeadroom(world,{.8f,0,.5f}));
 }
 void hotbarTests(){
+ CHECK(v13::armorItem("iron_chestplate")&&!v13::armorItem("iron_pickaxe"));
+ CHECK(v13::preferArmor("diamond_helmet","iron_helmet","nether_prep"));
+ CHECK(v13::preferArmor("golden_boots","iron_boots","nether_prep"));
+ CHECK(!v13::preferArmor("iron_boots","golden_boots","nether_prep"));
+ CHECK(!v13::preferArmor("iron_helmet","diamond_helmet","nether_prep"));
+
  v13::Snapshot inventory;inventory.size=36;
  for(int i=0;i<9;++i)inventory.slots[i]={"iron_pickaxe",1};inventory.slots[8]={"dirt",32};inventory.slots[9]={"furnace",1};
  CHECK(!v13::hotbarRoom(inventory)&&v13::inventoryRoom(inventory));CHECK(v13::hotbarSpare(inventory)=="dirt");

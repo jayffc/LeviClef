@@ -23,7 +23,7 @@ struct NativeBlock {
 std::map<std::string,std::unique_ptr<NativeBlock>> blocks;
 sdk::BlockSource source;
 const void* lookup(const sdk::BlockSource*,const sdk::BlockPos& p){
- if(std::abs(p.x)>32||std::abs(p.z)>32||p.y<-16||p.y>32)return nullptr;
+ if(std::abs(p.x)>32||std::abs(p.z)>32||p.y<-16||p.y>=320)return nullptr;
  auto found=cells.find({p.x,p.y,p.z});auto name=found==cells.end()?(p.y<0?std::string("stone"):std::string("air")):found->second;
  auto& block=blocks[name];if(!block)block=std::make_unique<NativeBlock>(name);return block->block.data();
 }

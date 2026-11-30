@@ -113,3 +113,24 @@ golden boots take priority for Nether preparation without repeatedly swapping ba
 The collection name exists in the supplied Minecraft binary; transfer routing and
 live equipment behavior still require runtime validation. No screen coordinates
 or new memory-write offsets are introduced.
+
+### 1.6.4-dev survival audit and cave return
+
+| Routine reviewed | Change / existing boundary | Validation |
+| --- | --- | --- |
+| Food search navigation | Uses the regular terrain-aware route executor; preserves hunt checkpoint across travel | Android compile; runtime pending |
+| Cave return | 512 observed breadcrumbs, dimension isolation, monotonic reverse cursor; blocked return falls back to bounded ascending waypoints | Production return-route host tests |
+| Building a route | Adjacent stair supports, one verified placement then replan; main-inventory blocks requested when hotbar lacks them | Actual World/Pathfinder tests |
+| Hazards/headroom | Reject liquid, unknown supports, occupied feet placements and low overhead clearance | Actual World/Pathfinder tests |
+| Unreachable animals/routes | Reject nearby failed targets, bounded alternative attempts, per-waypoint deadline | Android compile; runtime pending |
+| Inventory/tool checkpoints | Failed hotbar transfers pause once; broken tools retain supply root | Native bridge/progression host tests; runtime pending |
+| Crafting/smelting | Keep existing safe callback boundaries and inventory-gain verification; failed UI phase is labelled paused | Native bridge host tests; runtime pending |
+| Stop/world changes | Cancel also recognizes a paused supply root; breadcrumbs are reset on dimension/world change | Return-route host tests; Android compile |
+
+This is a bounded review of survival task transitions and shared navigation,
+not a claim that every Minecraft interaction is runtime-tested. Open-sky detection
+requires a known clear column to Overworld height 320 (leaf canopy tolerated);
+unknown or obstructed columns do not count as a verified surface location.
+Escaping still requires loaded terrain, reachable support faces and suitable
+owned tools/blocks. Impossible cases retain an explicit reason instead of
+announcing completion. No direct shaft digging or coordinate UI clicks are added.

@@ -16,6 +16,7 @@
 #include "AimController.hpp"
 #include "SurvivalTasks.hpp"
 #include "SupplySession.hpp"
+#include "ReturnRoute.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "PlacementProgress.hpp"
@@ -167,6 +168,12 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    bool recoverHuntRoute(sdk::Player*,const std::string&);
+    std::vector<BlockPos> mHuntRejected;
+    int mHuntRecoveries=0;
+    ReturnRoute mReturnRoute;
+    bool mHuntTravelling=false;
+    int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
     int mToolWatchTicks=0,mActiveToolSlot=0;
     std::string mArmorToStore;
     std::string mInventoryRequired;

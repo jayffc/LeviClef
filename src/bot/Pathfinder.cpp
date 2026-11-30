@@ -351,6 +351,33 @@ MovementCandidate swimUpEdge(const World &world, const BlockPos &from) {
     return candidate;
 }
 
+// Build an adjacent step from a supported face, never underneath the player.
+// A missing base is placed first; Bot commits one placement and replans.
+MovementCandidate scaffoldAscend(const World& world,const BlockPos& from,int dx,int dz){
+ MovementCandidate candidate;if(!bridge21)return candidate;
+ const BlockPos dest{from.x+dx,from.y+1,from.z+dz};
+ const BlockPos step{dest.x,from.y,dest.z},base{dest.x,from.y-1,dest.z};
+ const BlockPos support{from.x,from.y-1,from.z};
+ if(!terrain14::fullSupport26(world,support)||!world.canWalkThrough(dest)||
+    !world.canWalkThrough({dest.x,dest.y+1,dest.z})||
+    !world.canWalkThrough({from.x,from.y+2,from.z})||
+    world.classify(step)!=World::Class::Air||terrain14::fluidAdjacent(world,step))return candidate;
+ if(world.classify(base)==World::Class::Air){
+  if(terrain14::fluidAdjacent(world,base))return candidate;
+  bool landing=false;
+  for(int d=1;d<=3;++d){BlockPos p{base.x,base.y-d,base.z};
+   if(terrain14::hazard(world,p))return candidate;
+   if(terrain14::fullSupport26(world,p)){landing=true;break;}
+  }
+  if(!landing)return candidate;
+  candidate.edge.toPlace.push_back({base,support,static_cast<std::uint8_t>(dx>0?5:dx<0?4:dz>0?3:2)});
+ }else if(!terrain14::fullSupport26(world,base))return candidate;
+ candidate.edge.toPlace.push_back({step,base,1});
+ candidate.edge.dest=dest;candidate.edge.kind=PathEdge::Kind::Ascend;candidate.edge.jump=true;
+ candidate.cost=candidate.edge.cost=kWalkOneBlock+kJumpOneBlock+22*candidate.edge.toPlace.size();
+ return candidate;
+}
+
 MovementCandidate bridgeEdge(const World &world, const BlockPos &from, int dx, int dz) {
     MovementCandidate candidate;
     const double place = bridge21 ? 22.0 : kCostInf;
@@ -438,6 +465,9 @@ std::vector<MovementCandidate> successors(const World &world, const BlockPos &po
     for (const auto &[dx, dz] : kDirs) {
         MovementCandidate candidate = walkEdge(world, pos, dx, dz, false);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
+
+        candidate = scaffoldAscend(world,pos,dx,dz);
+        if(candidate.cost<kCostInf)result.push_back(std::move(candidate));
 
         candidate = ascendEdge(world, pos, dx, dz, false);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));

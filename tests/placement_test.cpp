@@ -1,5 +1,6 @@
 #include "bot/PlacementProgress.hpp"
 #include "bot/JumpClearance.hpp"
+#include "bot/ReturnRoute.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
@@ -49,6 +50,48 @@ void terrainTests(){
  budget.avoidEdges.push_back({{1,0,0},{2,0,0}});path=Pathfinder::calculate(feet,goal,budget);CHECK(path&&path->complete);
  auto previous=feet;for(const auto& e:path->edges){CHECK(!(previous==BlockPos{1,0,0}&&e.dest==BlockPos{2,0,0}));previous=e.dest;}
 }
+void returnTests(){
+ ReturnRoute route;int overworld=1,nether=2;
+ route.record({0,0,0},&overworld,true);
+ route.record({3,-2,0},&overworld,false);route.record({6,-4,0},&overworld,false);
+ CHECK(route.size()==3);
+ auto point=route.retreat({6,-4,0});CHECK(point&&*point==BlockPos({3,-2,0}));
+ route.record({8,-4,0},&overworld,false);CHECK(route.size()==3);
+ point=route.retreat({3,-2,0});CHECK(point&&*point==BlockPos({0,0,0}));
+ CHECK(!route.retreat({0,0,0}));CHECK(!route.retreat({4,3,0}));
+ route.finish();route.abandon();CHECK(!route.retreat({6,-4,0}));
+ route.record({0,0,0},&nether,false);CHECK(route.size()==1);
+ route.clear();CHECK(!route.retreat({0,0,0}));
+ for(int i=0;i<1000;++i)route.record({i*3,0,0},&overworld,false);
+ CHECK(route.size()==512);
+ // Escape from a flat cave floor to a raised waypoint requires a placed step.
+ testworld::reset();auto& world=World::get();
+ CHECK(openToSky(world,{0,0,0}));
+ testworld::put({0,4,0},"stone");CHECK(!openToSky(world,{0,0,0}));
+ testworld::put({0,4,0},"oak_leaves");CHECK(openToSky(world,{0,0,0}));
+ CHECK(!openToSky(world,{33,0,0}));testworld::reset();
+ Goal goal;goal.type=Goal::Type::Block;goal.x=1;goal.y=1;goal.z=0;
+ Pathfinder::Budget budget;budget.maxNodes=2048;budget.timeoutMs=budget.failureTimeoutMs=200;
+ auto path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ budget.bridgeTerrain=true;
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(!path->edges.empty()&&!path->edges.front().toPlace.empty());
+ const auto placement=path->edges.front().toPlace.front();
+ CHECK(placement.target!=BlockPos({0,0,0}));
+ CHECK(world.canWalkOn(placement.click));
+ testworld::put(placement.target,"cobblestone");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete&&path->edges.front().toPlace.empty());
+ testworld::reset();testworld::put({1,-1,0},"air");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(path&&path->complete);
+ CHECK(path->edges.front().toPlace.size()==2);
+ CHECK(path->edges.front().toPlace[0].target==BlockPos({1,-1,0}));
+ CHECK(path->edges.front().toPlace[1].click==path->edges.front().toPlace[0].target);
+ testworld::reset();testworld::put({1,1,0},"lava");
+ path=Pathfinder::calculate({0,0,0},goal,budget);CHECK(!path||!path->complete);
+ testworld::reset();testworld::put({0,2,0},"stone");
+ path=Pathfinder::calculate({0,0,0},goal,budget);
+ CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
+}
 void jumpTests(){
  testworld::reset();auto& world=World::get();
  CHECK(jumpHeadroom(world,{.5f,0,.5f}));
@@ -70,4 +113,4 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{progressTests();terrainTests();returnTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -102,9 +102,11 @@ std::vector<Bot::Message> Bot::messages() {
 std::string Bot::modeLabel() const {
     switch (mMode) {
     case Mode::Idle:
+        if(mV20Wait&&(mV21CraftPhase<0||mV22Phase<0||mV37HotbarPhase<0))
+            return "supply paused "+(mSupplySession.goal.empty()?mV20Wait->item:mSupplySession.goal);
         return mV20Wait?mV20Wait->action+"/checkpoint "+mV20Wait->item:!mSupplySession.goal.empty()?(mSupplySession.paused?"supply paused ":"supply resuming ")+mSupplySession.goal:"idle";
     case Mode::Goto:
-        return "goto";
+        return mHuntTravelling?"food/route":"goto";
     case Mode::GotoBlock:
         return "getto " + mMineTarget;
     case Mode::Mine:
@@ -131,6 +133,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
+    mHuntTravelling=false;mReturnRoute.finish();
     mInventoryRequired.clear();mEquippingArmor=false;
     if(!mSupplySession.goal.empty())mSupplySession.paused=true;
     mV36RouteGoal.reset();mV36BlockedEdges.clear();mV36Stations.clear();
@@ -182,6 +185,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mReturnRoute.clear();mHuntTravelling=false;mReturnSample=mHuntEscapeAttempts=0;
     mInventoryRequired.clear();mVerifiedArmor.clear();mEquippingArmor=false;
     mSupplySession.clear();
     mV36RouteGoal.reset();mV36BlockedEdges.clear();mV36Stations.clear();
@@ -243,7 +247,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     std::vector<std::string> feedback;
 
     if (command == "stop" || command == "cancel") {
-        const bool wasActive = mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0;
+        const bool wasActive = mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
         mSupplySession.clear();stop();
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
@@ -724,6 +728,7 @@ void Bot::retryV16Route(sdk::Player* player,const std::string& reason){
         if(!wasExploring){log("V36 unreachable ore skipped; scanning another target");return;}
         if(beginV16Explore(player))return;
     }
+    if(recoverHuntRoute(player,reason))return;
     stop();log("V16 route stopped: "+reason+" (retry limit)");
 }
 void Bot::requestPath(sdk::Player *player) {
@@ -742,7 +747,12 @@ void Bot::requestPath(sdk::Player *player) {
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
     if(mMode==Mode::Mine&&v12::normalize(mMineTarget)=="wood_log"&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.digTerrain=false;
     if(budget.digTerrain&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
-        std::string err;if(refreshV13(player,err))for(auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}}
+        std::string err;if(refreshV13(player,err)){
+            for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}
+            if(!budget.bridgeTerrain)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
+                mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return;
+            }
+        }}
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;
@@ -1361,6 +1371,7 @@ bool Bot::nextV18Pickup(sdk::Player* player){
     return false;
 }
 void Bot::resetV20Wait(){
+    mHuntRejected.clear();mHuntRecoveries=mHuntEscapeAttempts=0;
     resetStationRecovery();
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();mV39EvictItem.clear();mV39Evicting=false;mV39HotbarBefore.clear();
     mV28HuntTicks=mV28HuntLost=0;mV28Target=nullptr;mV28LastAnimal.reset();mV28HuntAim.resetTarget();
@@ -1864,6 +1875,15 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     if(mV22Phase==14){if(mV22Ticks<6)return true;if(!core::attack::keyDown(27,true))return fail("close furnace key failed");phase(15);return true;}
     return fail("unknown smelting state");
 }
+bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
+    if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>8)return false;
+    if(mGoal&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
+    mReturnRoute.abandon();mHuntTravelling=false;mMode=Mode::Idle;
+    cancelV8Break(true);mExecutor.reset(player);resetV21Place();
+    mV14RouteDig=false;mDirectBreakTarget.reset();mGoal.reset();mV14EdgeDest.reset();
+    mV28Target=nullptr;mV28LastAnimal.reset();mRouteFailures=0;mV28HuntTicks+=40;
+    log("Food route rejected; trying another exit or animal: "+reason);return true;
+}
 bool Bot::tickV28Hunt(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="hunt")return false;
     if(!core::attack::gameplay()){
@@ -1903,22 +1923,41 @@ bool Bot::tickV28Hunt(sdk::Player* player){
             if(!std::isfinite(distance)||distance>32*32)continue;
             if(it->mActor!=mV28Target&&distance>=nearest)continue;
             if(terrain14::hazard(world,feetBlock(position)))continue;
+            bool rejected=false;for(const auto& old:mHuntRejected)if(distSq(old,feetBlock(position))<=9){rejected=true;break;}
+            if(rejected)continue;
             nearest=it->mActor==mV28Target?-1:distance;target=position;chosen=it->mActor;
         }
     }
     auto walk=[&](const BlockPos& destination,int radius){
-        if(mExecutor.hasPath()&&mV28HuntTicks%20!=0)return;
         Goal goal;goal.type=Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
-        Pathfinder::Budget budget;budget.maxNodes=2000;budget.timeoutMs=budget.failureTimeoutMs=8;
-        budget.digTerrain=false;
-        auto path=Pathfinder::calculate(feet,goal,budget);
-        if(path&&!path->edges.empty())mExecutor.setPath(path);
+        if(goal.isInGoal(feet))return;
+        mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mHuntTravelling=true;mHuntTravelTicks=0;
+        mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;
+        mV14RouteBlocks=0;mV14EdgeDest.reset();
+        // Native inventory rearrangement supplies blocks before constructing steps.
+        bool held=false;for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){held=true;break;}
+        if(!held)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
+            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;break;
+        }
+        log("Food navigation: "+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
     };
     if(mV28Target&&chosen!=mV28Target)target.reset();
     if(!target){
         core::attack::release();
         if(mV28LastAnimal&&++mV28HuntLost<=80){walk(*mV28LastAnimal,0);return true;}
         mV28LastAnimal.reset();mV28Target=nullptr;
+        if(mV28HuntTicks%20!=0)return true;
+        if(!openToSky(world,feet)){
+            if(auto previous=mReturnRoute.retreat(feet)){
+                walk(*previous,0);return true;
+            }
+            // No recorded entry: try bounded ascending staircases, not a shaft.
+            if(mHuntEscapeAttempts>=16)return pause("no verified cave exit after bounded ascent attempts");
+            static constexpr int directions[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+            const auto& d=directions[mHuntEscapeAttempts++%4];
+            walk({feet.x+d[0]*6,std::min(318,feet.y+6),feet.z+d[1]*6},1);return true;
+        }
+        mReturnRoute.finish();mHuntEscapeAttempts=0;
         // Explore a bounded ring of known walkable terrain using the existing pathfinder.
         if(!mExecutor.hasPath()&&mV28HuntTicks%20==0){
             int direction=(mV28HuntTicks/80)%4;
@@ -1981,7 +2020,11 @@ void Bot::tickV20Wait(sdk::Player* player){
         int best=0;for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::tier(id,"sword")>best){best=v12::tier(id,"sword");requiredHotbar=id;}
     }
     if(mV37HotbarPhase!=0)requiredHotbar=mV37HotbarItem;
-    if(!requiredHotbar.empty()&&tickV37Hotbar(player,requiredHotbar)!=1)return;
+    if(!requiredHotbar.empty()){
+        const int result=tickV37Hotbar(player,requiredHotbar);
+        if(result<0){const auto failure=mV30LastUiFailure;stop();log("Supply paused: "+failure);return;}
+        if(result!=1)return;
+    }
     if(tickV28Hunt(player))return;
     if(tickV22Smelt(player))return;
     if(mV20Wait&&mV20Wait->action=="smelt"&&mV22Phase<0)return;
@@ -2161,6 +2204,10 @@ void Bot::onPathFinished(sdk::Player *player) {
         return;
     }
     mRouteFailures = 0;
+    if(mHuntTravelling&&mMode==Mode::Goto){
+        mHuntTravelling=false;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);
+        mRouteFailures=0;log("Hunt waypoint reached; resuming food search");return;
+    }
     if (mMode == Mode::Goto) {
         log("goal reached");
         stop();
@@ -2289,6 +2336,10 @@ void Bot::tickImpl(sdk::Player *player) {
         if (mV8Breaking && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }
+    if(player&&mHuntTravelling&&core::attack::gameplay()&&++mHuntTravelTicks>1200){
+        if(recoverHuntRoute(player,"waypoint timeout"))return;
+        stop();log("Food route paused: waypoint timeout; parent goal retained");return;
+    }
     if(player&&!mInventoryRequired.empty()){
         mExecutor.pause(player);
         const int result=tickV37Hotbar(player,mInventoryRequired);
@@ -2311,6 +2362,13 @@ void Bot::tickImpl(sdk::Player *player) {
             }
         }
         return;
+    }
+    if(player&&!mHuntTravelling&&(!mV20Wait||mV20Wait->action!="hunt")&&core::attack::gameplay()&&++mReturnSample>=20){
+        mReturnSample=0;
+        if(World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)){
+            const auto feet=feetBlock(feetPosition(player->position()));
+            mReturnRoute.record(feet,player->dimension(),openToSky(World::get(),feet));
+        }
     }
     if(player&&mMode==Mode::Idle&&mV20Wait){
         if(core::attack::gameplay()&&World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)&&tickV21Combat(player))return;

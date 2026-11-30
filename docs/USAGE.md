@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.7-dev**.
+This guide describes the experimental development branch through **1.6.8-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -230,3 +230,35 @@ animal is found, the bot chooses another unattempted chunk region rather than
 repeating the same local ring. Surface movement is checked one edge at a time.
 Food routes may wade across verified one-block-deep water with firm floor and
 headroom. Deep-water swimming and arbitrary ocean crossings are not implemented.
+
+
+### Workstation and pickup recovery in 1.6.8-dev
+
+The workstation search can clear disposable grass/fern/snow cover above an
+existing safe floor, with normal breaking permissions and bounded attempts.
+It checks visibility before walking to an alternative placement position. This
+does not permit placement into unknown terrain, fluids or the player's cells.
+Missing owned benches and hotbar transfer failures are distinguished from terrain.
+
+If a craft checkpoint was blocked and you manually acquire the required tool,
+the live inventory can complete that checkpoint before another support search.
+A nearby crafting table supplied during a failed table task can restart that
+checkpoint. The associated station is recorded for recovery before later travel;
+station records survive task pauses, but clear when leaving the world/dimension.
+A paused root also resumes when its remembered required item is subsequently
+verified in inventory. An explicit `!stop;` still cancels the root. Use `!resume;`
+for other retained pauses.
+
+A native craft with no observed gain gets one fresh-screen retry only if the
+entire owned stock is unchanged and an inventory slot is free. Any ingredient
+loss or other ambiguous stock change causes a diagnostic pause. The inventory
+must still verify the result; this is not a guarantee that every native recipe
+will execute successfully. The diagnostic includes the item and before/after
+counts.
+
+Pickup routes can anchor to nearby observed item-entity positions and replan up
+to three times when a drop moves or falls. The query uses the existing native
+actor API and never reads a guessed dropped-stack layout. Nearby unrelated drops
+can also be selected as route anchors; only an increase in the requested owned
+item confirms pickup. Drops in lava, unloaded terrain, deep water or inaccessible
+spaces may still require intervention. A full inventory can prevent pickup.

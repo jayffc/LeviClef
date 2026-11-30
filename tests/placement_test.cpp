@@ -100,6 +100,19 @@ void returnTests(){
  CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
 }
 void stationApproachTests(){
+ testworld::reset();auto& coverWorld=World::get();
+ testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");
+ auto cover=station::clearableTargets(coverWorld,{0,0,0},{});
+ CHECK(std::find(cover.begin(),cover.end(),BlockPos{1,0,0})!=cover.end());
+ CHECK(std::find(cover.begin(),cover.end(),BlockPos{2,0,0})!=cover.end());
+ cover=station::clearableTargets(coverWorld,{0,0,0},{{1,0,0}});
+ CHECK(std::find(cover.begin(),cover.end(),BlockPos{1,0,0})==cover.end());
+ testworld::put({2,-1,0},"air");cover=station::clearableTargets(coverWorld,{0,0,0},{});
+ CHECK(std::find(cover.begin(),cover.end(),BlockPos{2,0,0})==cover.end());
+ testworld::reset();
+ PlaceTask visible{{1,0,0},{1,-1,0},1};
+ CHECK(station::visible(coverWorld,{.5f,1.62f,.5f},visible));
+ testworld::put({1,0,0},"stone");CHECK(!station::visible(coverWorld,{.5f,1.62f,.5f},visible));
  testworld::reset();auto& world=World::get();
  for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
  const BlockPos start{0,0,0},stand{2,0,0};

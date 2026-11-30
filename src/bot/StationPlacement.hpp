@@ -2,6 +2,8 @@
 #include "Pathfinder.hpp"
 #include "Terrain14.hpp"
 #include "Progress21.hpp"
+#include "Ray18.hpp"
+#include "AimController.hpp"
 #include <algorithm>
 #include <vector>
 namespace levibatone::bot::station {
@@ -29,12 +31,32 @@ inline std::vector<PlaceTask> placements(const World& world,const BlockPos& feet
  }
  return result;
 }
+// Clear only disposable cover above an existing safe floor, never excavate a
+// workstation pit or replace an occupied player cell.
+inline std::vector<BlockPos> clearableTargets(const World& world,const BlockPos& feet,const std::vector<BlockPos>& rejected){
+ std::vector<BlockPos> result;
+ for(auto p:nearby(feet,3,-2,1)){
+  if(p==feet||p==BlockPos{feet.x,feet.y+1,feet.z}||std::find(rejected.begin(),rejected.end(),p)!=rejected.end())continue;
+  if(terrain14::disposable(terrain14::name(world,p))&&terrain14::diggable(world,p)&&support(world,{p.x,p.y-1,p.z})&&!terrain14::fluidAdjacent(world,p))result.push_back(p);
+ }
+ return result;
+}
+inline bool visible(const World& world,const sdk::Vec3& eye,const PlaceTask& q){
+ if(!support(world,q.click))return false;
+ auto c=sdk::blockCenter(q.click);
+ sdk::Vec3 point{c.x+.46f*(q.target.x-q.click.x),c.y+.46f*(q.target.y-q.click.y),c.z+.46f*(q.target.z-q.click.z)};
+ const BlockPos start{int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))};
+ auto hit=v18::ray(eye,AimController::angles(eye,point),[&](const BlockPos& p){auto k=world.classify(p);return k==World::Class::Air||(p==start&&k==World::Class::Passable);});
+ return hit.valid&&hit.pos==q.click&&hit.face==q.face;
+}
 inline bool canStand(const World& world,const BlockPos& p){
  return world.canWalkThrough(p)&&world.canWalkThrough({p.x,p.y+1,p.z})&&
   support(world,{p.x,p.y-1,p.z})&&!terrain14::hazard(world,p)&&!terrain14::hazard(world,{p.x,p.y+1,p.z});
 }
 inline std::shared_ptr<const Path> approachPath(const World& world,const BlockPos& start,const BlockPos& stand,bool terrain,bool dig,bool place){
- if(start==stand||!canStand(world,stand)||placements(world,stand,{},2).empty())return {};
+ if(start==stand||!canStand(world,stand))return {};
+ auto choices=placements(world,stand,{},2);sdk::Vec3 eye{stand.x+.5f,stand.y+1.62f,stand.z+.5f};
+ if(std::none_of(choices.begin(),choices.end(),[&](const PlaceTask& task){return visible(world,eye,task);})&&clearableTargets(world,stand,{}).empty())return {};
  Goal goal;goal.type=Goal::Type::Block;goal.x=stand.x;goal.y=stand.y;goal.z=stand.z;
  Pathfinder::Budget budget;budget.maxNodes=terrain?1024:256;
  budget.timeoutMs=budget.failureTimeoutMs=terrain?8:4;

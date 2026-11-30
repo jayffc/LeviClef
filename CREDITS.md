@@ -16,8 +16,8 @@
 - **REA / REA-ReverseEngineerAndroid** — reference consulted during reverse
   engineering research. The REA tool itself was not executed in this work:
   https://github.com/Hubupup/REA-ReverseEngineerAndroid
-- **LeviLamina / LiteLDev** — reference declarations for screen controllers and
-  `ui::DirtyFlag` consulted during ABI validation:
+- **LeviLamina / LiteLDev** — reference declarations for screen controllers,
+  `ActorType` and `ui::DirtyFlag` consulted during ABI validation:
   https://github.com/LiteLDev/LeviLamina
 - **@jayffc** — fork maintenance, integration and Android/Termux device testing,
   with AI-assisted development: https://github.com/jayffc

@@ -217,9 +217,14 @@ private:
     std::optional<BlockPos> mV20LastTorch;
     void resetV20Wait();
     void tickV20Wait(sdk::Player*);
+    v12::Stock mCraftStockBefore;
+    int mCraftNoGainRetries=0;
+    int mDropReanchors=0,mDropPoll=0;
+    std::optional<BlockPos> observedDrop(sdk::Player*,const BlockPos&);
+    void completeSupplyCheckpoint(sdk::Player*);
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
     std::string mV21Query;
-    std::optional<BlockPos> mV21Station;
+    std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
     std::optional<PlaceTask> mV21Place;
     std::string mV21PlaceItem;
     PlacementProgress mPlaceProgress;

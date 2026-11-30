@@ -138,8 +138,13 @@ void Bot::stop() {
     mEatItem.clear();mEatTicks=0;mEatHeld=false;core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
     mInventoryRequired.clear();mEquippingArmor=false;
-    if(!mSupplySession.goal.empty())mSupplySession.paused=true;
-    mV36RouteGoal.reset();mV36BlockedEdges.clear();mV36Stations.clear();
+    if(!mSupplySession.goal.empty()){
+        mSupplySession.paused=true;
+        if(mV20Wait&&(mV20Wait->action=="craft"||mV20Wait->action=="smelt")&&mV20Expected>0){
+            mSupplySession.waitingItem=mV20Wait->item;mSupplySession.waitingBaseline=mV20Expected-1;
+        }
+    }
+    mV36RouteGoal.reset();mV36BlockedEdges.clear();
     resetV26Landing();
     resetV21Combat();resetV21Place();
     resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
@@ -1347,20 +1352,38 @@ void Bot::beginDirectBreak(const BlockPos &pos) {
     mV7Aim.resetTarget();
 }
 
+std::optional<BlockPos> Bot::observedDrop(sdk::Player* player,const BlockPos& anchor){
+    if(!player||!sdk::nearbyAvailable())return {};
+    // ActorType::ItemEntity=64, as declared by LeviLamina. Position only: no
+    // guessed ItemActor stack layout, and no entity pointer retained after query.
+    sdk::NearbyActors actors(player,{12.f,12.f,12.f},64);
+    std::optional<BlockPos> best;double score=37.;
+    if(!actors.begin)return {};
+    for(auto it=actors.begin;it!=actors.end;++it){
+        if(!it->mActor)continue;
+        const auto position=reinterpret_cast<sdk::Actor*>(it->mActor)->position();
+        if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||std::abs(position.x)>30000000.f||std::abs(position.z)>30000000.f||position.y< -64.f||position.y>320.f)continue;
+        const auto p=feetBlock(position);double distance=distSq(p,anchor);
+        if(distance<score&&!terrain14::hazard(World::get(),p)){score=distance;best=p;}
+    }
+    return best;
+}
 void Bot::beginV10Pickup(sdk::Player* player,const BlockPos& target){
     const auto feet=feetBlock(feetPosition(player->position()));const auto& world=World::get();
-    mV37PickupSearching=false;mV18DropPos=target;mV18PickupChoices.clear();mV18PickupAttempts=0;mV18PickupWait=0;mV26PickupCuts=0;mV26PickupReplan=false;
-    for(int dy=1;dy>=-6;--dy)for(int dx=-3;dx<=3;++dx)for(int dz=-3;dz<=3;++dz){
-        BlockPos p{target.x+dx,target.y+dy,target.z+dz};
+    mDropReanchors=mDropPoll=0;
+    mV37PickupSearching=false;mV18DropPos=observedDrop(player,target).value_or(target);mV18PickupChoices.clear();mV18PickupAttempts=0;mV18PickupWait=0;mV26PickupCuts=0;mV26PickupReplan=false;
+    const auto drop=*mV18DropPos;
+    for(int dy=1;dy>=-8;--dy)for(int dx=-4;dx<=4;++dx)for(int dz=-4;dz<=4;++dz){
+        BlockPos p{drop.x+dx,drop.y+dy,drop.z+dz};
         // Allow local safe headroom excavation, especially above a mined ore.
         auto clearable=[&](const BlockPos& q){return world.classify(q)==World::Class::Air||world.classify(q)==World::Class::Passable||
-            (distSq(p,target)<=1.0&&terrain14::diggable(world,q));};
+            (distSq(p,drop)<=1.0&&terrain14::diggable(world,q));};
         if(!clearable(p)||!clearable({p.x,p.y+1,p.z})||
            !world.canWalkOn({p.x,p.y-1,p.z})||terrain14::hazard(world,{p.x,p.y-1,p.z}))continue;
         mV18PickupChoices.push_back(p);
     }
     std::sort(mV18PickupChoices.begin(),mV18PickupChoices.end(),[&](const auto& a,const auto& b){
-        double ca=100*distSq(a,target)+distSq(a,feet),cb=100*distSq(b,target)+distSq(b,feet);return ca<cb;});
+        double ca=100*distSq(a,drop)+distSq(a,feet),cb=100*distSq(b,drop)+distSq(b,feet);return ca<cb;});
     if(!nextV18Pickup(player))finishV10Pickup(player,false);
 }
 bool Bot::planV26Pickup(sdk::Player* player,const BlockPos& p){
@@ -1425,6 +1448,7 @@ void Bot::resetV20Wait(){
     core::v23::watch(false);mV23CraftNativeWait=0;mV23UiPulseLogged=false;mV24SkipNativeRecipe=false;
     resetV22Smelt();
     if(mV20ClickPhase||mV21CraftPhase>0)core::attack::release();
+    mCraftStockBefore.clear();mCraftNoGainRetries=0;mRecoveryStationSeen.reset();
     core::attack::keyUp();mV21CraftPhase=mV21CraftTicks=mV21CraftAttempts=mV21CraftIndex=mV21CraftBefore=0;mV21Query.clear();mV21Station.reset();
     mV20Wait.reset();mV20Expected=mV20Poll=mV20ClickPhase=mV20ClickTicks=0;
 }
@@ -1714,6 +1738,16 @@ void Bot::failStationRecovery(sdk::Player* player,const std::string& why){
 int Bot::approachStation(sdk::Player* player){
     if(!player||!core::attack::gameplay()||mStationMoves>=6){mStationSeeking=false;return -1;}
     const auto feet=feetBlock(feetPosition(player->position()));auto& world=World::get();
+    // Use the existing verified terrain-break executor, returning to this same
+    // retained workstation task after clearing one disposable covering block.
+    if(Settings::get().getBool("allowBreak")&&Settings::get().getBool("v14Dig",true)){
+        for(auto p:station::clearableTargets(world,feet,mRejectedStationSites))if(beginTerrain14(player,p)){
+            Goal g;g.type=Goal::Type::Block;g.x=feet.x;g.y=feet.y;g.z=feet.z;
+            mGoal=g;mMode=Mode::Goto;mStationTerrainTravelling=true;mStationSeeking=false;
+            mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;
+            mStationTravelTicks=0;++mStationMoves;log("station: clearing disposable cover from safe support");return 1;
+        }
+    }
     if(!mStationSeeking){mStationSeeking=true;mStationApproachChoices=station::nearby(feet,mStationSearchPass?6:4,mStationSearchPass?-3:-2,mStationSearchPass?4:1);}
     bool blocks=false;for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){blocks=true;break;}
     const bool dig=Settings::get().getBool("allowBreak")&&Settings::get().getBool("v14Dig",true)&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)>0;
@@ -1748,12 +1782,13 @@ bool Bot::tickV21Craft(sdk::Player* player){
     auto step=*mV20Wait;auto& w=World::get();bool hud=core::attack::gameplay(),ui=core::attack::uiReady();
     // Client UI pulse is allowed to send input, but must not read player memory on a different thread.
     if(!player&&(mV21CraftPhase==0||mV21CraftPhase==15||mV21CraftPhase==20||mV21CraftPhase==21))return true;
-    auto fail=[&](const char* why){mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
+    auto fail=[&](const char* why){if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
     if(mV21CraftPhase<0)return false;
     auto phase=[&](int n){mV21CraftPhase=n;mV21CraftTicks=0;mV24LastUi="craft "+step.item+" phase "+std::to_string(n)+"; "+core::attack::uiStatus();
         if(n!=5&&n!=6)log("V24 "+mV24LastUi);};
     if(mV21CraftPhase==0){if(!hud)return false;
         std::string err;if(!refreshV13(player,err))return false;
+        mCraftStockBefore=mV13Inventory.stock;
         mV21CraftBefore=v12::quantity(mV13Inventory.stock,step.item);if(mV21CraftBefore>=mV20Expected)return false;
         if(++mV21CraftAttempts>64)return fail("attempt limit");mV21Query=v21::query(step.item);mV21CraftIndex=-8;
         if(step.station=="inventory"){if(!core::attack::keyDown('E'))return fail("inventory key unavailable");phase(1);return true;}
@@ -1761,6 +1796,10 @@ bool Bot::tickV21Craft(sdk::Player* player){
         if(!w.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return fail("world unavailable");
         auto feet=feetBlock(feetPosition(player->position()));mV21Station.reset();
         for(int dx=-3;dx<=3&&!mV21Station;++dx)for(int dz=-3;dz<=3&&!mV21Station;++dz)for(int dy=-1;dy<=2;++dy){BlockPos p{feet.x+dx,feet.y+dy,feet.z+dz};if(terrain14::name(w,p)=="crafting_table"&&directBreakInReach(player,p)){mV21Station=p;break;}}
+        if(!mV21Station&&v12::quantity(mV13Inventory.stock,"crafting_table")<1)return fail("crafting_table is not owned; placement cannot start");
+        if(!mV21Station&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),"crafting_table")==mV12Hotbar.end()){
+            mInventoryRequired="crafting_table";mEquippingArmor=false;mV37HotbarPhase=0;return true;
+        }
         if(!mV21Station){for(const auto& candidate:station::placements(w,feet,mRejectedStationSites)){if(beginV21Place(player,candidate,"crafting_table")){mV21Station=candidate.target;phase(20);return true;}}if(approachStation(player)>=0)return true;return fail("no reachable safe support for table");}
         mV21PlaceAim.resetTarget();phase(21);return true;
     }
@@ -1789,12 +1828,19 @@ bool Bot::tickV21Craft(sdk::Player* player){
         if(mV21CraftTicks<160)return true;
         return fail("native recipe not observed; inspect uistatus");
     }
-    if(mV21CraftPhase==13){if(mV21CraftTicks<4)return true;if(hud){phase(15);return true;}if(!ui||!core::attack::keyDown(27,true))return fail("close key");phase(14);return true;}
+    if(mV21CraftPhase==13){if(mV21CraftTicks<12)return true;if(hud){phase(15);return true;}if(!ui||!core::attack::keyDown(27,true))return fail("close key");phase(14);return true;}
     if(mV21CraftPhase==14){core::attack::keyUp();phase(15);return true;}
     if(mV21CraftPhase==15){if(!hud||mV21CraftTicks<8)return true;std::string err;if(!refreshV13(player,err))return fail("inventory verification failed");int count=v12::quantity(mV13Inventory.stock,step.item);
         if(count<=mV21CraftBefore){
             if(mV21CraftTicks<100)return true;
-            return fail("native craft-one sent but requested item was not gained");
+            // Retry only when the entire owned snapshot is unchanged. An ingredient
+            // loss or ambiguous mutation must never trigger another craft action.
+            if(mCraftNoGainRetries<1&&mCraftStockBefore==mV13Inventory.stock&&(v13::hotbarRoom(mV13Inventory)||v13::inventoryRoom(mV13Inventory))){
+                ++mCraftNoGainRetries;core::v23::watch(true);phase(0);
+                log("Craft unchanged after native request; reopening once for fresh recipe context: "+step.item);return true;
+            }
+            const auto reason="native craft unconfirmed: item="+step.item+" before="+std::to_string(mV21CraftBefore)+" after="+std::to_string(count)+" free_slot="+std::to_string(v13::hotbarRoom(mV13Inventory)||v13::inventoryRoom(mV13Inventory));
+            return fail(reason.c_str());
         }
         log("V25 craft verified: "+step.item+" +"+std::to_string(count-mV21CraftBefore));mV23CraftNativeWait=0;phase(0);return count<mV20Expected;}
     return fail("unknown UI state");
@@ -2351,6 +2397,21 @@ void Bot::tickV20Wait(sdk::Player* player){
     if(!mV20Wait||!player)return;
     if(mV20Wait->action=="construct"){tickPortalConstruction(player);return;}
     if(mV20Wait->action=="portal"){if(mV20Wait->item=="nether_portal")tickNetherPortal(player);else tickEndPortal(player);return;}
+    if(core::attack::gameplay()&&(mStationSeeking||mStationTravelling||mV21CraftPhase<0||mV22Phase<0)){
+        std::string error;
+        if(refreshV13(player,error)&&mV20Wait->action!="equip"&&v21::satisfied(mV13Inventory.stock,mV12Hotbar,mV20Wait->item,mV20Expected)){completeSupplyCheckpoint(player);return;}
+        if(mV20Wait->action=="craft"&&mV20Wait->station=="crafting_table"&&mV21CraftPhase<0){
+            const auto feet=feetBlock(feetPosition(player->position()));
+            for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=-1;y<=2;++y){
+                BlockPos p{feet.x+x,feet.y+y,feet.z+z};
+                if(terrain14::name(World::get(),p)=="crafting_table"&&(!mRecoveryStationSeen||*mRecoveryStationSeen!=p)&&directBreakInReach(player,p)){
+                    mRecoveryStationSeen=p;rememberV36Station(p,"crafting_table");resetStationRecovery();
+                    mV21CraftPhase=mV21CraftTicks=0;core::v23::watch(true);
+                    log("Observed supplied crafting table; retrying retained craft checkpoint");return;
+                }
+            }
+        }
+    }
     if(mV20ClickPhase){
         ++mV20ClickTicks;
         if(mV20ClickPhase==3){core::attack::release();mV20ClickPhase=0;log("V20 click sent; verify recipe output and close inventory");return;}
@@ -2400,11 +2461,29 @@ void Bot::tickV20Wait(sdk::Player* player){
     }else if(step.action=="station")done=v12::quantity(mV13Inventory.stock,step.item)>0;
     else done=v12::quantity(mV13Inventory.stock,step.item)>=mV20Expected;
     if(!done)return;
+    completeSupplyCheckpoint(player);
+}
+void Bot::completeSupplyCheckpoint(sdk::Player* player){
+    if(!mV20Wait||!player)return;
+    const auto step=*mV20Wait;
+    core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
+    mExecutor.reset(player);mMode=Mode::Idle;mGoal.reset();
+    // A manually placed station used to unblock this checkpoint is reusable too.
+    if(step.station=="crafting_table"||step.station=="furnace"){
+        const auto feet=feetBlock(feetPosition(player->position()));
+        std::optional<BlockPos> nearest;double distance=100.;
+        for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=-1;y<=2;++y){
+            BlockPos p{feet.x+x,feet.y+y,feet.z+z};auto name=terrain14::name(World::get(),p);
+            if((name==step.station||(step.station=="furnace"&&name=="lit_furnace"))&&distSq(p,feet)<distance){nearest=p;distance=distSq(p,feet);}
+        }
+        if(nearest)rememberV36Station(*nearest,step.station);
+    }
     auto item=mV19Supply;int n=mV19SupplyCount,batches=mV19SupplyBatches;
     mSupplySession.progress(batches);
     log("V20 checkpoint verified: "+step.item);resetV20Wait();mV19Supply.clear();
     mV13CommandPlayer=player;for(auto& msg:advanceV19Supply(item,n,batches))log(msg);mV13CommandPlayer=nullptr;
 }
+
 void Bot::finishV10Pickup(sdk::Player* player,bool reached){
     mV37PickupSearching=false;mV10Pickup.reset();mV10PickupTicks=0;mV18DropPos.reset();mV18PickupChoices.clear();mV26PickupReplan=false;
     bool verified=false;int delta=0;
@@ -2436,6 +2515,14 @@ void Bot::finishV10Pickup(sdk::Player* player,bool reached){
 }
 void Bot::tickV10Pickup(sdk::Player* player){
     if(!mV10Pickup)return;
+    if(core::attack::gameplay()&&mV18DropPos&&mDropReanchors<3&&++mDropPoll>=20){
+        mDropPoll=0;
+        if(auto p=observedDrop(player,*mV18DropPos);p&&*p!=*mV18DropPos){
+            const int anchors=mDropReanchors+1,baseline=mV18PickupBaseline;
+            beginV10Pickup(player,*p);mDropReanchors=anchors;mV18PickupBaseline=baseline;
+            log("Pickup: replanning toward observed moving drop");return;
+        }
+    }
     if(mV37PickupSearching){if(!core::attack::gameplay())return;if(!nextV18Pickup(player))finishV10Pickup(player,false);return;}
     if(!core::attack::gameplay()){mExecutor.reset(player);mV26PickupReplan=false;return;}
     if(mV13Live&&!mV13Drop.empty()&&mV18PickupBaseline>=0){std::string error;
@@ -2727,6 +2814,12 @@ void Bot::tickImpl(sdk::Player *player) {
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }
+    if(player&&mStationTerrainTravelling&&mV20Wait&&core::attack::gameplay()){
+        std::string error;
+        if(refreshV13(player,error)&&v21::satisfied(mV13Inventory.stock,mV12Hotbar,mV20Wait->item,mV20Expected)){
+            completeSupplyCheckpoint(player);return;
+        }
+    }
     if(player&&mPortalBuildTravelling&&core::attack::gameplay()&&++mEndTicks>600){stop();log("Portal scaffold route timed out; goal retained");return;}
     if(player&&mPortalReturning&&core::attack::gameplay()&&++mEndTicks>2400){stop();log("Recorded portal route timed out; parent goal retained");return;}
     if(player&&mEndTravelling&&core::attack::gameplay()&&++mEndTicks>600){
@@ -2745,6 +2838,13 @@ void Bot::tickImpl(sdk::Player *player) {
         if(result>0){mInventoryRequired.clear();mEquippingArmor=false;mV12Selected=false;mHuntWeaponReady=false;mSupplySession.progress(mSupplySession.steps);}
         else if(result<0){const auto failure=mV30LastUiFailure;stop();log("Inventory management paused: "+failure);}
         return;
+    }
+    if(player&&mMode==Mode::Idle&&!mV20Wait&&mSupplySession.paused&&!mSupplySession.waitingItem.empty()&&core::attack::gameplay()){
+        // Recover only on verified completion of the remembered dependency.
+        // An explicit stop clears the root and therefore cannot restart here.
+        std::string error;
+        if(refreshV13(player,error)&&mSupplySession.observeWaiting(v12::quantity(mV13Inventory.stock,mSupplySession.waitingItem)))
+            log("Manual dependency completion verified; retained preparation will resume");
     }
     if(player&&mMode==Mode::Idle&&!mV20Wait&&!mSupplySession.goal.empty()&&!mSupplySession.paused&&core::attack::gameplay()){
         if(mSupplySession.retry()){

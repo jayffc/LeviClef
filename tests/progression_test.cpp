@@ -29,6 +29,11 @@ int main(){
  session.paused=true;assert(!session.retry());session.progress(254);assert(!session.paused);
  for(int i=0;i<100;++i)session.retry();assert(session.paused&&session.goal=="nether_prep");
  session.clear();assert(session.goal.empty()&&!session.retry());
+ session.start("end_prep",1,200);session.paused=true;session.waitingItem="wooden_pickaxe";session.waitingBaseline=0;
+ assert(!session.observeWaiting(0)&&session.paused);
+ assert(session.observeWaiting(1)&&!session.paused&&session.goal=="end_prep"&&session.steps==200);
+ assert(!session.observeWaiting(2));
+ session.clear();assert(!session.observeWaiting(1));
 
  assert(v12::requirement("furnace").kind=="pickaxe"&&v12::requirement("furnace").minimum==1);
  assert(v12::requirement("crafting_table").minimum==0);

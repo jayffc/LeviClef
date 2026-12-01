@@ -76,6 +76,15 @@ void returnTests(){
  route.clear();CHECK(!route.retreat({0,0,0}));
  for(int i=0;i<1000;++i)route.record({i*3,0,0},&overworld,false);
  CHECK(route.size()==512);
+ ReturnRoute blocked;
+ blocked.record({0,0,0},&overworld,true);
+ blocked.record({3,-2,0},&overworld,false);
+ blocked.record({6,-4,0},&overworld,false);
+ auto waypoint=blocked.retreat({6,-4,0});CHECK(waypoint && *waypoint==BlockPos({3,-2,0}));
+ blocked.skipBlocked({99,0,0});CHECK(blocked.retreat({6,-4,0})==waypoint);
+ blocked.skipBlocked(*waypoint);waypoint=blocked.retreat({6,-4,0});
+ CHECK(waypoint && *waypoint==BlockPos({0,0,0}));
+ blocked.skipBlocked(*waypoint);CHECK(!blocked.retreat({6,-4,0}));
  // Escape from a flat cave floor to a raised waypoint requires a placed step.
  testworld::reset();auto& world=World::get();
  CHECK(openToSky(world,{0,0,0}));
@@ -153,6 +162,26 @@ void leafRouteTests(){
  testworld::reset();
 }
 void foodSearchTests(){
+ CHECK(huntApproachRadius({0,0,0},{1,-1,1})==0);
+ CHECK(huntApproachRadius({0,0,0},{3,0,1})==1);
+ testworld::reset();
+ testworld::put({1,1,0},"stone");
+ CHECK(!surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.62f,.5f},{5.5f,0.f,.5f},true));
+ const auto blockedReads=testworld::readCount();CHECK(blockedReads==2);
+ std::cout<<"Animal behind wall: "<<blockedReads<<" world reads\n";
+ testworld::reset();
+ testworld::put({1,0,0},"stone");
+ CHECK(!huntSight(World::get(),{.5f,.5f,.49f},{2.5f,.5f,2.49f}));
+ CHECK(!huntSight(World::get(),{2.5f,.5f,2.49f},{.5f,.5f,.49f}));
+ CHECK(huntSight(World::get(),{1.f,1.f,0.f},{1.f,1.f,0.f}));
+ FoodRegions bounded;std::vector<BlockPos> regionsChecked;
+ while(auto next=bounded.next({0,0,0})){
+  CHECK(std::find(regionsChecked.begin(),regionsChecked.end(),*next)==regionsChecked.end());
+  regionsChecked.push_back(*next);
+  CHECK(regionsChecked.size()<=63);
+ }
+ CHECK(regionsChecked.size()==63);
+ CHECK(std::find(regionsChecked.begin(),regionsChecked.end(),BlockPos{40,0,24})!=regionsChecked.end());
  // Count calls at the real BlockSource boundary, not elapsed wall-clock time.
  testworld::reset();const BlockPos feetForReads{0,0,0};
  const levibatone::sdk::Vec3 eyeForReads{.5f,1.62f,.5f},animalForReads{5.5f,0,.5f};

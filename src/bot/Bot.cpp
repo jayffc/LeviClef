@@ -6,6 +6,7 @@
 #include "MiningHit.hpp"
 #include "Ray18.hpp"
 #include "SafeInteger.hpp"
+#include "Mcstructure.hpp"
 #include "UseSafety.hpp"
 #include <exception>
 
@@ -598,6 +599,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             mMode = Mode::Idle;
             return {"failed to load " + file + " (put it in the mod data folder)"};
         }
+        mGoal.reset();
         mMode = Mode::Build;
         log("building " + file + ": " + std::to_string(mBuildCells.size()) + " cells");
         return {"building " + file};
@@ -1116,53 +1118,11 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
         log("invalid .mcstructure NBT");
         return false;
     }
-    const nbt::Compound *rootObj = root.asCompound();
-    const auto sizeIt = rootObj ? rootObj->find("size") : rootObj->end();
-    const nbt::List *size = sizeIt != rootObj->end() ? sizeIt->second.asList() : nullptr;
-    if (!rootObj || !size || size->size() != 3) {
-        log("missing size in structure");
+    if (!nbt::decodeStructure(root,[&](int x,int y,int z,const std::string& name){
+        mBuildCells.push_back({{origin.x+x,origin.y+y,origin.z+z},name});
+    })) {
+        log("invalid structure dimensions, palette or block indices");
         return false;
-    }
-    const int sx = (*size)[0].asInt(), sy = (*size)[1].asInt(), sz = (*size)[2].asInt();
-    if (sx <= 0 || sy <= 0 || sz <= 0 || static_cast<std::int64_t>(sx) * sy * sz > 100000) {
-        log("structure too large or invalid size");
-        return false;
-    }
-
-    const auto structureIt = rootObj->find("structure");
-    const nbt::Compound *structure = structureIt != rootObj->end() ? structureIt->second.asCompound() : nullptr;
-    const auto indicesIt = structure ? structure->find("block_indices") : structure->end();
-    const nbt::Compound *indices = indicesIt != structure->end() ? indicesIt->second.asCompound() : nullptr;
-    const auto dataIt = indices ? indices->find("data") : indices->end();
-    const nbt::List *layers = dataIt != indices->end() ? dataIt->second.asList() : nullptr;
-    const auto paletteIt = structure ? structure->find("palette") : structure->end();
-    const nbt::Compound *paletteRoot = paletteIt != structure->end() ? paletteIt->second.asCompound() : nullptr;
-    const auto defaultIt = paletteRoot ? paletteRoot->find("default") : paletteRoot->end();
-    const nbt::Compound *def = defaultIt != paletteRoot->end() ? defaultIt->second.asCompound() : nullptr;
-    const auto blockPaletteIt = def ? def->find("block_palette") : def->end();
-    const nbt::List *palette = blockPaletteIt != def->end() ? blockPaletteIt->second.asList() : nullptr;
-    if (!layers || layers->empty() || !palette) {
-        log("missing block_indices or block_palette");
-        return false;
-    }
-    const nbt::List *layer0 = (*layers)[0].asList();
-    if (!layer0) {
-        log("invalid block_indices layer");
-        return false;
-    }
-
-    mBuildCells.reserve(layer0->size());
-    for (std::size_t i = 0; i < layer0->size(); ++i) {
-        const std::int32_t index = (*layer0)[i].asInt(-1);
-        if (index < 0 || index >= static_cast<std::int32_t>(palette->size())) continue;
-        const nbt::Compound *entry = (*palette)[static_cast<std::size_t>(index)].asCompound();
-        const auto nameIt = entry ? entry->find("name") : entry->end();
-        const std::string *name = nameIt != entry->end() ? nameIt->second.asString() : nullptr;
-        if (!name || name->empty()) continue;
-        const int x = static_cast<int>(i % static_cast<std::size_t>(sx));
-        const int z = static_cast<int>((i / static_cast<std::size_t>(sx)) % static_cast<std::size_t>(sz));
-        const int y = static_cast<int>(i / (static_cast<std::size_t>(sx) * static_cast<std::size_t>(sz)));
-        mBuildCells.push_back({BlockPos{origin.x + x, origin.y + y, origin.z + z}, *name});
     }
 
     // Bottom-up, nearest first (Baritone buildInLayers, layerOrder=false).
@@ -1173,6 +1133,16 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
                   return a.pos.z < b.pos.z;
               });
     return !mBuildCells.empty();
+}
+
+namespace {
+std::string_view buildBlockId(std::string_view id){
+    if(id.starts_with("minecraft:"))id.remove_prefix(10);
+    return id;
+}
+bool sameBuildBlock(std::string_view actual,std::string_view wanted){
+    return buildBlockId(actual)==buildBlockId(wanted);
+}
 }
 
 void Bot::beginDirectPlace(const PlaceTask &task) {
@@ -1186,7 +1156,7 @@ bool Bot::tickDirectPlace(sdk::Player *player) {
     const World &world = World::get();
     if (mMode == Mode::Farm) {
         // Replant attempt: give it a few ticks, then move on regardless.
-        if (++mDirectPlaceTicks <= 8 && !world.isSolid(task.target)) {
+        if (++mDirectPlaceTicks <= 8 && world.classify(task.target)==World::Class::Air) {
             void *mode = core::actions.mode();
             auto startBuild = core::actions.startBuild.load(std::memory_order_acquire);
             if (mode && startBuild && mExecutor.lookBlock(player, task.click)) {
@@ -1199,8 +1169,11 @@ bool Bot::tickDirectPlace(sdk::Player *player) {
         mMineScanCooldown = 0;
         return true;
     }
-    if (world.isSolid(task.target)) {
-        ++mBuildPlaced;
+    const auto* current=static_cast<const sdk::Block*>(world.getBlock(task.target));
+    const auto* actual=current ? current->fullName() : nullptr;
+    if (actual && (sameBuildBlock(*actual,mBuildCells[mBuildCursor].name) || world.isSolid(task.target))) {
+        if(sameBuildBlock(*actual,mBuildCells[mBuildCursor].name)) ++mBuildPlaced;
+        else {++mBuildSkipped;log("cell skipped (placed block differs from blueprint)");}
         ++mBuildCursor;
         mDirectPlaceTarget.reset();
         return true;
@@ -1238,7 +1211,8 @@ void Bot::tickBuild(sdk::Player *player) {
     const World &world = World::get();
     const void *current = world.getBlock(cell.pos);
     const World::Class klass = world.classify(current);
-    const bool wantsAir = World::nameMatches(cell.name, "air");
+    const auto wanted=buildBlockId(cell.name);
+    const bool wantsAir = wanted=="air" || wanted=="cave_air" || wanted=="void_air";
 
     const auto eye = eyePosition(player->position());
     const sdk::Vec3 center = sdk::blockCenter(cell.pos);
@@ -1258,33 +1232,19 @@ void Bot::tickBuild(sdk::Player *player) {
         return; // requestPath runs in onTick
     }
 
-    if (wantsAir) {
-        if (klass == World::Class::Solid) {
-            if (!Settings::get().getBool("allowBreak")) {
-                ++mBuildSkipped;
-                ++mBuildCursor;
-                return;
-            }
-            beginDirectBreak(cell.pos);
-            return;
-        }
-        ++mBuildCursor; // already open
+    const auto* name=current ? static_cast<const sdk::Block*>(current)->fullName() : nullptr;
+    if ((wantsAir && klass==World::Class::Air) || (name && sameBuildBlock(*name,cell.name))) {
+        ++mBuildCursor;
         return;
     }
-
-    if (klass == World::Class::Solid || klass == World::Class::Unbreakable) {
-        const void *block = current;
-        const std::string *name = block ? static_cast<const sdk::Block *>(block)->fullName() : nullptr;
-        if (name && World::nameMatches(*name, cell.name)) {
-            ++mBuildCursor; // already correct
-            return;
-        }
-        if (!Settings::get().getBool("allowBreak")) {
-            ++mBuildSkipped;
-            ++mBuildCursor;
-            return;
-        }
-        beginDirectBreak(cell.pos);
+    if (world.isBreakable(cell.pos)) {
+        if (Settings::get().getBool("allowBreak")) beginDirectBreak(cell.pos);
+        else {++mBuildSkipped;++mBuildCursor;}
+        return;
+    }
+    if (wantsAir || klass!=World::Class::Air) {
+        ++mBuildSkipped;
+        ++mBuildCursor;
         return;
     }
 
@@ -1294,7 +1254,7 @@ void Bot::tickBuild(sdk::Player *player) {
     if (world.isSolid(below)) {
         task = PlaceTask{cell.pos, below, 1};
     } else {
-        static const int kSides[4][3] = {{1, 0, 5}, {-1, 0, 4}, {0, 1, 3}, {0, -1, 2}};
+        static const int kSides[4][3] = {{1, 0, 4}, {-1, 0, 5}, {0, 1, 2}, {0, -1, 3}};
         for (const auto &[sx, sz, face] : kSides) {
             const BlockPos side{cell.pos.x + sx, cell.pos.y, cell.pos.z + sz};
             if (world.isSolid(side)) {
@@ -2311,8 +2271,10 @@ bool Bot::tickEating(sdk::Player* player){
 }
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
     if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>8)return false;
-    if(mGoal&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
-    mReturnRoute.abandon();mHuntTravelling=false;mMode=Mode::Idle;
+    if(mGoal&&mV28Target&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
+    if (mGoal && mHuntRequiresSurface && !mHuntSurfaceReady)
+        mReturnRoute.skipBlocked({mGoal->x,mGoal->y,mGoal->z});
+    mHuntTravelling=false;mMode=Mode::Idle;
     cancelV8Break(true);mExecutor.reset(player);resetV21Place();
     mV14RouteDig=false;mDirectBreakTarget.reset();mGoal.reset();mV14EdgeDest.reset();
     mV28Target=nullptr;mV28LastAnimal.reset();mRouteFailures=0;mV28HuntTicks+=40;
@@ -2401,6 +2363,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         }
     }
     if(!target){
+        mV28Target=nullptr;
         core::attack::release();
         if(!profile.surface&&mV28LastAnimal&&++mV28HuntLost<=80){walk(*mV28LastAnimal,0);return true;}
         mV28LastAnimal.reset();mV28Target=nullptr;
@@ -2414,13 +2377,15 @@ bool Bot::tickV28Hunt(sdk::Player* player){
     target->y+=0.5f;
     float dx=target->x-eye.x,dy=target->y-eye.y,dz=target->z-eye.z;
     float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-    if(distance>2.8f){core::attack::release();walk(*mV28LastAnimal,1);return true;}
-    mExecutor.reset(player);
-    bool visible=true;
-    for(int i=1;i<12;++i){float t=i/12.f;
-        if(!world.canWalkThrough(feetBlock({eye.x+dx*t,eye.y+dy*t,eye.z+dz*t}))){visible=false;break;}
+    if(distance>2.8f){
+        core::attack::release();
+        // The corner of a radius-one goal can still be outside attack range.
+        walk(*mV28LastAnimal,huntApproachRadius(feet,*mV28LastAnimal));return true;
     }
-    if(!visible){core::attack::release();walk(*mV28LastAnimal,1);return true;}
+    mExecutor.reset(player);
+    if(!profile.surface && !huntSight(world,eye,*target)){
+        core::attack::release();walk(*mV28LastAnimal,0);return true;
+    }
     auto rotation=player->rotation();auto desired=AimController::angles(eye,*target);
     auto aim=mV28HuntAim.tick(rotation,desired);
     if(aim.state==AimController::State::Failed){mV28HuntAim.resetTarget();core::attack::release();return true;}
@@ -2706,6 +2671,16 @@ void Bot::onPathFinished(sdk::Player *player) {
     if (mMode == Mode::Goto) {
         log("goal reached");
         stop();
+        return;
+    }
+    if (mMode==Mode::Farm && mGoal) {
+        const BlockPos p{mGoal->x,mGoal->y,mGoal->z};
+        mGoal.reset();
+        auto* block=static_cast<const sdk::Block*>(World::get().getBlock(p));
+        const auto* name=block ? block->fullName() : nullptr;
+        if(name && World::isCropName(*name) && Settings::get().getBool("allowBreak"))
+            beginDirectBreak(p);
+        else mBlacklist.push_back(p);
         return;
     }
     if (mMode == Mode::GotoBlock) {
@@ -3012,20 +2987,22 @@ void Bot::tickImpl(sdk::Player *player) {
         }
     }
 
+    if ((mMode==Mode::Farm || mMode==Mode::Build) && !core::attack::gameplay()) {
+        mExecutor.pause(player);
+        return;
+    }
     if (mMode == Mode::Farm) {
         if (mDirectPlaceTarget) {
             tickDirectPlace(player);
             return;
         }
-        if (mDirectBreakTarget) return; // shared direct-break handler below
     }
 
-    if (mMode == Mode::Build) {
+    if (mMode == Mode::Build && !mDirectBreakTarget) {
         if (mDirectPlaceTarget) {
             tickDirectPlace(player);
             return;
         }
-        if (mDirectBreakTarget) return; // shared direct-break handler below
         tickBuild(player);
         if (!mExecutor.hasPath() && mGoal && !mComputing.load()) requestPath(player);
         if (mExecutor.hasPath()) {
@@ -3058,7 +3035,7 @@ void Bot::tickImpl(sdk::Player *player) {
             const std::string *name = block ? static_cast<const sdk::Block *>(block)->fullName() : nullptr;
             if (!name || !World::isCropName(*name)) {
                 mDirectBreakTarget.reset();
-                if (Settings::get().getBool("farmReplant", true) && Settings::get().getBool("allowPlace")) {
+                if (world.classify(target)==World::Class::Air && Settings::get().getBool("farmReplant", true) && Settings::get().getBool("allowPlace")) {
                     const BlockPos below{target.x, target.y - 1, target.z};
                     if (world.isSolid(below)) {
                         mDirectPlaceTarget = PlaceTask{target, below, 1};
@@ -3111,8 +3088,7 @@ void Bot::tickImpl(sdk::Player *player) {
             core::attack::release();
             if (mV8Breaking) cancelV8Break(true);
             if (mMode == Mode::Build) {
-                ++mBuildBroken;
-                ++mBuildCursor;
+                ++mBuildBroken; // Reevaluate this cell for replacement on the next tick.
                 mDirectBreakTarget.reset();
                 return;
             }

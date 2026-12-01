@@ -32,6 +32,11 @@ public:
   while(distance(points[*cursor],feet)<=1){if(*cursor==0){cursor.reset();exhausted=true;return {};}--*cursor;}
   return points[*cursor];
  }
+ void skipBlocked(const BlockPos& waypoint){
+  if(!cursor || points[*cursor]!=waypoint)return;
+  if(*cursor==0){abandon();return;}
+  --*cursor;
+ }
  void abandon(){cursor.reset();exhausted=true;}
  void finish(){cursor.reset();exhausted=false;}
  std::size_t size()const{return points.size();}

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "Nbt.hpp"
+#include "Mcstructure.hpp"
 
 using namespace levibatone::bot::nbt;
 
@@ -92,6 +92,32 @@ int main() {
     Value root;
     assert(parseMcstructure(bytes.data(), bytes.size(), root));
     assert(root.isCompound());
+    assert(root.child("structure") && root.child("structure")->child("palette"));
+    assert(!root.child("missing") && !root.child("size")->child("missing"));
+
+    int cells=0;
+    assert(decodeStructure(root,[&](int x,int y,int z,const std::string& id){
+        if(id=="minecraft:air")assert(x==1 && y==0 && z==0);
+        ++cells;
+    }));
+    assert(cells==4);
+    Value standard=root;
+    auto& structureTags=std::get<Compound>(std::get<Compound>(standard.data).at("structure").data);
+    auto& indices=structureTags.at("block_indices");
+    Value layersCopy=*indices.child("data");
+    indices=std::move(layersCopy);
+    cells=0;
+    assert(decodeStructure(standard,[&](int x,int y,int z,const std::string& id){
+        if(id=="minecraft:air")assert(x==0 && y==0 && z==1);
+        ++cells;
+    }));
+    assert(cells==4);
+    structureTags.erase("palette");
+    auto unexpected=[](int,int,int,const std::string&){assert(false);};
+    assert(!decodeStructure(standard,unexpected));
+    Value bad=root;
+    std::get<Compound>(bad.data).at("size").data=List(3,Value{std::int32_t{2147483647}});
+    assert(!decodeStructure(bad,unexpected));
 
     const Compound *obj = root.asCompound();
     assert(obj->count("size") == 1);

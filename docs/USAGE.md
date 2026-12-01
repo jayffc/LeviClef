@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.13-dev**.
+This guide describes the experimental development branch through **1.6.14-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -304,3 +304,10 @@ A bot starting a jump beside an overhang first moves toward the center of its
 takeoff block if that gives it enough room. When part of a route becomes
 obstructed, the next search can avoid that specific step. Blocks in the main
 inventory are moved to the hotbar when the next step actually requires building.
+
+### Food search and recovery in 1.6.14-dev
+
+If a cave waypoint is blocked, the hunter tries the preceding recorded waypoint.
+On the surface, it can search off-axis chunks and can approach more closely
+when a nearby animal is still outside attack range. The search has a limit of
+64 visited or attempted chunks, including the starting chunk.

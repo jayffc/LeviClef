@@ -19,6 +19,13 @@ struct Value {
                  double, std::string, List, Compound>
         data;
 
+    const Value* child(const std::string& name) const {
+        const auto* object=asCompound();
+        if (!object) return nullptr;
+        auto found=object->find(name);
+        return found==object->end() ? nullptr : &found->second;
+    }
+
     bool isCompound() const { return std::holds_alternative<Compound>(data); }
     bool isList() const { return std::holds_alternative<List>(data); }
     bool isString() const { return std::holds_alternative<std::string>(data); }

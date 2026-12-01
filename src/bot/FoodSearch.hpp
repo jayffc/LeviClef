@@ -5,7 +5,9 @@
 #include <vector>
 #include "Terrain14.hpp"
 #include "ReturnRoute.hpp"
+#include "Pathfinder.hpp"
 #include <cmath>
+#include <limits>
 namespace levibatone::bot {
 inline bool shallowWater(const auto& world,const BlockPos& p){
  if(terrain14::name(world,p)!="water"||!terrain14::fullSupport26(world,{p.x,p.y-1,p.z}))return false;
@@ -18,23 +20,51 @@ inline bool shallowWater(const auto& world,const BlockPos& p){
  }
  return true;
 }
-// Surface hunting admits only currently visible surface animals. Native actor
-// queries can see through stone; proximity is not proof of a reachable target.
+// Both target selection and the final approach use the same body-height sight line.
+inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body) {
+ if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||
+     std::abs(eye.x)>30000001.f || std::abs(eye.z)>30000001.f || eye.y< -66.f || eye.y>322.f) return false;
+ const double dx=double(body.x)-eye.x, dy=double(body.y)-eye.y, dz=double(body.z)-eye.z;
+ const double distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+ if (!std::isfinite(distance) || distance>33.0) return false;
+ // Traverse cell boundaries exactly. A thin intersection at a corner can fall
+ // between two evenly spaced samples. Stop at the body cell, including it.
+ const double start[]={eye.x,eye.y,eye.z}, delta[]={dx,dy,dz};
+ int cell[]={int(std::floor(eye.x)),int(std::floor(eye.y)),int(std::floor(eye.z))};
+ const int end[]={int(std::floor(body.x)),int(std::floor(body.y)),int(std::floor(body.z))};
+ int step[3];
+ double next[3], stride[3];
+ for(int axis=0;axis<3;++axis){
+  step[axis]=delta[axis]>0 ? 1 : -1;
+  stride[axis]=delta[axis]==0 ? std::numeric_limits<double>::infinity() : 1/std::abs(delta[axis]);
+  const double boundary=cell[axis]+(step[axis]>0 ? 1 : 0);
+  next[axis]=cell[axis]==end[axis] ? std::numeric_limits<double>::infinity() :
+                                     (boundary-start[axis])/delta[axis];
+ }
+ while(world.canWalkThrough({cell[0],cell[1],cell[2]})){
+  if(cell[0]==end[0] && cell[1]==end[1] && cell[2]==end[2])return true;
+  const double crossing=std::min({next[0],next[1],next[2]});
+  for(int axis=0;axis<3;++axis){
+   if(next[axis]!=crossing)continue;
+   cell[axis]+=step[axis];
+   next[axis]=cell[axis]==end[axis] ? std::numeric_limits<double>::infinity() : next[axis]+stride[axis];
+  }
+ }
+ return false;
+}
+
+// Once inside the near-goal cube, an out-of-reach hunter needs a closer waypoint.
+inline int huntApproachRadius(const BlockPos& feet,const BlockPos& animal){
+ const Goal near{Goal::Type::Near,animal.x,animal.y,animal.z,1};
+ return near.isInGoal(feet)?0:1;
+}
+
 inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position,bool hunterOutside){
- if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||
+ if(!hunterOutside||!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||
     std::abs(position.x)>30000000.f||std::abs(position.z)>30000000.f||position.y< -64.f||position.y>=319.f)return false;
  const BlockPos target{int(std::floor(position.x)),int(std::floor(position.y)),int(std::floor(position.z))};
- if(std::abs(target.y-feet.y)>3||!hunterOutside||!openToSky(world,target))return false;
- const float dx=position.x-eye.x,dy=position.y+.5f-eye.y,dz=position.z-eye.z;
- const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
- if(!std::isfinite(distance)||distance>33.f)return false;
- const int steps=std::max(1,int(std::ceil(distance/.2f)));
- for(int i=1;i<steps;++i){
-  const float t=float(i)/steps;
-  BlockPos p{int(std::floor(eye.x+dx*t)),int(std::floor(eye.y+dy*t)),int(std::floor(eye.z+dz*t))};
-  if(!world.canWalkThrough(p))return false;
- }
- return true;
+ return std::abs(target.y-feet.y)<=3 &&
+        huntSight(world,eye,{position.x,position.y+.5f,position.z}) && openToSky(world,target);
 }
 inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position){
  return surfaceHuntCandidate(world,feet,eye,position,openToSky(world,feet));
@@ -46,15 +76,27 @@ public:
  void clear(){visited.clear();}
  std::optional<BlockPos> next(const BlockPos& feet){
   const auto current=std::pair{chunk(feet.x),chunk(feet.z)};
+  if(visited.size()>=64)return {};
   if(std::find(visited.begin(),visited.end(),current)==visited.end())visited.push_back(current);
   if(visited.size()>=64)return {};
-  static constexpr std::pair<int,int> directions[]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}};
-  for(int radius=1;radius<=4;++radius)for(auto d:directions){
-   auto candidate=std::pair{current.first+d.first*radius,current.second+d.second*radius};
-   if(std::find(visited.begin(),visited.end(),candidate)!=visited.end())continue;
-   BlockPos target{candidate.first*16+8,feet.y,candidate.second*16+8};
-   if(std::abs(target.x)>29999984||std::abs(target.z)>29999984)continue;
-   visited.push_back(candidate);return target;
+  auto offer=[&](int dx,int dz)->std::optional<BlockPos>{
+   auto candidate=std::pair{current.first+dx,current.second+dz};
+   BlockPos p{candidate.first*16+8,feet.y,candidate.second*16+8};
+   if(std::abs(p.x)>29999984||std::abs(p.z)>29999984||
+      std::find(visited.begin(),visited.end(),candidate)!=visited.end())return {};
+   visited.push_back(candidate);
+   return p;
+  };
+  for(int r=1;r<=4;++r) {
+   if(auto p=offer(r,0))return p;
+   for(int i=-r;i<=r;++i) {
+    if(auto p=offer(i,r))return p;
+    if(auto p=offer(i,-r))return p;
+   }
+   for(int i=1-r;i<r;++i) {
+    if(auto p=offer(-r,i))return p;
+    if(i!=0)if(auto p=offer(r,i))return p;
+   }
   }
   return {};
  }

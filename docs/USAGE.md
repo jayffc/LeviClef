@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.9-dev**.
+This guide describes the experimental development branch through **1.6.12-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -27,8 +27,8 @@ to compile in Termux just to try an already-built package.
    can prevent normal gameplay input.
 4. Watch the task label and feedback. Stop before issuing a different goal.
 
-Example: `!craft torch 16;` requests a total of 16 owned torches, obtaining
-supported dependencies first. It does not request 16 extra torches if you already
+Example: `!craft stick 8;` requests a total of eight owned sticks, obtaining
+supported dependencies first. It does not request eight extra sticks if you already
 have enough. To repeat an identical command, clear the command field first.
 
 **STOP** / `!stop;` cancels the active and retained supply goal. Repeating
@@ -54,7 +54,7 @@ manually declaring stock is not a substitute for verified owned items.
 
 For the full inventory, use `!inventory 1;` through `!inventory 8;`. Pages show up
 to five slots each. Slots 1–9 are the hotbar; the remaining slots are the main
-inventory. `!count torch;` reads owned inventory items, not blocks placed in the
+inventory. `!count stick;` reads owned inventory items, not blocks placed in the
 world. It is not a complete worn-equipment report.
 
 ## 4. Command reference
@@ -65,7 +65,7 @@ world. It is not a complete worn-equipment report.
 | `!inventory 2;` / `!inv 2;` | Inspect an inventory page, 1–8 |
 | `!count iron_ingot;` | Count an item ID in the owned inventory |
 | `!invauto on;` / `!invauto off;` | Enable/disable live inventory automation; stop first |
-| `!craft torch 16;` | Supported recipe, desired total quantity 1–64 |
+| `!craft stick 8;` | Supported recipe, desired total quantity 1–64 |
 | `!smelt iron_ingot 3;` | Supported furnace output, desired total quantity 1–64 |
 | `!supply stone_pickaxe 1;` | Resolve supported dependencies toward a desired total, 1–64 |
 | `!craftplan iron_pickaxe 1;` | Display the next planned dependency; does not run the full supply goal |
@@ -78,7 +78,7 @@ world. It is not a complete worn-equipment report.
 | `!nethermineprep;` | Nether preparation with an obsidian supply target |
 | `!endprep;` | Supported End supply preparation |
 | `!netheriteprep;` | Netherite upgrade material preparation |
-| `!torches on;` / `!torches off;` | Enable/disable automatic lighting attempts |
+| `!torches on;` / `!torches off;` | Compatibility command: automatic lighting remains disabled |
 | `!torch;` | Queue a single torch placement test while idle |
 | `!nativeui;` | Read native bridge status |
 | `!nativeui on;` / `!nativeui off;` | Enable/disable the experimental native bridge; stop first |
@@ -99,12 +99,13 @@ preparation commands above to avoid ambiguity.
 !netherprep;
 ```
 
-The planner works through tool milestones, torches, cooked food, combat/armor
+The planner works through tool milestones, cooked food, combat/armor
 supplies and other supported resources. Current targets include an iron sword,
 shield, iron armor, diamond pickaxe, bucket, flint and steel, golden boots and
 building blocks. Existing higher-tier pickaxes satisfy earlier tool milestones.
 It requests a batch of 16 logs when wood drops below eight plank equivalents,
-and replenishes torches toward 32 when fewer than four remain.
+and does not request a torch reserve. Automatic torch placement is disabled,
+including when an older configuration enabled it.
 
 `netherprep` prepares supplies; `nethermineprep` also requests obsidian.
 In 1.6.7, `endprep` can continue through constructing or reusing a Nether portal
@@ -276,3 +277,17 @@ Stripped forms and current named vanilla wood types are recognized. Ambiguous
 legacy `log`/`log2` identifiers cause an explicit pause instead of guessing oak.
 The owned total still verifies the generic goal after crafting. No new native
 hook, UI coordinate action or inventory write was introduced for this fix.
+
+
+### Resource use and recovery in 1.6.12-dev
+
+Survival preparation no longer crafts or replenishes torches and does not place
+them automatically. Old torch settings and `torches on` do not override this.
+Explicit diagnostic/manual torch commands remain available when deliberately
+requested.
+
+A missing expected item is polled periodically without spending an execution
+retry. Drop movement retains the original attempt/excavation budget and search
+anchor; it cannot reset the budget by repeatedly replanning. Portable workstation
+records are kept until their removal is observed. Checkpoint completion checks
+the requested tool type. Stopping clears pending state even if the HUD was idle.

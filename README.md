@@ -24,7 +24,7 @@ beat Minecraft automatically.**
 | Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
 | Loader | LeviLauncher with its compatible native mod runtime |
 | Default branch | `leviclef-20261129-232203`; earlier V40-based code |
-| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.9-dev** |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.12-dev** |
 | Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
 | Validation | Host tests and Android cross-compilation; game validation remains necessary |
 
@@ -90,7 +90,7 @@ unchanged consecutive field values can be ignored.
 | `!netherprep;` | Gather the currently supported Nether preparation supplies |
 | `!endprep;` | Gather the currently supported End preparation supplies |
 | `!netheriteprep;` | Gather upgrade materials; applying the smithing upgrade is manual |
-| `!torches on;` | Enable automatic torch placement attempts |
+| `!torches off;` | Automatic lighting is disabled in current development builds |
 | `!uistatus;` | Show native UI diagnostics and the latest interface failure |
 
 Craft/smelt/supply goals use a desired **total owned quantity**, not an additional
@@ -105,7 +105,7 @@ Use item IDs such as `iron_ingot`, not translated display names.
   inventory gains rather than treating an input event as success.
 - Hotbar rearrangement using owned inventory items, tool replacement and early
   equipment transfer attempts. A full hotbar requires free main-inventory space.
-- Wood collection in batches, torch reserves and lighting attempts on safe supports.
+- Wood collection in batches; survival goals no longer request or place torches.
 - Cave-return breadcrumbs, terrain excavation, adjacent stair construction and
   bounded recovery from failed food-search routes.
 - Nearby-monster defense during supported active tasks.

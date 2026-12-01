@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.13-dev**.
+This document describes the experimental development branch through **1.6.14-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -275,3 +275,11 @@ Both versions reached the same endpoint in 12 moves.
 
 Each search discards its terrain cache before execution. These counts measure
 world queries in the host fixture. Frame rate and battery use require device measurements.
+
+## 1.6.14-dev regression checks
+
+The host suite checks skipping a blocked breadcrumb, retaining earlier waypoints,
+the close-range hunt goal and the 64-chunk exploration limit. A wall one cell
+from the hunter rejects an animal after two terrain reads in the fixed fixture.
+The structure tests cover a missing palette, oversized dimensions and the cell order of standard and legacy index arrays. The Android build checks integration of the farm and builder dispatch changes.
+Harvesting and blueprint construction still require validation in a game world.

@@ -1,5 +1,7 @@
 #include "Settings.hpp"
 
+#include <cmath>
+
 #include <charconv>
 #include <cstdlib>
 #include <fstream>
@@ -81,7 +83,7 @@ int Settings::getInt(std::string_view key, int fallback) const {
     if (it == mValues.end()) return fallback;
     int result = fallback;
     const auto [ptr, ec] = std::from_chars(it->second.data(), it->second.data() + it->second.size(), result);
-    return ec == std::errc{} ? result : fallback;
+    return ec == std::errc{} && ptr == it->second.data() + it->second.size() ? result : fallback;
 }
 
 double Settings::getDouble(std::string_view key, double fallback) const {
@@ -90,7 +92,7 @@ double Settings::getDouble(std::string_view key, double fallback) const {
     std::string text(it->second);
     char *end = nullptr;
     const double parsed = std::strtod(text.c_str(), &end);
-    return (end && *end == '\0') ? parsed : fallback;
+    return (end == text.data() + text.size() && end != text.data() && std::isfinite(parsed)) ? parsed : fallback;
 }
 
 bool Settings::has(std::string_view key) const {
@@ -110,9 +112,8 @@ std::vector<std::string> Settings::set(std::string_view key, std::string_view va
         std::string text(value);
         char *end = nullptr;
         parsed = std::strtod(text.c_str(), &end);
-        return end && *end == '\0' && end != text.c_str();
+        return end == text.data() + text.size() && end != text.data() && std::isfinite(parsed);
     }();
-    (void)isNumber;
     if (!isBool && !isNumber) {
         return {std::string("invalid value: ") + std::string(value)};
     }

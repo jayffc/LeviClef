@@ -1,6 +1,7 @@
 #include "Pathfinder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <queue>
@@ -40,7 +41,14 @@ double fallNTicks(double distance) {
 
 const double kJumpOneBlock = fallNTicks(1.25) - fallNTicks(0.25);
 
-double fallCost(int blocks) { return fallNTicks(static_cast<double>(blocks)); }
+constexpr int kMaxFall = 8;
+const auto kFallCosts = [] {
+    std::array<double, kMaxFall + 1> costs{};
+    for (int blocks = 1; blocks <= kMaxFall; ++blocks) costs[blocks] = fallNTicks(blocks);
+    return costs;
+}();
+
+double fallCost(int blocks) { return kFallCosts[blocks]; }
 
 std::uint64_t nodeKey(const BlockPos &p) {
     // 26 bits x, 26 bits z, 12 bits y (centered on ±2048) — Baritone-style packing.
@@ -84,7 +92,7 @@ public:
           verticalDig(allowDownward && settings().getBool("v26VerticalDig", true)),
           parkour(settings().getBool("allowParkour", false)),
           sprint(settings().getBool("allowSprint")),
-          maxFall(std::clamp(settings().getInt("maxFallHeightNoWater", 3), 0, 8)),
+          maxFall(std::clamp(settings().getInt("maxFallHeightNoWater", 3), 0, kMaxFall)),
           breakPenalty(penalty("blockBreakAdditionalPenalty", 2.0)),
           jumpPenalty(penalty("jumpPenalty", 2.0)) {}
 

@@ -76,7 +76,7 @@ private:
     bool f64(double &out);
     bool bytes(std::vector<std::uint8_t> &out, std::size_t count);
     bool string(std::string &out);
-    bool readPayload(std::uint8_t type, Value &out);
+    bool readPayload(std::uint8_t type, Value &out, unsigned depth = 0);
 };
 
 // Parses one .mcstructure (uncompressed little-endian); returns the root compound.

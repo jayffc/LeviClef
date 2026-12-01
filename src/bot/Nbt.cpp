@@ -83,7 +83,7 @@ bool Reader::f64(double &out) {
 }
 
 bool Reader::bytes(std::vector<std::uint8_t> &out, std::size_t count) {
-    if (mPos + count > mSize) return false;
+    if (count > mSize - mPos) return false;
     out.assign(mData + mPos, mData + mPos + count);
     mPos += count;
     return true;
@@ -98,7 +98,8 @@ bool Reader::string(std::string &out) {
     return true;
 }
 
-bool Reader::readPayload(std::uint8_t type, Value &out) {
+bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
+    if (depth > 128) return false;
     switch (type) {
     case kTagByte: {
         std::uint8_t v = 0;
@@ -157,6 +158,8 @@ bool Reader::readPayload(std::uint8_t type, Value &out) {
     case kTagLongArray: {
         std::int32_t count = 0;
         if (!i32(count) || count < 0) return false;
+        const std::size_t width = type == kTagIntArray ? 4 : 8;
+        if (static_cast<std::size_t>(count) > (mSize - mPos) / width) return false;
         List list;
         list.reserve(static_cast<std::size_t>(count));
         for (std::int32_t i = 0; i < count; ++i) {
@@ -179,26 +182,13 @@ bool Reader::readPayload(std::uint8_t type, Value &out) {
         std::uint8_t elementType = 0;
         std::int32_t count = 0;
         if (!u8(elementType) || !i32(count) || count < 0) return false;
+        if (count && (elementType == kTagEnd || elementType > kTagLongArray)) return false;
+        if (static_cast<std::size_t>(count) > mSize - mPos) return false;
         List list;
         list.reserve(static_cast<std::size_t>(count));
         for (std::int32_t i = 0; i < count; ++i) {
             Value element;
-            if (elementType == kTagCompound) {
-                Compound compound;
-                while (true) {
-                    std::uint8_t childType = 0;
-                    if (!u8(childType)) return false;
-                    if (childType == kTagEnd) break;
-                    std::string name;
-                    if (!string(name)) return false;
-                    Value child;
-                    if (!readPayload(childType, child)) return false;
-                    compound.emplace(std::move(name), std::move(child));
-                }
-                element.data = std::move(compound);
-            } else if (!readPayload(elementType, element)) {
-                return false;
-            }
+            if (!readPayload(elementType, element, depth + 1)) return false;
             list.push_back(std::move(element));
         }
         out.data = std::move(list);
@@ -213,7 +203,7 @@ bool Reader::readPayload(std::uint8_t type, Value &out) {
             std::string name;
             if (!string(name)) return false;
             Value child;
-            if (!readPayload(childType, child)) return false;
+            if (!readPayload(childType, child, depth + 1)) return false;
             compound.emplace(std::move(name), std::move(child));
         }
         out.data = std::move(compound);

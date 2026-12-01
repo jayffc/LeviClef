@@ -99,7 +99,7 @@ private:
     double mV36BestRouteDistance=0;
     std::vector<std::pair<BlockPos,BlockPos>> mV36BlockedEdges;
     std::vector<std::pair<BlockPos,std::string>> mV36Stations;
-    void retryV16Route(sdk::Player* player,const std::string& reason);
+    void retryV16Route(sdk::Player* player, const std::string& reason, std::optional<Executor::BlockedEdge> blocked = {});
     bool mV16Explore=false;
     int mV16PathDelay=0;
     std::vector<BlockPos> mV16Visited;

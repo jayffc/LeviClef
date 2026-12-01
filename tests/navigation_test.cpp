@@ -1,0 +1,223 @@
+#include "bot/Executor.hpp"
+#include "bot/MovementClearance.hpp"
+#include "bot/Settings.hpp"
+#include "core/GameActions.hpp"
+#include "levibatone/sdk/input/MoveInput.hpp"
+#include "world_fixture.hpp"
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace levibatone::core { GameActions actions; }
+using namespace levibatone;
+using namespace levibatone::bot;
+#define CHECK(...) do { if (!(__VA_ARGS__)) throw std::runtime_error(std::string(#__VA_ARGS__)+" at line "+std::to_string(__LINE__)); } while(false)
+
+static Pathfinder::Budget budget() {
+    Pathfinder::Budget b;
+    b.maxNodes = 1024;
+    b.timeoutMs = b.failureTimeoutMs = 5000;
+    return b;
+}
+
+static auto route(BlockPos start, BlockPos end, const Pathfinder::Budget& b) {
+    return Pathfinder::calculate(start, {Goal::Type::Block,end.x,end.y,end.z}, b);
+}
+
+struct Walker {
+    sdk::Player player;
+    Executor executor;
+    void at(float x, float y, float z) { player.location = {x,y+1.62f,z}; }
+    bool jump() const { return sdk::testFlag(sdk::testInput.mRawInputState, sdk::MoveInputFlag::JumpDown); }
+    bool neutral() const {
+        return sdk::testInput.mRawInputState.flags.none() && sdk::testInput.mMove.x==0 && sdk::testInput.mMove.y==0;
+    }
+    auto tick() { return executor.tick(&player); }
+    Walker() { testworld::reset(); sdk::testInput={}; at(.5f,0,.5f); }
+};
+
+static void budgetAndReadTests() {
+    const BlockPos start{0,0,0}, end{12,0,0};
+    for (bool forest : {false, true}) {
+        testworld::reset();
+        if (forest) for (int z=-5; z<=5; ++z) for (int y=0; y<=2; ++y)
+            testworld::put({4,y,z}, "oak_leaves");
+        auto b=budget();
+        b.digTerrain=b.leavesOnly=forest;
+        auto path=route(start,end,b);
+        CHECK(path && path->complete && path->edges.back().dest==end);
+        // 1.6.12 used 4,376 and 13,810 reads on these identical worlds.
+        const auto reads=testworld::readCount();
+        CHECK(reads < (forest ? 1800u : 700u));
+        std::cout << (forest ? "Leaf barrier" : "Flat route") << ": " << reads << " world reads\n";
+    }
+    testworld::reset();
+    auto b=budget(); b.maxNodes=1;
+    auto partial=route(start,end,b);
+    CHECK(partial && !partial->complete && partial->size()==1);
+    CHECK(partial->edges.front().dest==BlockPos{1,0,0} && Pathfinder::lastStats().nodesConsidered==1);
+    auto one=route(start,{1,0,0},b);
+    CHECK(one && one->complete && one->size()==1);
+    CHECK(route(start,start,b)->complete);
+    testworld::put({1,0,0},"bedrock");
+    auto changed=route(start,{1,0,0},b);
+    CHECK(changed && !changed->complete);
+}
+
+static void waterTests() {
+    Walker w;
+    const BlockPos start{0,0,0}, end{2,0,0}, stream{1,0,0};
+    for (int z=-32; z<=32; ++z) testworld::put({1,0,z},"water");
+    auto b=budget(); b.allowShallowWater=true;
+    auto path=route(start,end,b);
+    CHECK(path && path->complete && path->size()==2);
+    auto first=path->prefix(1);
+    CHECK(!first->complete && first->allowShallowWater && first->cost==path->edges.front().cost);
+    w.executor.setPath(path);
+    CHECK(!w.tick() && !w.neutral());
+    w.at(1.5f,0,.5f);
+    CHECK(!w.tick() && w.executor.hasPath() && !w.neutral());
+    w.at(2.5f,0,.5f); CHECK(!w.tick() && !w.executor.hasPath() && w.neutral());
+
+    for (auto change : {"flowing_water", "lava", "deep"}) {
+        testworld::put(stream,"water");testworld::put({1,-1,0},"stone");
+        w.at(.5f,0,.5f);w.executor.setPath(path);CHECK(!w.tick());
+        if (std::string_view(change)=="deep") testworld::put({1,-1,0},"water");
+        else testworld::put(stream,change);
+        auto failed=w.tick();
+        CHECK(failed && failed->first==start && failed->second==stream && w.neutral());
+    }
+    testworld::reset();
+    testworld::put({1,-1,0},"water");
+    auto down=route(start,{1,-1,0},b);
+    CHECK(down && down->complete && down->size()==1);
+    w.at(.5f,0,.5f);w.executor.setPath(down);
+    CHECK(!w.tick() && !w.neutral());
+    testworld::put({1,1,0},"stone");
+    CHECK(w.tick() && w.neutral());
+    auto detour=route(start,{1,-1,0},b);
+    CHECK(!detour->complete || detour->size()>1);
+    CHECK(!bodyCellOpen(World::get(),{1,-1,0},false));
+}
+
+static void liveTerrainTests() {
+    Walker w;
+    auto b=budget();
+    auto path=route({0,0,0},{4,0,0},b);
+    CHECK(path && path->complete && path->size()==4);
+    w.executor.setPath(path);
+    CHECK(!w.tick() && !w.neutral());
+    w.at(1.5f,0,.5f);CHECK(!w.tick());
+    testworld::put({2,-1,0},"air"); // Floor disappears midway through a committed batch.
+    auto blocked=w.tick();
+    CHECK(blocked && blocked->first==BlockPos{1,0,0} && blocked->second==BlockPos{2,0,0});
+    CHECK(w.neutral());
+    testworld::put({2,-1,0},"stone");
+    b.avoidEdges.push_back(*blocked);
+    auto detour=route({1,0,0},{4,0,0},b);
+    CHECK(detour && detour->complete && detour->edges.front().dest!=blocked->second);
+
+    testworld::reset();
+    auto diagonal=route({0,0,0},{1,0,1},budget());
+    CHECK(diagonal->size()==1 && diagonal->edges.front().kind==PathEdge::Kind::Diagonal);
+    w.at(.5f,0,.5f);w.executor.setPath(diagonal);CHECK(!w.tick());
+    testworld::put({1,1,0},"iron_bars");
+    CHECK(w.tick() && w.neutral());
+    for (auto block : {"glass_pane","oak_fence","cobblestone_wall","oak_fence_gate"}) {
+        testworld::put({1,0,0},block);
+        CHECK(!World::get().canWalkOn({1,0,0}) && !bodyCellOpen(World::get(),{1,0,0},false));
+    }
+    testworld::put({1,0,0},"tinted_glass");
+    CHECK(World::get().canWalkOn({1,0,0}) && !bodyCellOpen(World::get(),{1,0,0},false));
+}
+
+static void jumpsAndTurns() {
+    Walker w;
+    testworld::put({1,0,0},"stone");
+    testworld::put({0,2,1},"oak_leaves"); // Side overhang clips the off-center player.
+    auto step=route({0,0,0},{1,1,0},budget());
+    CHECK(step->complete && step->size()==1 && step->edges.front().jump);
+    w.at(.5f,0,.82f);w.executor.setPath(step);
+    CHECK(!w.tick() && !w.jump() && sdk::testInput.mMove.y<0);
+    w.at(.5f,0,.5f);CHECK(!w.tick() && w.jump());
+    testworld::put({0,3,0},"stone"); // A higher roof over the takeoff column is outside this step.
+    w.at(.9f,1.01f,.5f);CHECK(!w.tick() && w.executor.hasPath());
+    w.at(1.3f,1.2f,.5f);CHECK(!w.tick() && w.executor.hasPath());
+    w.at(1.5f,1,.5f);CHECK(!w.tick() && !w.executor.hasPath() && w.neutral());
+    w.at(.5f,0,.5f);w.executor.setPath(step);testworld::put({0,2,0},"stone");
+    CHECK(w.tick() && w.neutral());
+
+    testworld::reset();
+    auto turn=std::make_shared<Path>();
+    turn->edges={PathEdge{{1,0,0}},PathEdge{{1,0,1}}};
+    w.at(1.01f,0,.5f);w.executor.setPath(turn);
+    CHECK(!w.tick() && w.executor.snapshot().edgeIndex==0);
+    w.at(1.5f,0,.5f);CHECK(!w.tick() && w.executor.snapshot().edgeIndex==1);
+}
+
+static void stagedTerrainActions() {
+    Walker w;
+    auto path=std::make_shared<Path>();
+    PathEdge edge{{1,0,0}};
+    edge.toBreak={{1,0,0}};
+    edge.toPlace={{{1,-1,0},{0,-1,0},5}};
+    path->edges={edge};
+    testworld::put({1,0,0},"stone");testworld::put({1,-1,0},"air");
+    core::actions.applyTurnDelta=[](sdk::Actor*,const sdk::Vec2&) {};
+    int breaks=0,places=0;
+    struct Calls {int* breaks; int* places;} calls{&breaks,&places};
+    core::actions.gameMode.store(&calls);
+    core::actions.startDestroy=[](void* mode,const void*,std::uint8_t,bool* instant) {
+        ++*static_cast<Calls*>(mode)->breaks;
+        *instant=true; // Confirmation still comes from the world on the next tick.
+        return true;
+    };
+    core::actions.startBuild=[](void* mode,const void*,std::uint8_t,std::uint32_t) {
+        ++*static_cast<Calls*>(mode)->places;
+    };
+    w.executor.setPath(path);CHECK(!w.tick() && breaks==1 && places==0 && w.neutral());
+    testworld::put({1,0,0},"air");
+    CHECK(!w.tick() && places==1 && w.neutral());
+    CHECK(!w.tick() && places==1 && w.neutral());
+    testworld::put({1,-1,0},"cobblestone");
+    CHECK(!w.tick() && !w.neutral());
+    w.at(1.5f,0,.5f);CHECK(!w.tick() && !w.executor.hasPath() && w.neutral());
+    core::actions.gameMode.store(nullptr);core::actions.startDestroy.store(nullptr);
+    core::actions.startBuild.store(nullptr);core::actions.applyTurnDelta=nullptr;
+}
+
+static void intentionalVerticalMovement() {
+    Walker w;
+    testworld::put({0,0,0},"ladder");testworld::put({0,1,0},"ladder");
+    auto climb=route({0,0,0},{0,1,0},budget());
+    CHECK(climb->complete && climb->edges.front().kind==PathEdge::Kind::Climb);
+    w.executor.setPath(climb);CHECK(!w.tick() && w.jump());
+    testworld::put({0,1,0},"air");CHECK(w.tick() && w.neutral());
+
+    testworld::reset();auto& world=World::get();
+    PathEdge portal{{1,0,0}};portal.enterPortal=true;
+    testworld::put(portal.dest,"end_portal");testworld::put({1,-1,0},"lava");
+    CHECK(movementClear(world,{0,1,0},portal,false));
+    testworld::put(portal.dest,"air");CHECK(!movementClear(world,{0,1,0},portal,false));
+    testworld::put({1,-1,0},"obsidian");testworld::put(portal.dest,"portal");testworld::put({1,1,0},"portal");
+    CHECK(landingOpen(world,portal,false));
+    testworld::put({1,1,0},"stone");CHECK(!landingOpen(world,portal,false));
+
+    testworld::reset();
+    for (int x=-32; x<=32; ++x) for (int y=-4; y<0; ++y) testworld::put({x,y,1},"air");
+    Settings::get().set("allowParkour","true");
+    auto gap=route({0,0,0},{0,0,2},budget());
+    CHECK(gap->complete && gap->size()==1 && gap->edges.front().jump);
+    w.at(.5f,0,.5f);w.executor.setPath(gap);CHECK(!w.tick() && !w.jump());
+    w.at(.5f,0,.75f);CHECK(!w.tick() && w.jump());
+    testworld::put({0,-1,1},"lava");CHECK(w.tick() && w.neutral());
+    auto detour=route({0,0,0},{0,0,2},budget());CHECK(!detour->complete || detour->edges.front().dest!=BlockPos{0,0,2});
+    Settings::get().set("allowParkour","false");
+}
+
+int main() {
+    try {
+        budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        std::cout << "navigation planner and executor: passed\n";
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

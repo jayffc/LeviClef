@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.12-dev**.
+This guide describes the experimental development branch through **1.6.13-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -291,3 +291,16 @@ retry. Drop movement retains the original attempt/excavation budget and search
 anchor; it cannot reset the budget by repeatedly replanning. Portable workstation
 records are kept until their removal is observed. Checkpoint completion checks
 the requested tool type. Stopping clears pending state even if the HUD was idle.
+
+
+### Navigation in 1.6.13-dev
+
+During a surface food search, the bot can wade through one block of water above
+a verified floor with room to breathe. If the water deepens, it releases movement
+and looks for another route. To try this, start `!food 16;` with fewer than 16
+cooked food items and animals visible across a shallow stream.
+
+A bot starting a jump beside an overhang first moves toward the center of its
+takeoff block if that gives it enough room. When part of a route becomes
+obstructed, the next search can avoid that specific step. Blocks in the main
+inventory are moved to the hotbar when the next step actually requires building.

@@ -7,7 +7,7 @@
 #include "ReturnRoute.hpp"
 #include <cmath>
 namespace levibatone::bot {
-inline bool shallowWater(const World& world,const BlockPos& p){
+inline bool shallowWater(const auto& world,const BlockPos& p){
  if(terrain14::name(world,p)!="water"||!terrain14::fullSupport26(world,{p.x,p.y-1,p.z}))return false;
  auto head=world.classify({p.x,p.y+1,p.z});
  if(head!=World::Class::Air&&head!=World::Class::Passable)return false;

@@ -45,6 +45,11 @@ World::Class classifyName(std::string_view name) {
         return World::Class::Dangerous;
     }
 
+    if (isOneOf(name, {"iron_bars", "glass_pane", "fence", "fence_gate", "cobblestone_wall"}) ||
+        hasSuffix(name, {"_fence", "_fence_gate", "_wall", "_glass_pane"})) {
+        return World::Class::Obstacle;
+    }
+
     if (isOneOf(name, {"ladder", "vine"})) return World::Class::Climbable;
 
     if (isOneOf(name, {"tall_grass", "short_grass", "grass", "fern", "large_fern", "dead_bush",
@@ -67,7 +72,7 @@ World::Class classifyName(std::string_view name) {
                        "amethyst_cluster_large", "amethyst_cluster_medium", "amethyst_cluster_small",
                        "cave_vines", "cave_vines_plant", "glow_berries", "cocoa", "farmland",
                        "grass_path", "dirt_path", "end_rod", "lightning_rod", "chain",
-                       "iron_bars", "glass_pane", "tinted_glass", "waterlily"})) {
+                       "waterlily"})) {
         return World::Class::Passable;
     }
 
@@ -147,23 +152,21 @@ World::Class World::classify(const BlockPos &pos) const {
 }
 
 bool World::canWalkOn(const BlockPos &pos) const {
-    const Class below = classify(pos);
-    return below == World::Class::Solid || below == World::Class::Unbreakable;
+    return isSupportClass(classify(pos));
 }
 
 bool World::canWalkThrough(const BlockPos &pos) const {
-    const Class klass = classify(pos);
-    return klass == World::Class::Air || klass == World::Class::Liquid || klass == World::Class::Passable;
+    return isPassableClass(classify(pos));
 }
 
 bool World::isSolid(const BlockPos &pos) const {
     const Class klass = classify(pos);
-    return klass == World::Class::Solid || klass == World::Class::Unbreakable;
+    return isSupportClass(klass) || klass == World::Class::Obstacle;
 }
 
 bool World::isBreakable(const BlockPos &pos) const {
     const Class klass = classify(pos);
-    return klass == World::Class::Solid;
+    return klass == World::Class::Solid || klass == World::Class::Obstacle;
 }
 
 bool World::isCropName(const std::string &fullName) {

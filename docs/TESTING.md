@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.12-dev**.
+This document describes the experimental development branch through **1.6.13-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -246,3 +246,32 @@ The production host suite runs ASan/UBSan and packaging tests. Android compilati
 checks Bot integration. This review does not simulate a complete Minecraft
 playthrough or establish device stability. Native UI behavior still needs device
 confirmation; no unverified game ABI or new hook was introduced.
+
+
+## 1.6.13-dev navigation checks
+
+`python3 scripts/test_host.py` runs the production planner and movement executor
+against a block map and controlled player positions. Tests inspect movement and
+jump inputs on each tick. The phone supplies the actual movement physics.
+
+| World change or route | Expected behavior |
+| --- | --- |
+| Shallow stream between two banks | Walk across during a surface hunt. Cancel the step if the water deepens, changes to flowing water or becomes lava. |
+| Missing floor halfway through a four-step route | Release movement and report the exact failing pair of adjacent cells. A new route can use the other three steps. |
+| Low side overhang at takeoff | Recenter before jumping if the middle is clear. Reject a blocked takeoff and wait for landing before finishing the step. |
+| A pane appears at a diagonal corner | Reject the diagonal. Fences and walls also cannot serve as full-block landing surfaces. |
+| One-node search budget | Return the verified first step toward the goal and mark the route complete only if its endpoint meets the goal. |
+| Opt-in gap jump, ladder and portal entry | Check jump input and the live route. Portal steps check the active portal material. |
+| An edge requires clearing and placing | Wait for the obstacle to disappear and then for the support to appear before moving. |
+
+Two repeatable searches go from `(0, 0, 0)` to `(12, 0, 0)` with a 1,024-node
+budget. The second fixture adds a three-block-high leaf barrier at x = 4.
+Both versions reached the same endpoint in 12 moves.
+
+| Native block-source calls | 1.6.12-dev | 1.6.13-dev |
+| --- | ---: | ---: |
+| Flat ground | 4,376 | 293 |
+| Leaf barrier with leaf clearing enabled | 13,810 | 590 |
+
+Each search discards its terrain cache before execution. These counts measure
+world queries in the host fixture. Frame rate and battery use require device measurements.

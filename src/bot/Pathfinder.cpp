@@ -4,12 +4,13 @@
 #include <chrono>
 #include <cmath>
 #include <queue>
+#include <tuple>
 #include <utility>
 
 #include "Settings.hpp"
 #include "World.hpp"
 #include "Terrain14.hpp"
-#include "FoodSearch.hpp"
+#include "MovementClearance.hpp"
 
 namespace levibatone::bot {
 
@@ -72,33 +73,69 @@ struct MovementCandidate {
 
 const Settings &settings() { return Settings::get(); }
 
-thread_local bool digTerrain14=false, bridge21=false, shallowWaterAllowed=false, leavesOnly=false;
-double breakCost(const World &world, const BlockPos &pos) {
-    if (!digTerrain14 || !settings().getBool("allowBreak") || !terrain14::diggable(world,pos) || (leavesOnly&&!terrain14::leaves(terrain14::name(world,pos)))) return kCostInf;
-    double cost = 5.0 + settings().getDouble("blockBreakAdditionalPenalty", 2.0);
-    const void *block = world.getBlock(pos);
-    if (block) {
-        if (const std::string *name = static_cast<const sdk::Block *>(block)->fullName();
-            name && World::isValuable(*name)) {
-            cost *= 10.0; // avoidBreakingMultiplier: strongly prefer routes around these
+// Each calculate() call observes terrain synchronously on the game thread. Adjacent
+// A* edges share cells. Discard these observations before movement or the next plan.
+class SearchTerrain {
+public:
+    explicit SearchTerrain(const Pathfinder::Budget& budget)
+        : live(World::get()), rules(budget),
+          allowBreak(budget.digTerrain && settings().getBool("allowBreak")),
+          allowDownward(allowBreak && settings().getBool("allowDownward", true)),
+          verticalDig(allowDownward && settings().getBool("v26VerticalDig", true)),
+          parkour(settings().getBool("allowParkour", false)),
+          sprint(settings().getBool("allowSprint")),
+          maxFall(std::clamp(settings().getInt("maxFallHeightNoWater", 3), 0, 8)),
+          breakPenalty(penalty("blockBreakAdditionalPenalty", 2.0)),
+          jumpPenalty(penalty("jumpPenalty", 2.0)) {}
+
+    const void* getBlock(const BlockPos& p) const { return cell(p).block; }
+    World::Class classify(const BlockPos& p) const { return cell(p).klass; }
+    bool canWalkOn(const BlockPos& p) const { return World::isSupportClass(classify(p)); }
+    bool canWalkThrough(const BlockPos& p) const { return World::isPassableClass(classify(p)); }
+
+    const World& live;
+    const Pathfinder::Budget& rules;
+    const bool allowBreak, allowDownward, verticalDig, parkour, sprint;
+    const int maxFall;
+    const double breakPenalty, jumpPenalty;
+
+private:
+    struct Cell {
+        const void* block;
+        World::Class klass;
+    };
+    mutable std::unordered_map<std::uint64_t, Cell> cells;
+    const Cell& cell(const BlockPos& p) const {
+        auto [entry, inserted] = cells.try_emplace(nodeKey(p));
+        if (inserted) {
+            const void* block = live.getBlock(p);
+            entry->second = {block, live.classify(block)};
         }
+        return entry->second;
     }
-    return cost;
+    static double penalty(const char* setting, double fallback) {
+        const double value = settings().getDouble(setting, fallback);
+        return std::isfinite(value) && value >= 0 ? value : fallback;
+    }
+};
+
+double breakCost(const SearchTerrain& world, const BlockPos& pos) {
+    if (!world.allowBreak) return kCostInf;
+    if (world.rules.leavesOnly && !terrain14::leaves(terrain14::name(world, pos))) return kCostInf;
+    if (!terrain14::diggable(world, pos)) return kCostInf;
+    return 5.0 + world.breakPenalty; // diggable() only accepts natural terrain
 }
 
-double placeCost() {
-    return kCostInf; // V2 interaction hooks intentionally disabled
-}
-
-World::Class classAt(const World &world, const BlockPos &pos) {
-    const auto c=world.classify(pos);
-    // V14: never plan swimming or water landings. Water is a prohibited cell.
-    return c==World::Class::Liquid&&!(shallowWaterAllowed&&shallowWater(world,pos))?World::Class::Dangerous:c;
+World::Class classAt(const SearchTerrain& world, const BlockPos& pos) {
+    const auto c = world.classify(pos);
+    if (c == World::Class::Liquid && !(world.rules.allowShallowWater && shallowWater(world, pos)))
+        return World::Class::Dangerous;
+    return c;
 }
 
 // Cost to make `pos` passable: 0 when already passable, break cost when solid
 // and breakable, COST_INF otherwise. Appends to toBreak when breaking.
-double clearCost(const World &world, const BlockPos &pos, std::vector<BlockPos> &toBreak) {
+double clearCost(const SearchTerrain &world, const BlockPos &pos, std::vector<BlockPos> &toBreak) {
     const World::Class klass = classAt(world, pos);
     if (klass == World::Class::Air || klass == World::Class::Liquid ||
         klass == World::Class::Passable || klass == World::Class::Climbable) {
@@ -111,27 +148,21 @@ double clearCost(const World &world, const BlockPos &pos, std::vector<BlockPos> 
 }
 
 // Cost when `pos` must be a safe surface to stand on.
-double standOnCost(const World &world, const BlockPos &pos) {
-    const World::Class klass = classAt(world, pos);
-    if (klass == World::Class::Solid || klass == World::Class::Unbreakable) return 0.0;
-    return kCostInf;
+double standOnCost(const SearchTerrain &world, const BlockPos &pos) {
+    return world.canWalkOn(pos) ? 0.0 : kCostInf;
 }
 
-bool dangerousAt(const World &world, const BlockPos &pos) {
+bool dangerousAt(const SearchTerrain &world, const BlockPos &pos) {
     return classAt(world, pos) == World::Class::Dangerous;
 }
 
-MovementCandidate walkEdge(const World &world, const BlockPos &from, int dx, int dz, bool diagonal) {
+MovementCandidate walkEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz, bool diagonal) {
     MovementCandidate candidate;
     const BlockPos dest{from.x + dx, from.y, from.z + dz};
     const BlockPos below{dest.x, dest.y - 1, dest.z};
     std::vector<BlockPos> toBreak;
 
-    const double belowCost = standOnCost(world, below);
-    if (belowCost >= kCostInf) {
-        // Water below the destination means we would be swimming.
-        if (classAt(world, below) != World::Class::Liquid) return candidate;
-    }
+    if (!world.canWalkOn(below)) return candidate;
 
     double cost = clearCost(world, dest, toBreak);
     if (cost >= kCostInf) return candidate;
@@ -143,8 +174,7 @@ MovementCandidate walkEdge(const World &world, const BlockPos &from, int dx, int
         cost += clearCost(world,{from.x+dx,from.y+1,from.z},toBreak);
         cost += clearCost(world,{from.x,from.y+1,from.z+dz},toBreak);
         if(cost>=kCostInf||!toBreak.empty())return candidate;
-        // Corner-cut prevention: both orthogonal neighbours must be passable
-        // (breaking them is allowed, like Baritone's diagonal movement).
+        // Both orthogonal body columns must already be open for a diagonal.
         cost += clearCost(world, {from.x + dx, from.y, from.z}, toBreak);
         if (cost >= kCostInf) return candidate;
         cost += clearCost(world, {from.x, from.y, from.z + dz}, toBreak);
@@ -152,19 +182,10 @@ MovementCandidate walkEdge(const World &world, const BlockPos &from, int dx, int
     }
 
     const World::Class feetClass = classAt(world, dest);
-    const World::Class belowClass = classAt(world, below);
-    if (feetClass == World::Class::Liquid) {
-        cost += kWalkOneInWater;
-        if (belowClass == World::Class::Liquid) {
-            cost += settings().getDouble("walkOnWaterOnePenalty", 3.0);
-        }
-    } else if (belowClass == World::Class::Liquid) {
-        return candidate; // cannot stand on a liquid surface without swimming into it
-    } else {
-        cost += diagonal ? kWalkOneBlock * std::sqrt(2.0) : kWalkOneBlock;
-    }
+    const double unitCost = feetClass == World::Class::Liquid ? kWalkOneInWater : kWalkOneBlock;
+    cost += diagonal ? unitCost * std::sqrt(2.0) : unitCost;
 
-    // Never step into a column that borders lava at foot level.
+    // Prefer clearance from hazards beside the path.
     if (dangerousAt(world, {dest.x + 1, dest.y, dest.z}) || dangerousAt(world, {dest.x - 1, dest.y, dest.z}) ||
         dangerousAt(world, {dest.x, dest.y, dest.z + 1}) || dangerousAt(world, {dest.x, dest.y, dest.z - 1})) {
         cost += 50.0;
@@ -177,18 +198,12 @@ MovementCandidate walkEdge(const World &world, const BlockPos &from, int dx, int
     return candidate;
 }
 
-MovementCandidate ascendEdge(const World &world, const BlockPos &from, int dx, int dz, bool diagonal) {
+MovementCandidate ascendEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz) {
     MovementCandidate candidate;
     const BlockPos dest{from.x + dx, from.y + 1, from.z + dz};
     const BlockPos stepOn{dest.x, dest.y - 1, dest.z};
     std::vector<BlockPos> toBreak;
 
-    if (diagonal) {
-        if (!settings().getBool("allowDiagonalAscend", false)) return candidate;
-        // Both corner columns must be open at the lower level.
-        if (clearCost(world, {from.x + dx, from.y, from.z}, toBreak) >= kCostInf) return candidate;
-        if (clearCost(world, {from.x, from.y, from.z + dz}, toBreak) >= kCostInf) return candidate;
-    }
     if (standOnCost(world, stepOn) >= kCostInf) return candidate;
 
     double cost = clearCost(world, dest, toBreak);
@@ -199,8 +214,7 @@ MovementCandidate ascendEdge(const World &world, const BlockPos &from, int dx, i
     cost += clearCost(world, {from.x, from.y + 2, from.z}, toBreak);
     if (cost >= kCostInf) return candidate;
 
-    cost += kWalkOneBlock + kJumpOneBlock + settings().getDouble("jumpPenalty", 2.0);
-    if (diagonal) cost += kWalkOneBlock * 0.414;
+    cost += kWalkOneBlock + kJumpOneBlock + world.jumpPenalty;
 
     candidate.edge.dest = dest;
     candidate.edge.kind = PathEdge::Kind::Ascend;
@@ -210,25 +224,18 @@ MovementCandidate ascendEdge(const World &world, const BlockPos &from, int dx, i
     return candidate;
 }
 
-MovementCandidate descendEdge(const World &world, const BlockPos &from, int dx, int dz, int maxFall,
-                              bool diagonal) {
+MovementCandidate descendEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz, int maxFall) {
     MovementCandidate candidate;
-    if (diagonal) {
-        if (!settings().getBool("allowDiagonalDescend", false)) return candidate;
-        std::vector<BlockPos> toBreak;
-        if (clearCost(world, {from.x + dx, from.y, from.z}, toBreak) >= kCostInf) return candidate;
-        if (clearCost(world, {from.x, from.y, from.z + dz}, toBreak) >= kCostInf) return candidate;
-    }
-
     if(terrain14::hazard(world,{from.x+dx,from.y,from.z+dz})||
        terrain14::hazard(world,{from.x+dx,from.y+1,from.z+dz}))return candidate;
-    // Walk down the column: water catches falls from any height, solid ground
-    // only within maxFallHeightNoWater (Baritone's rule).
-    for (int n = 1; n <= 33; ++n) {
+    // A deeper block cannot provide a landing within the configured fall limit.
+    for (int n = 1; n <= maxFall + 1; ++n) {
         const World::Class klass = classAt(world, {from.x + dx, from.y - n, from.z + dz});
         if (klass == World::Class::Unknown || klass == World::Class::Dangerous) return candidate;
         if (klass == World::Class::Liquid) {
-            if(!shallowWaterAllowed||n!=1)return candidate; // wade one step down; never jump into water
+            if (n != 1 || maxFall < 1 ||
+                !world.canWalkThrough({from.x+dx,from.y,from.z+dz}) ||
+                !world.canWalkThrough({from.x+dx,from.y+1,from.z+dz})) return candidate;
             candidate.edge.dest = {from.x + dx, from.y - n, from.z + dz};
             candidate.edge.kind = PathEdge::Kind::Descend;
             candidate.cost = candidate.edge.cost = kWalkOffBlock + fallCost(n) + kWalkOneInWater;
@@ -258,8 +265,8 @@ MovementCandidate descendEdge(const World &world, const BlockPos &from, int dx, 
     return candidate;
 }
 
-MovementCandidate stairDown14(const World& world,const BlockPos& from,int dx,int dz){
-    MovementCandidate c;if(!digTerrain14||!settings().getBool("allowDownward"))return c;
+MovementCandidate stairDown14(const SearchTerrain& world,const BlockPos& from,int dx,int dz){
+    MovementCandidate c;if(!world.allowDownward)return c;
     const BlockPos dest{from.x+dx,from.y-1,from.z+dz};
     if(!world.canWalkOn({dest.x,dest.y-1,dest.z}))return c;
     std::vector<BlockPos> clear;double cost=0;
@@ -271,9 +278,9 @@ MovementCandidate stairDown14(const World& world,const BlockPos& from,int dx,int
     c.edge.dest=dest;c.edge.kind=PathEdge::Kind::Descend;c.edge.toBreak=std::move(clear);
     c.cost=c.edge.cost=cost+kWalkOneBlock+fallCost(1);return c;
 }
-MovementCandidate mineDownEdge(const World &world, const BlockPos &from) {
+MovementCandidate mineDownEdge(const SearchTerrain &world, const BlockPos &from) {
     MovementCandidate candidate;
-    if(!digTerrain14||!settings().getBool("allowDownward",true)||!settings().getBool("v26VerticalDig",true))return candidate;
+    if(!world.verticalDig)return candidate;
     const BlockPos dest{from.x,from.y-1,from.z};
     if(!terrain14::safeVertical26(world,from,dest))return candidate;
     const double cost=breakCost(world,dest);
@@ -285,89 +292,47 @@ MovementCandidate mineDownEdge(const World &world, const BlockPos &from) {
     return candidate;
 }
 
-MovementCandidate pillarEdge(const World &world, const BlockPos &from) {
+MovementCandidate ladderUpEdge(const SearchTerrain &world, const BlockPos &from) {
     MovementCandidate candidate;
     const BlockPos dest{from.x, from.y + 1, from.z};
-    std::vector<BlockPos> toBreak;
-
-    double cost = clearCost(world, dest, toBreak);
-    if (cost >= kCostInf) return candidate;
-    cost += clearCost(world, {dest.x, dest.y + 1, dest.z}, toBreak);
-    if (cost >= kCostInf) return candidate;
-
-    const double place = placeCost();
-    if (place >= kCostInf) return candidate;
-    // The block we stand on becomes the pillar base; we place at the old feet.
-    if (classAt(world, {from.x, from.y - 1, from.z}) != World::Class::Solid &&
-        classAt(world, {from.x, from.y - 1, from.z}) != World::Class::Unbreakable) {
-        return candidate;
-    }
-
-    cost += kJumpOneBlock + settings().getDouble("jumpPenalty", 2.0) + place;
-    candidate.edge.dest = dest;
-    candidate.edge.kind = PathEdge::Kind::Pillar;
-    candidate.edge.jump = true;
-    candidate.edge.toBreak = std::move(toBreak);
-    candidate.edge.toPlace.push_back(PlaceTask{from, {from.x, from.y - 1, from.z}, 1});
-    candidate.cost = candidate.edge.cost = cost;
-    return candidate;
-}
-
-MovementCandidate ladderUpEdge(const World &world, const BlockPos &from) {
-    MovementCandidate candidate;
-    const BlockPos dest{from.x, from.y + 1, from.z};
-    if (classAt(world, dest) != World::Class::Climbable) return candidate;
+    if (world.classify(dest) != World::Class::Climbable) return candidate;
+    if (world.classify(from) != World::Class::Climbable) return candidate;
     std::vector<BlockPos> toBreak;
     double cost = clearCost(world, {dest.x, dest.y + 1, dest.z}, toBreak);
     if (cost >= kCostInf) return candidate;
     cost += kLadderUpOne;
     candidate.edge.dest = dest;
-    candidate.edge.kind = PathEdge::Kind::Ascend;
+    candidate.edge.kind = PathEdge::Kind::Climb;
     candidate.edge.toBreak = std::move(toBreak);
     candidate.cost = candidate.edge.cost = cost;
     return candidate;
 }
 
-MovementCandidate ladderDownEdge(const World &world, const BlockPos &from) {
+MovementCandidate ladderDownEdge(const SearchTerrain &world, const BlockPos &from) {
     MovementCandidate candidate;
     const BlockPos dest{from.x, from.y - 1, from.z};
-    if (classAt(world, dest) != World::Class::Climbable) return candidate;
+    if (world.classify(dest) != World::Class::Climbable) return candidate;
     candidate.edge.dest = dest;
-    candidate.edge.kind = PathEdge::Kind::Descend;
+    candidate.edge.kind = PathEdge::Kind::Climb;
     candidate.cost = candidate.edge.cost = kLadderDownOne;
-    return candidate;
-}
-
-MovementCandidate swimUpEdge(const World &world, const BlockPos &from) {
-    MovementCandidate candidate;
-    if (classAt(world, from) != World::Class::Liquid) return candidate;
-    const BlockPos dest{from.x, from.y + 1, from.z};
-    if (classAt(world, dest) != World::Class::Liquid) return candidate;
-    const World::Class above = classAt(world, {dest.x, dest.y + 1, dest.z});
-    if (above != World::Class::Liquid && above != World::Class::Air && above != World::Class::Passable) {
-        return candidate;
-    }
-    candidate.edge.dest = dest;
-    candidate.edge.kind = PathEdge::Kind::Ascend;
-    candidate.cost = candidate.edge.cost = kWalkOneInWater * 1.5;
     return candidate;
 }
 
 // Build an adjacent step from a supported face, never underneath the player.
 // A missing base is placed first; Bot commits one placement and replans.
-MovementCandidate scaffoldAscend(const World& world,const BlockPos& from,int dx,int dz){
- MovementCandidate candidate;if(!bridge21)return candidate;
+MovementCandidate scaffoldAscend(const SearchTerrain& world,const BlockPos& from,int dx,int dz){
+ MovementCandidate candidate;if(!world.rules.bridgeTerrain)return candidate;
  const BlockPos dest{from.x+dx,from.y+1,from.z+dz};
  const BlockPos step{dest.x,from.y,dest.z},base{dest.x,from.y-1,dest.z};
  const BlockPos support{from.x,from.y-1,from.z};
- if(!terrain14::fullSupport26(world,support)||!world.canWalkThrough(dest)||
-    !world.canWalkThrough({dest.x,dest.y+1,dest.z})||
-    !world.canWalkThrough({from.x,from.y+2,from.z})||
+ if(!terrain14::fullSupport26(world,support)||!bodyCellOpen(world,dest,false)||
+    !bodyCellOpen(world,{dest.x,dest.y+1,dest.z},false)||
+    !bodyCellOpen(world,{from.x,from.y+2,from.z},false)||
     world.classify(step)!=World::Class::Air||terrain14::fluidAdjacent(world,step))return candidate;
  if(world.classify(base)==World::Class::Air){
   if(terrain14::fluidAdjacent(world,base))return candidate;
   bool landing=false;
-  for(int d=1;d<=3;++d){BlockPos p{base.x,base.y-d,base.z};
+  for(int d=1;d<=std::min(3,world.maxFall);++d){BlockPos p{base.x,base.y-d,base.z};
    if(terrain14::hazard(world,p))return candidate;
    if(terrain14::fullSupport26(world,p)){landing=true;break;}
   }
@@ -380,26 +345,23 @@ MovementCandidate scaffoldAscend(const World& world,const BlockPos& from,int dx,
  return candidate;
 }
 
-MovementCandidate bridgeEdge(const World &world, const BlockPos &from, int dx, int dz) {
+MovementCandidate bridgeEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz) {
     MovementCandidate candidate;
-    const double place = bridge21 ? 22.0 : kCostInf;
+    const double place = world.rules.bridgeTerrain ? 22.0 : kCostInf;
     if (place >= kCostInf) return candidate;
     const BlockPos dest{from.x + dx, from.y, from.z + dz};
     const BlockPos gap{dest.x, dest.y - 1, dest.z};
     if (classAt(world, gap) != World::Class::Air) return candidate;
-    if (classAt(world, {from.x, from.y - 1, from.z}) != World::Class::Solid &&
-        classAt(world, {from.x, from.y - 1, from.z}) != World::Class::Unbreakable) {
-        return candidate;
-    }
+    if (!terrain14::fullSupport26(world, {from.x, from.y-1, from.z})) return candidate;
     // dest feet/head must already be passable (bridging is for open gaps).
     if (!world.canWalkThrough(dest)) return candidate;
     if (!world.canWalkThrough({dest.x, dest.y + 1, dest.z})) return candidate;
-    // Worst case must be a survivable fall: first solid landing within 3.
+    // Verify the emergency landing against the configured dry fall limit.
     bool safeLanding = false;
-    for (int d = 1; d <= 4; ++d) {
+    for (int d = 1; d <= world.maxFall; ++d) {
         const World::Class klass = classAt(world, {gap.x, gap.y - d, gap.z});
         if (klass == World::Class::Solid || klass == World::Class::Unbreakable) { safeLanding = true; break; }
-        if (klass == World::Class::Unknown || klass == World::Class::Dangerous) break;
+        if (klass != World::Class::Air && klass != World::Class::Passable) break;
     }
     if (!safeLanding || terrain14::fluidAdjacent(world,gap) || terrain14::hazard(world,dest) || terrain14::hazard(world,{dest.x,dest.y+1,dest.z})) return candidate;
 
@@ -412,58 +374,29 @@ MovementCandidate bridgeEdge(const World &world, const BlockPos &from, int dx, i
     return candidate;
 }
 
-MovementCandidate parkourEdge(const World &world, const BlockPos &from, int dx, int dz, bool sprint) {
+MovementCandidate parkourEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz, bool sprint) {
     MovementCandidate candidate;
-    if (!settings().getBool("allowParkour", false)) return candidate;
+    if (!world.parkour) return candidate;
 
     const int maxLen = sprint ? 4 : 3;
     for (int len = 2; len <= maxLen; ++len) {
         const BlockPos dest{from.x + dx * len, from.y, from.z + dz * len};
         const BlockPos landing{dest.x, dest.y - 1, dest.z};
-        std::vector<BlockPos> toBreak;
-
-        // Jump arc clearance over takeoff, gap and landing (head at y+2).
-        bool clear = true;
-        for (int i = 0; i <= len && clear; ++i) {
-            const BlockPos column{from.x + dx * i, from.y, from.z + dz * i};
-            if (i <= len - 1) {
-                // Gap cells (and takeoff) must be open at feet level and the gap
-                // must have no floor below (otherwise traverse/descend applies).
-                const World::Class feet = classAt(world, column);
-                if (i >= 1) {
-                    if (feet != World::Class::Air && feet != World::Class::Passable) clear = false;
-                    const World::Class below = classAt(world, {column.x, column.y - 1, column.z});
-                    if (below == World::Class::Solid || below == World::Class::Unbreakable) clear = false;
-                    if (below == World::Class::Unknown) clear = false;
-                }
-            }
-            if (clearCost(world, {column.x, column.y + 1, column.z}, toBreak) >= kCostInf) clear = false;
-            if (clearCost(world, {column.x, column.y + 2, column.z}, toBreak) >= kCostInf) clear = false;
-        }
-        if (!clear) continue;
-
-        double cost = clearCost(world, dest, toBreak);
-        if (cost >= kCostInf) continue;
-        if (standOnCost(world, landing) >= kCostInf) continue;
-
-        cost += kJumpOneBlock + settings().getDouble("jumpPenalty", 2.0) +
-                (20.0 / 5.612) * static_cast<double>(len + 1);
+        if (!world.canWalkOn(landing) || !gapClear(world, from, dest)) continue;
+        const double cost = kJumpOneBlock + world.jumpPenalty + (20.0 / 5.612) * (len + 1);
         candidate.edge.dest = dest;
         candidate.edge.kind = PathEdge::Kind::Walk;
         candidate.edge.jump = true;
-        candidate.edge.toBreak = std::move(toBreak);
         candidate.cost = candidate.edge.cost = cost;
-        return candidate; // longest achievable jump dominates
+        return candidate; // first supported landing
     }
     return candidate;
 }
 
-std::vector<MovementCandidate> successors(const World &world, const BlockPos &pos) {
+void successors(const SearchTerrain &world, const BlockPos &pos, std::vector<MovementCandidate>& result) {
     static constexpr int kDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    std::vector<MovementCandidate> result;
-    result.reserve(13);
+    result.clear();
 
-    const int maxFall = std::clamp(settings().getInt("maxFallHeightNoWater", 3), 0, 8);
     for (const auto &[dx, dz] : kDirs) {
         MovementCandidate candidate = walkEdge(world, pos, dx, dz, false);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
@@ -471,31 +404,24 @@ std::vector<MovementCandidate> successors(const World &world, const BlockPos &po
         candidate = scaffoldAscend(world,pos,dx,dz);
         if(candidate.cost<kCostInf)result.push_back(std::move(candidate));
 
-        candidate = ascendEdge(world, pos, dx, dz, false);
+        candidate = ascendEdge(world, pos, dx, dz);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
 
-        candidate = descendEdge(world, pos, dx, dz, maxFall, false);
+        candidate = descendEdge(world, pos, dx, dz, world.maxFall);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
         candidate = stairDown14(world,pos,dx,dz);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
 
-        candidate = parkourEdge(world, pos, dx, dz, settings().getBool("allowSprint"));
+        candidate = parkourEdge(world, pos, dx, dz, world.sprint);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
     }
 
     for (int dx : {-1, 1}) for (int dz : {-1, 1}) {
         auto diagonal = walkEdge(world, pos, dx, dz, true);
-        if (diagonal.cost < kCostInf &&
-            !terrain14::hazard(world,{pos.x+dx,pos.y+1,pos.z}) &&
-            !terrain14::hazard(world,{pos.x,pos.y+1,pos.z+dz}) &&
-            world.canWalkThrough({pos.x+dx,pos.y+1,pos.z}) &&
-            world.canWalkThrough({pos.x,pos.y+1,pos.z+dz}))
+        if (diagonal.cost < kCostInf)
             result.push_back(std::move(diagonal));
     }
     MovementCandidate candidate = mineDownEdge(world, pos);
-    if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
-
-    candidate = pillarEdge(world, pos);
     if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
 
     candidate = ladderUpEdge(world, pos);
@@ -504,31 +430,29 @@ std::vector<MovementCandidate> successors(const World &world, const BlockPos &po
     candidate = ladderDownEdge(world, pos);
     if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
 
-    candidate = swimUpEdge(world, pos);
-    if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
-
     for (const auto &[dx, dz] : kDirs) {
         candidate = bridgeEdge(world, pos, dx, dz);
         if (candidate.cost < kCostInf) result.push_back(std::move(candidate));
     }
 
-    return result;
 }
 
-double goalHeuristic(const Goal &goal, const BlockPos &pos) {
-    const double h = settings().getDouble("costHeuristic", 3.563);
-    const int dx = std::abs(pos.x - goal.x);
-    const int dz = std::abs(pos.z - goal.z);
-    const int dy = pos.y - goal.y;
-    if (goal.type == Goal::Type::Near) {
-        return h * (std::max(0, dx - goal.radius) + std::max(0, dz - goal.radius) +
-                    std::max(0, std::abs(dy) - goal.radius));
-    }
-    double cost = h * (dx + dz);
-    if (goal.type != Goal::Type::XZ) {
-        cost += dy < 0 ? std::min(fallCost(-dy), h * -dy) : h * dy;
-    }
-    return cost;
+double heuristicWeight() {
+    const double value = settings().getDouble("costHeuristic", 3.563);
+    return std::isfinite(value) && value > 0 ? value : 3.563;
+}
+
+double goalHeuristic(const Goal& goal, const BlockPos& pos, double weight) {
+    const double radius = goal.type == Goal::Type::Near ? goal.radius : 0;
+    const double dx = std::max(0.0, std::abs(double(pos.x) - goal.x) - radius);
+    const double dz = std::max(0.0, std::abs(double(pos.z) - goal.z) - radius);
+    const double horizontal = weight * (std::max(dx, dz) + (std::sqrt(2.0) - 1) * std::min(dx, dz));
+    if (goal.type == Goal::Type::XZ) return horizontal;
+    // Steps and falls cover horizontal and vertical distance simultaneously.
+    const double above = double(pos.y) - goal.y;
+    const double dy = std::max(0.0, std::abs(above) - radius);
+    const double vertical = dy * (above > 0 ? std::min(weight, 1.0) : weight);
+    return std::max(horizontal, vertical);
 }
 
 bool inGoal(const Goal &goal, const BlockPos &pos) {
@@ -548,13 +472,24 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
 
 bool Goal::isInGoal(const BlockPos &pos) const { return inGoal(*this, pos); }
 
-double Goal::heuristic(const BlockPos &pos) const { return goalHeuristic(*this, pos); }
+double Goal::heuristic(const BlockPos &pos) const { return goalHeuristic(*this, pos, heuristicWeight()); }
 
-namespace { Pathfinder::Stats gLastStats; }
+std::shared_ptr<const Path> Path::prefix(std::size_t length) const {
+    auto result = std::make_shared<Path>();
+    length = std::min(length, edges.size());
+    result->start = start;
+    result->allowShallowWater = allowShallowWater;
+    result->complete = complete && length == edges.size();
+    result->edges.assign(edges.begin(), edges.begin() + length);
+    for (const auto& edge : result->edges) result->cost += edge.cost;
+    return result;
+}
+
+namespace { thread_local Pathfinder::Stats gLastStats; }
 Pathfinder::Stats Pathfinder::lastStats() { return gLastStats; }
 
 std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const Goal &goal, const Budget &budget) {
-    struct Scope {bool old,oldBridge,oldWater,oldLeaves; ~Scope(){digTerrain14=old;bridge21=oldBridge;shallowWaterAllowed=oldWater;leavesOnly=oldLeaves;}} scope{digTerrain14,bridge21,shallowWaterAllowed,leavesOnly};digTerrain14=budget.digTerrain;bridge21=budget.bridgeTerrain;shallowWaterAllowed=budget.allowShallowWater;leavesOnly=budget.leavesOnly;
+    const double weight = heuristicWeight();
     const auto startTime = std::chrono::steady_clock::now();
     const auto elapsedMs = [&] {
         return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -562,51 +497,42 @@ std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const G
                                     .count());
     };
 
-    World &world = World::get();
+    const SearchTerrain world(budget);
     gLastStats = {};
     if (!world.getBlock(start)) return nullptr; // not in a loaded chunk
 
     std::unordered_map<std::uint64_t, NodeInfo> nodes;
-    nodes.reserve(static_cast<std::size_t>(budget.maxNodes) + 16);
+    nodes.reserve(std::clamp(budget.maxNodes, 1, 4096));
 
-    using QueueEntry = std::pair<double, std::uint64_t>; // f, key
+    using QueueEntry = std::tuple<double, std::uint64_t, double>; // f, key, g at insertion
     std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
 
     const std::uint64_t startKey = nodeKey(start);
     nodes[startKey] = NodeInfo{0.0, 0, PathEdge{}, false};
-    open.emplace(goalHeuristic(goal, start), startKey);
+    double bestH = goalHeuristic(goal, start, weight);
+    open.emplace(bestH, startKey, 0.0);
 
     std::uint64_t bestKey = startKey;
-    double bestH = goalHeuristic(goal, start);
-    bool complete = false;
     int considered = 0;
-
+    std::vector<MovementCandidate> candidates;
+    candidates.reserve(24);
     const int failureTimeout = std::max(budget.failureTimeoutMs, budget.timeoutMs);
-    while (!open.empty()) {
-        if (considered >= budget.maxNodes || elapsedMs() >= failureTimeout) {
-            break;
-        }
-        if (inGoal(goal, keyPos(open.top().second))) {
-            bestKey = open.top().second;
-            complete = true;
-            break;
-        }
+    while (!open.empty() && considered < budget.maxNodes) {
+        const int elapsed = elapsedMs();
+        if (elapsed >= failureTimeout || (bestKey != startKey && elapsed >= budget.timeoutMs)) break;
 
-        const auto [f, key] = open.top();
+        const auto [f, key, currentG] = open.top();
         open.pop();
-        const auto it = nodes.find(key);
-        if (it == nodes.end()) continue;
-        const double currentG = it->second.g;
+        if (currentG != nodes.at(key).g) continue; // Superseded entry uses no expansion budget.
         const BlockPos pos = keyPos(key);
+        if (inGoal(goal, pos)) {
+            bestKey = key;
+            break;
+        }
         ++considered;
 
-        const double h = goalHeuristic(goal, pos);
-        if (h < bestH) {
-            bestH = h;
-            bestKey = key;
-        }
-
-        for (auto &candidate : successors(world, pos)) {
+        successors(world, pos, candidates);
+        for (auto &candidate : candidates) {
             if(key==startKey && budget.avoidFirst && candidate.edge.dest==*budget.avoidFirst)continue;
             if(std::any_of(budget.avoidEdges.begin(),budget.avoidEdges.end(),[&](const auto& edge){
                 return edge.first==pos&&edge.second==candidate.edge.dest;
@@ -618,18 +544,25 @@ std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const G
             const double g = currentG + candidate.edge.cost;
             auto &next = nodes[nextKey];
             if (nextKey == startKey || (next.hasParent && next.g <= g)) continue;
-            const double h = goalHeuristic(goal, candidate.edge.dest);
+            const double h = goalHeuristic(goal, candidate.edge.dest, weight);
             next.g = g;
             next.parent = key;
             next.edge = std::move(candidate.edge);
             next.hasParent = true;
-            open.emplace(g + h, nextKey);
+            open.emplace(g + h, nextKey, g);
+            // A validated frontier edge is usable even when the next expansion
+            // exceeds the budget. Prefer a cheaper approach at equal distance.
+            if (h < bestH || (h == bestH && g < nodes.at(bestKey).g)) {
+                bestH = h;
+                bestKey = nextKey;
+            }
         }
     }
 
     auto path = std::make_shared<Path>();
     path->start = start;
-    path->complete = complete;
+    path->complete = inGoal(goal, keyPos(bestKey));
+    path->allowShallowWater = budget.allowShallowWater;
 
     std::vector<std::uint64_t> chain;
     for (std::uint64_t key = bestKey; key != startKey;) {
@@ -639,15 +572,16 @@ std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const G
         key = it->second.parent;
     }
     std::reverse(chain.begin(), chain.end());
+    path->edges.reserve(chain.size());
     double total = 0.0;
     for (const std::uint64_t key : chain) {
-        const NodeInfo &node = nodes[key];
-        path->edges.push_back(node.edge);
-        total += node.edge.cost;
+        auto& edge = nodes.at(key).edge;
+        total += edge.cost;
+        path->edges.push_back(std::move(edge));
     }
     path->cost = total;
 
-    gLastStats = Stats{considered, !complete};
+    gLastStats = Stats{considered, !path->complete};
     return path;
 }
 

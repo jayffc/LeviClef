@@ -26,7 +26,8 @@ public:
     };
 
     // Called from the pre-tick hook. Writes input for this tick.
-    void tick(sdk::Player *player);
+    using BlockedEdge = std::pair<BlockPos, BlockPos>;
+    std::optional<BlockedEdge> tick(sdk::Player *player);
 
     void setPath(std::shared_ptr<const Path> path);
     void reset(sdk::Player *player = nullptr);
@@ -62,12 +63,12 @@ private:
     void stopBreaking(sdk::Player *player, const BlockPos &pos);
     bool placeBlock(sdk::Player *player, const PlaceTask &task);
 
-    void executeEdge(sdk::Player *player, const PathEdge &edge, const sdk::Vec3 &pos);
+    bool executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos);
 
     sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced
     std::shared_ptr<const Path> mPath;
     std::size_t mEdgeIndex = 0;
-    Act mAct = Act::Move;
+    Act mAct = Act::Break;
     std::size_t mActionIndex = 0;
     int mJumpHoldTicks = 0;
     int mPlaceCooldown = 0;

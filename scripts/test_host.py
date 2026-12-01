@@ -13,6 +13,7 @@ TARGETS = {
  'progression': ['tests/progression_test.cpp'],
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
  'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
+ 'navigation': ['tests/navigation_test.cpp', 'tests/world_fixture.cpp', 'src/bot/Executor.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/World.cpp', 'src/bot/Settings.cpp'],
  'diagnostics': ['tests/diagnostics_test.cpp', 'src/core/Diagnostics.cpp'],
  'nbt': ['src/bot/test_nbt.cpp', 'src/bot/Nbt.cpp'],
  'litematic': ['src/bot/test_litematic.cpp', 'src/bot/Nbt.cpp', 'src/bot/Litematic.cpp', 'src/bot/Gzip.cpp'],
@@ -31,7 +32,8 @@ def main():
  results={}
  for name,sources in TARGETS.items():
   binary=directory/name
-  command=compiler+flags+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
+  target_includes=['-I'+str(ROOT/'tests/navigation_fakes')] if name=='navigation' else []
+  command=compiler+flags+target_includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
   command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
   print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)
   args=[str(binary)]

@@ -747,15 +747,19 @@ void Bot::rememberV36Station(const BlockPos& position,const std::string& item){
     auto found=std::find_if(mV36Stations.begin(),mV36Stations.end(),[&](const auto& station){return station.first==position;});
     if(found==mV36Stations.end())mV36Stations.emplace_back(position,item);
 }
-void Bot::retryV16Route(sdk::Player* player,const std::string& reason){
+void Bot::retryV16Route(sdk::Player* player, const std::string& reason, std::optional<Executor::BlockedEdge> blocked){
     core::attack::releaseSlot();cancelV8Break(true);mExecutor.reset(player);
     mV14RouteDig=false;mDirectBreakTarget.reset();mV12Selected=false;mV12ToolDelay=0;
     mV11Primed=false;mV11HeldTicks=0;
-    if(mV14EdgeDest && player){
-        mV16AvoidStart=feetBlock(feetPosition(player->position()));mV16AvoidDest=mV14EdgeDest;
-        auto edge=std::make_pair(*mV16AvoidStart,*mV16AvoidDest);
-        if(std::find(mV36BlockedEdges.begin(),mV36BlockedEdges.end(),edge)==mV36BlockedEdges.end()&&mV36BlockedEdges.size()<64)
-            mV36BlockedEdges.push_back(edge);
+    if (!blocked && mV14EdgeDest && player)
+        blocked = Executor::BlockedEdge{feetBlock(feetPosition(player->position())), *mV14EdgeDest};
+    if (blocked) {
+        mV16AvoidStart = blocked->first;
+        mV16AvoidDest = blocked->second;
+        if (std::find(mV36BlockedEdges.begin(), mV36BlockedEdges.end(), *blocked) == mV36BlockedEdges.end()) {
+            if (mV36BlockedEdges.size() == 64) mV36BlockedEdges.erase(mV36BlockedEdges.begin());
+            mV36BlockedEdges.push_back(*blocked);
+        }
     }
     mV14EdgeDest.reset();
     if(++mRouteFailures<8){mV16PathDelay=5;log("V16 replan: "+reason+" retry "+std::to_string(mRouteFailures));return;}
@@ -805,13 +809,21 @@ void Bot::requestPath(sdk::Player *player) {
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
     if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
     if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.leavesOnly=true;
-    if((budget.digTerrain||mStationTerrainTravelling||mHuntTravelling||mPortalBuildTravelling)&&Settings::get().getBool("v21Bridge",true)&&Settings::get().getBool("allowPlace",true)&&mV13Live){
-        std::string err;if(refreshV13(player,err)){
-            for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){budget.bridgeTerrain=true;break;}
-            if(!budget.bridgeTerrain)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
-                mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return;
+    std::string bridgeMaterial;
+    bool bridgeMaterialOnHotbar = false;
+    if ((budget.digTerrain || mStationTerrainTravelling || mHuntTravelling || mPortalBuildTravelling) &&
+        Settings::get().getBool("v21Bridge",true) && Settings::get().getBool("allowPlace",true) && mV13Live) {
+        std::string error;
+        if (refreshV13(player, error)) {
+            auto held = std::find_if(mV12Hotbar.begin(), mV12Hotbar.end(), v21::buildingBlock);
+            bridgeMaterialOnHotbar = held != mV12Hotbar.end();
+            if (bridgeMaterialOnHotbar) bridgeMaterial = *held;
+            else for (const auto& [id, count] : mV13Inventory.stock) {
+                if (count > 0 && v21::buildingBlock(id)) { bridgeMaterial = id; break; }
             }
-        }}
+            budget.bridgeTerrain = !bridgeMaterial.empty();
+        }
+    }
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;
@@ -845,18 +857,23 @@ void Bot::requestPath(sdk::Player *player) {
             retryV16Route(player,"no reachable safe obstacle");return;
         }
         if(!edge.toPlace.empty()){
-            for(auto& id:mV12Hotbar)if(v21::buildingBlock(id)&&beginV21Place(player,edge.toPlace.front(),id))return;
+            if (!bridgeMaterialOnHotbar && !bridgeMaterial.empty()) {
+                mInventoryRequired=bridgeMaterial;mEquippingArmor=false;mV37HotbarPhase=0;
+                return;
+            }
+            if (beginV21Place(player,edge.toPlace.front(),bridgeMaterial)) return;
             retryV16Route(player,"V21 bridge support not reachable");return;
         }
-        auto one=std::make_shared<Path>(*path);std::size_t count=1;
+        std::size_t count=1;
         if(edge.kind==PathEdge::Kind::Walk&&!edge.jump&&!(mHuntTravelling&&mHuntSurfaceReady)){
-            while(count<one->edges.size()&&count<4){const auto& next=one->edges[count];
+            while(count<path->edges.size()&&count<4){const auto& next=path->edges[count];
                 if(next.kind!=PathEdge::Kind::Walk||next.jump||!next.toBreak.empty()||!next.toPlace.empty()||next.dest.y!=edge.dest.y)break;
                 ++count;
             }
         }
-        one->edges.resize(count);mV14EdgeDest=one->edges.back().dest;one->complete=mGoal->isInGoal(*mV14EdgeDest);path=one;
+        if (count < path->size()) path = path->prefix(count);
     }
+    mV14EdgeDest = path->edges.back().dest;
     mExecutor.setPath(path);
     log("V3 path: " + std::to_string(path->size()) + " moves / " +
         std::to_string(Pathfinder::lastStats().nodesConsidered) + " nodes");
@@ -1392,14 +1409,17 @@ void Bot::beginV10Pickup(sdk::Player* player,const BlockPos& target,bool reancho
     for(int dy=1;dy>=-8;--dy)for(int dx=-4;dx<=4;++dx)for(int dz=-4;dz<=4;++dz){
         BlockPos p{drop.x+dx,drop.y+dy,drop.z+dz};
         // Allow local safe headroom excavation, especially above a mined ore.
-        auto clearable=[&](const BlockPos& q){return world.classify(q)==World::Class::Air||world.classify(q)==World::Class::Passable||
-            (distSq(p,drop)<=1.0&&terrain14::diggable(world,q));};
-        if(!clearable(p)||!clearable({p.x,p.y+1,p.z})||
-           !world.canWalkOn({p.x,p.y-1,p.z})||terrain14::hazard(world,{p.x,p.y-1,p.z}))continue;
+        const bool nearDrop = distSq(p, drop) <= 1.0;
+        auto clearable = [&](const BlockPos& q) {
+            const auto c = world.classify(q);
+            return c == World::Class::Air || c == World::Class::Passable ||
+                   (nearDrop && terrain14::diggable(world, q));
+        };
+        if (!clearable(p) || !clearable({p.x,p.y+1,p.z}) || !world.canWalkOn({p.x,p.y-1,p.z})) continue;
         mV18PickupChoices.push_back(p);
     }
     std::sort(mV18PickupChoices.begin(),mV18PickupChoices.end(),[&](const auto& a,const auto& b){
-        double ca=100*distSq(a,drop)+distSq(a,feet),cb=100*distSq(b,drop)+distSq(b,feet);return ca<cb;});
+        double ca=100*distSq(a,drop)+distSq(a,feet),cb=100*distSq(b,drop)+distSq(b,feet);return ca>cb;});
     if(!nextV18Pickup(player))finishV10Pickup(player,false);
 }
 bool Bot::planV26Pickup(sdk::Player* player,const BlockPos& p){
@@ -1433,15 +1453,14 @@ bool Bot::planV26Pickup(sdk::Player* player,const BlockPos& p){
         }
         return false;
     }
-    auto one=std::make_shared<Path>(*path);one->edges.resize(1);one->complete=first.dest==p;
-    mExecutor.setPath(one);mV26PickupReplan=true;return true;
+    mExecutor.setPath(path->prefix(1));mV26PickupReplan=true;return true;
 }
 bool Bot::nextV18Pickup(sdk::Player* player){
     mExecutor.reset(player);mV26PickupReplan=false;
     mV37PickupSearching=false;
     int checked=0;
     while(!mV18PickupChoices.empty()&&checked++<2&&mPickupBudget.attempts<12){
-        auto p=mV18PickupChoices.front();mV18PickupChoices.erase(mV18PickupChoices.begin());
+        const auto p=mV18PickupChoices.back();mV18PickupChoices.pop_back();
         if(!planV26Pickup(player,p))continue;
         mV10Pickup=p;mV10PickupTicks=0;mV18PickupWait=0;++mPickupBudget.attempts;
         log("V26 approaching drop; attempt "+std::to_string(mPickupBudget.attempts));return true;
@@ -2149,7 +2168,7 @@ bool Bot::tickNetherPortal(sdk::Player* player){
         if(distSq(base,feet)>5){if(approachEndFrame(player,base))return true;return fail("active portal entry approach blocked");}
         auto path=std::make_shared<Path>();path->start=feet;
         PathEdge enter;enter.dest=frame.at(1,1);enter.kind=PathEdge::Kind::Ascend;enter.jump=true;enter.cost=8;
-        path->edges={enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
+        enter.enterPortal=true;path->edges={enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
         log("Verified active Nether portal; entering and awaiting dimension change");return true;
     }
     if(mEndPhase==1){
@@ -2209,7 +2228,7 @@ bool Bot::tickEndPortal(sdk::Player* player){
         auto path=std::make_shared<Path>();path->start=feet;
         PathEdge rim;rim.dest={frame.x,frame.y+1,frame.z};rim.kind=PathEdge::Kind::Ascend;rim.jump=true;rim.cost=8;
         PathEdge enter;enter.dest=inside;enter.kind=PathEdge::Kind::Descend;enter.cost=8;
-        path->edges={rim,enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
+        enter.enterPortal=true;path->edges={rim,enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
         log("Verified active End portal; entering and awaiting dimension change");return true;
     }
     if(mEndIndex>=12)return fail("frames attempted but portal did not activate; check remaining eyes and frame orientation");
@@ -2339,11 +2358,6 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mHuntTravelling=true;mHuntTravelTicks=0;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;
         mV14RouteBlocks=0;mV14EdgeDest.reset();
-        // Native inventory rearrangement supplies blocks before constructing steps.
-        bool held=false;for(const auto& id:mV12Hotbar)if(v21::buildingBlock(id)){held=true;break;}
-        if(!held)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v21::buildingBlock(id)){
-            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;break;
-        }
         log(std::string(mHuntSurfaceReady?"Food surface route: ":"Food cave-exit route: ")+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
     };
     // Surface readiness is a live observation, never a permanent latch.
@@ -2538,7 +2552,15 @@ void Bot::finishV10Pickup(sdk::Player* player,bool reached){
 }
 void Bot::tickV10Pickup(sdk::Player* player){
     if(!mV10Pickup)return;
-    if(core::attack::gameplay()&&mV18DropPos&&mPickupBudget.canReanchor()&&++mDropPoll>=20){
+    if(!core::attack::gameplay()){mExecutor.reset(player);mV26PickupReplan=false;return;}
+    const bool verifyInventory = mV13Live && !mV13Drop.empty() && mV18PickupBaseline >= 0;
+    if (verifyInventory && mPickupBudget.inventoryPollDue()) {
+        std::string error;
+        if (refreshV13(player,error) && v12::quantity(mV13Inventory.stock,mV13Drop)>mV18PickupBaseline) {
+            mExecutor.reset(player);finishV10Pickup(player,true);return;
+        }
+    }
+    if(mV18DropPos&&mPickupBudget.canReanchor()&&++mDropPoll>=20){
         mDropPoll=0;
         if(auto p=observedDrop(player,mDropOrigin.value_or(*mV18DropPos));p&&*p!=*mV18DropPos){
             if(!mPickupBudget.reanchor()){finishV10Pickup(player,false);return;}
@@ -2546,17 +2568,12 @@ void Bot::tickV10Pickup(sdk::Player* player){
             log("Pickup: replanning toward observed moving drop");return;
         }
     }
-    if(mV37PickupSearching){if(!core::attack::gameplay())return;if(!nextV18Pickup(player))finishV10Pickup(player,false);return;}
-    if(!core::attack::gameplay()){mExecutor.reset(player);mV26PickupReplan=false;return;}
-    if(mV13Live&&!mV13Drop.empty()&&mV18PickupBaseline>=0){std::string error;
-        if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mV13Drop)>mV18PickupBaseline){mExecutor.reset(player);finishV10Pickup(player,true);return;}}
+    if(mV37PickupSearching){if(!nextV18Pickup(player))finishV10Pickup(player,false);return;}
     if(mExecutor.hasPath()&&++mV10PickupTicks<=160){mExecutor.tick(player);return;}
     if(mExecutor.hasPath()){mExecutor.reset(player);mV26PickupReplan=false;}
     const bool reached=feetBlock(feetPosition(player->position()))==*mV10Pickup;
     if(reached && ++mV18PickupWait<25)return;
-    if(mV13Live&&!mV13Drop.empty()&&mV18PickupBaseline>=0){std::string error;
-        if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mV13Drop)>mV18PickupBaseline){finishV10Pickup(player,reached);return;}}
-    else if(reached){finishV10Pickup(player,true);return;}
+    if (!verifyInventory && reached) {finishV10Pickup(player,true);return;}
     if(!reached&&mV26PickupReplan&&mV10PickupTicks<160){
         mV26PickupReplan=false;
         if(planV26Pickup(player,*mV10Pickup))return;
@@ -3273,7 +3290,10 @@ void Bot::tickImpl(sdk::Player *player) {
     }
 
     if (mExecutor.hasPath()) {
-        mExecutor.tick(player);
+        if (auto blocked = mExecutor.tick(player); blocked && (mMode==Mode::Goto || mMode==Mode::Mine)) {
+            retryV16Route(player, "movement blocked or timed out", blocked);
+            return;
+        }
         if (!mExecutor.hasPath()) {
             if(mV14EdgeDest && *mV14EdgeDest==feetBlock(feetPosition(player->position()))){
                 trackV36RouteProgress(feetBlock(feetPosition(player->position())));mV14EdgeDest.reset();mV16AvoidStart.reset();mV16AvoidDest.reset();

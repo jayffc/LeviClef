@@ -25,6 +25,7 @@ public:
         Climbable,
         Solid,
         Unbreakable,
+        Obstacle, // collision without a reliable full-block landing surface
         Dangerous,
         Unknown,
     };
@@ -39,6 +40,10 @@ public:
     Class classify(const void *block) const;
     Class classify(const BlockPos &pos) const;
 
+    static bool isSupportClass(Class c) { return c == Class::Solid || c == Class::Unbreakable; }
+    static bool isPassableClass(Class c) {
+        return c == Class::Air || c == Class::Liquid || c == Class::Passable;
+    }
     bool canWalkOn(const BlockPos &pos) const;
     bool canWalkThrough(const BlockPos &pos) const;
     bool isSolid(const BlockPos &pos) const;

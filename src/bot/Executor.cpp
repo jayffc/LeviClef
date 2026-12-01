@@ -7,7 +7,7 @@
 #include "Settings.hpp"
 #include "PlayerPosition.hpp"
 #include "World.hpp"
-#include "JumpClearance.hpp"
+#include "MovementClearance.hpp"
 #include "Terrain14.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 
@@ -15,7 +15,6 @@ namespace levibatone::bot {
 
 namespace {
 
-constexpr float kEyeHeight = 1.62f;
 constexpr double kBlockReach = 4.5; // Baritone blockReachDistance
 
 float wrapDegrees(float degrees) {
@@ -63,8 +62,10 @@ Executor::Snapshot Executor::snapshot() const {
 void Executor::setPath(std::shared_ptr<const Path> path) {
     mV14WalkAim=AimController{};mV14WalkAimFailed=false;
     mPath = std::move(path);
+    mBreakingNow = mPlacingNow = false;
+    mPlaceCooldown = 0;
     mEdgeIndex = 0;
-    mAct = Act::Move;
+    mAct = Act::Break;
     mActionIndex = 0;
     mEdgeTicks = 0;
     mStuckTicks = 0;
@@ -78,7 +79,7 @@ void Executor::reset(sdk::Player *player) {
     }
     if (player) clearInput(player);
     mPath.reset();
-    mAct = Act::Move;
+    mAct = Act::Break;
     mActionIndex = 0;
     mEdgeIndex = 0;
     mBreakingNow = false;
@@ -174,102 +175,81 @@ bool Executor::placeBlock(sdk::Player *player, const PlaceTask &task) {
     return true;
 }
 
-void Executor::executeEdge(sdk::Player *player, const PathEdge &edge, const sdk::Vec3 &pos) {
+bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos) {
     const World &world = World::get();
-
     if (mPlaceCooldown > 0) --mPlaceCooldown;
 
-    // 1) Break any blocks this edge requires, closest first.
-    if (mAct == Act::Move && mActionIndex < edge.toBreak.size()) {
-        mAct = Act::Break;
-    }
     if (mAct == Act::Break) {
         while (mActionIndex < edge.toBreak.size()) {
-            const BlockPos &target = edge.toBreak[mActionIndex];
-            if (!world.isSolid(target)) {
+            const BlockPos& target = edge.toBreak[mActionIndex];
+            if (bodyCellOpen(world, target, false)) {
                 ++mActionIndex;
+                mBreakingNow = false;
                 continue;
             }
+            const auto eye = eyePosition(player->position());
+            if (!terrain14::diggable(world, target) || distance(eye, sdk::blockCenter(target)) > kBlockReach)
+                return false;
             mBreakingNow = true;
-            const sdk::Vec3 eye{pos.x, pos.y + kEyeHeight, pos.z};
-            if (distance(eye, sdk::blockCenter(target)) > kBlockReach) {
-                // Walk toward the target while it is out of reach
-                // (Baritone's walkWhileBreaking).
-                Input input;
-                input.forward = true;
-                input.analogY = 1.0f;
-                input.sprint = Settings::get().getBool("allowSprint") && edge.kind != PathEdge::Kind::Pillar;
-                lookBlock(player, target);
-                applyInput(player, input);
-                return;
-            }
-            bool instantly = false;
-            breakBlock(player, target, &instantly);
-            if (instantly || !world.isSolid(target)) {
-                ++mActionIndex;
-                if (mActionIndex >= edge.toBreak.size()) {
-                    mAct = Act::Move;
-                    mBreakingNow = false;
-                }
-                return;
-            }
+            bool instant = false;
+            breakBlock(player, target, &instant);
             applyInput(player, Input{});
-            return;
+            return true; // Observe the block again before moving or placing.
         }
-        mAct = Act::Move;
-        mBreakingNow = false;
-    }
-
-    // 2) Place any blocks this edge requires.
-    if (mAct == Act::Move && mActionIndex < edge.toPlace.size()) {
         mAct = Act::Place;
+        mActionIndex = 0;
     }
     if (mAct == Act::Place) {
         while (mActionIndex < edge.toPlace.size()) {
-            const PlaceTask &task = edge.toPlace[mActionIndex];
-            if (world.isSolid(task.target)) {
+            const PlaceTask& task = edge.toPlace[mActionIndex];
+            if (world.canWalkOn(task.target)) {
                 ++mActionIndex;
+                mPlacingNow = false;
                 continue;
             }
+            if (world.classify(task.target) != World::Class::Air ||
+                !world.canWalkOn(task.click) || terrain14::fluidAdjacent(world, task.target)) return false;
             mPlacingNow = true;
             if (mPlaceCooldown <= 0) {
                 placeBlock(player, task);
-                mPlaceCooldown = 4; // rightClickSpeed
+                mPlaceCooldown = 4;
             }
             Input hold;
             hold.sneak = edge.sneak;
             applyInput(player, hold);
-            return;
+            return true;
         }
         mAct = Act::Move;
-        mPlacingNow = false;
+        mActionIndex = 0;
     }
 
-    // 3) Steer toward the destination block.
-    const sdk::Vec3 center = sdk::blockCenter(edge.dest);
+    if (!movementClear(world, origin, edge, mPath->allowShallowWater)) return false;
+    const auto launch = edge.jump ? jumpLaunch(world, origin, pos, edge.enterPortal) : JumpLaunch::Ready;
+    if (launch == JumpLaunch::Blocked) return false;
+    const bool centering = launch == JumpLaunch::Center;
+    const sdk::Vec3 center = sdk::blockCenter(centering ? origin : edge.dest);
     const float dx = center.x - pos.x;
     const float dz = center.z - pos.z;
     const float horizontal = std::sqrt(dx * dx + dz * dz);
-    const float vertical = center.y - pos.y;
+    const float vertical = edge.dest.y - pos.y;
 
     Input input;
     input.forward = true;
     input.analogY = 1.0f;
 
-    const bool inWater = world.classify(feetBlock(pos)) == World::Class::Liquid;
-    input.sprint = Settings::get().getBool("allowSprint") && !inWater &&
-                   edge.kind == PathEdge::Kind::Walk && edge.toBreak.empty();
-
     input.sneak = input.sneak || edge.sneak;
 
-    if (edge.jump && edge.kind == PathEdge::Kind::Walk) {
-        // Parkour: commit to the jump at the edge and hold it over the gap.
-        if (horizontal < 1.4f && mJumpHoldTicks <= 0) mJumpHoldTicks = 10;
+    const bool gapJump = !centering && edge.jump && edge.kind == PathEdge::Kind::Walk;
+    if (gapJump) {
+        const int length = std::max(std::abs(edge.dest.x-origin.x), std::abs(edge.dest.z-origin.z));
+        if (mJumpHoldTicks == 0 && feetBlock(pos) == origin && horizontal < length - .15f)
+            mJumpHoldTicks = 8;
+        if (mJumpHoldTicks > 0) { input.jump = true; --mJumpHoldTicks; }
     }
 
-    switch (edge.kind) {
+    switch (centering ? PathEdge::Kind::Walk : edge.kind) {
     case PathEdge::Kind::Ascend:
-        if (!edge.jump) break; // ladder / swim ascend: forward press is enough
+        if (!edge.jump) break;
         // Jump once close to the base of the step.
         if (horizontal < 1.1f && vertical > 0.1f && mJumpHoldTicks <= 0) {
             mJumpHoldTicks = 6;
@@ -294,6 +274,9 @@ void Executor::executeEdge(sdk::Player *player, const PathEdge &edge, const sdk:
             placeBlock(player, edge.toPlace.front());
             mPlaceCooldown = 3;
         }
+        break;
+    case PathEdge::Kind::Climb:
+        input.jump = edge.dest.y > origin.y;
         break;
     case PathEdge::Kind::Descend:
         // Walk off the edge; gravity handles the rest.
@@ -321,16 +304,16 @@ void Executor::executeEdge(sdk::Player *player, const PathEdge &edge, const sdk:
         input.analogY = f;
         input.forward = f > .10f; input.back = f < -.10f;
         input.left = l > .10f; input.right = l < -.10f;
-        input.sprint = false; // controlled diagnostic walking speed
+        input.sprint = gapJump && f > .8f && Settings::get().getBool("allowSprint");
     }
-    applyInput(player, input);
+    return applyInput(player, input);
 }
 
-void Executor::tick(sdk::Player *player) {
-    if (!player) return;
+std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
+    if (!player) return {};
     if (!mPath || !Settings::get().getBool("v5MoveEnabled", true)) {
         clearInput(player);
-        return;
+        return {};
     }
 
     const sdk::Vec3 pos = feetPosition(player->position());
@@ -338,19 +321,17 @@ void Executor::tick(sdk::Player *player) {
 
     if (mEdgeIndex >= mPath->edges.size()) {
         reset(player);
-        return;
+        return {};
     }
 
     const BlockPos feet = feetBlock(pos);
 
     // Advance over reached destinations.
-    while (mEdgeIndex < mPath->edges.size() && feet == mPath->edges[mEdgeIndex].dest) {
-        const auto& done=mPath->edges[mEdgeIndex];
-        if(mEdgeIndex+1==mPath->edges.size() && done.kind==PathEdge::Kind::Walk && !done.jump){
-            auto c=sdk::blockCenter(done.dest);if(std::hypot(pos.x-c.x,pos.z-c.z)>.32f)break;
-        }
+    while (mEdgeIndex < mPath->edges.size() && reachedMovement(*mPath, mEdgeIndex, feet, pos)) {
+        const auto& done = mPath->edges[mEdgeIndex];
+        if (!landingOpen(world, done, mPath->allowShallowWater)) break;
         ++mEdgeIndex;
-        mAct = Act::Move;
+        mAct = Act::Break;
         mActionIndex = 0;
         mEdgeTicks = 0;
         mStuckTicks = 0;
@@ -358,15 +339,17 @@ void Executor::tick(sdk::Player *player) {
     }
     if (mEdgeIndex >= mPath->edges.size()) {
         reset(player);
-        return;
+        return {};
     }
 
     const PathEdge &edge = mPath->edges[mEdgeIndex];
-    // Recheck live clearance before committing to the jump. Resetting hands
-    // this edge back to Bot's bounded replan/blocked-edge recovery.
-    if(edge.jump&&!jumpHeadroom(world,pos)){reset(player);return;}
-    // Stuck detection: no meaningful movement for 20 ticks triggers a replan
-    // upstream (the Bot drops the path when stuckTicks grows past a threshold).
+    const BlockPos origin = mEdgeIndex ? mPath->edges[mEdgeIndex-1].dest : mPath->start;
+    auto blocked = [&]() -> BlockedEdge {
+        BlockedEdge failed{origin, edge.dest};
+        reset(player);
+        return failed;
+    };
+    // Return the specific failed edge to the caller before resetting the path.
     const float moved = distance(pos, mLastPosition);
     if (moved < 0.01f) {
         ++mStuckTicks;
@@ -376,33 +359,22 @@ void Executor::tick(sdk::Player *player) {
     mLastPosition = pos;
 
     ++mEdgeTicks;
-    const int timeout = static_cast<int>(edge.cost) * 4 +
-                        Settings::get().getInt("movementTimeoutTicks", 100);
+    const double timeout = edge.cost * 4 + Settings::get().getInt("movementTimeoutTicks", 100);
     if (mEdgeTicks > timeout || mStuckTicks > 60) {
-        reset(player);
-        return;
+        return blocked();
     }
 
     // Off-path recovery: the feet block is neither the previous destination nor
     // the current one — drop the path and let the Bot replan.
-    const BlockPos origin = mEdgeIndex == 0 ? mPath->start : mPath->edges[mEdgeIndex-1].dest;
     const bool onTrack = feet.x >= std::min(origin.x,edge.dest.x)-1 &&
                          feet.x <= std::max(origin.x,edge.dest.x)+1 &&
                          feet.z >= std::min(origin.z,edge.dest.z)-1 &&
                          feet.z <= std::max(origin.z,edge.dest.z)+1;
-    if (!onTrack && mEdgeTicks > 5) {
-        reset(player);
-        return;
-    }
+    if ((!onTrack || feet.y < std::min(origin.y, edge.dest.y)-1 ||
+         feet.y > std::max(origin.y, edge.dest.y)+2) && mEdgeTicks > 5) return blocked();
 
-    // Recheck the actual destination immediately before emitting movement.
-    // A flood or newly loaded chunk invalidates a previously safe edge.
-    const int lo=std::min(origin.y,edge.dest.y),hi=std::max(origin.y,edge.dest.y)+1;
-    for(int y=lo;y<=hi;++y){
-        if(terrain14::hazard(world,{edge.dest.x,y,edge.dest.z})){reset(player);return;}
-    }
-    if(terrain14::hazard(world,{edge.dest.x,edge.dest.y-1,edge.dest.z})){reset(player);return;}
-    executeEdge(player, mPath->edges[mEdgeIndex], pos);
+    if (!executeEdge(player, origin, edge, pos)) return blocked();
+    return {};
 }
 
 }

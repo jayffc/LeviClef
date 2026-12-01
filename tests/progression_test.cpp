@@ -7,6 +7,9 @@ using namespace levibatone::bot;
 int main(){
  {
   PickupBudget budget;budget.attempts=8;budget.cuts=3;
+  int inventoryReads=0;
+  for(int tick=0;tick<50;++tick)if(budget.inventoryPollDue())++inventoryReads;
+  assert(inventoryReads==10);
   for(int i=0;i<3;++i){assert(budget.reanchor());assert(budget.attempts==8&&budget.cuts==3);}
   assert(!budget.reanchor());budget={};budget.attempts=12;assert(!budget.reanchor());
   v12::Hotbar slots{};slots[0]="wooden_pickaxe";

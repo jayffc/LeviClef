@@ -39,7 +39,7 @@ struct PlaceTask {
 // A single movement from one block to the next, with the blocks that must be
 // broken or placed first — the C++ analogue of Baritone's Movement classes.
 struct PathEdge {
-    enum class Kind { Walk, Diagonal, Ascend, Descend, Pillar };
+    enum class Kind { Walk, Diagonal, Ascend, Descend, Pillar, Climb };
 
     BlockPos dest{};
     Kind kind = Kind::Walk;
@@ -48,6 +48,7 @@ struct PathEdge {
     std::vector<PlaceTask> toPlace;
     bool jump = false;
     bool sneak = false;
+    bool enterPortal = false; // final step into a portal already observed by the portal task
 };
 
 struct Path {
@@ -56,7 +57,10 @@ struct Path {
     bool complete = false; // reached the goal (false = partial, budget exhausted)
     double cost = 0.0;
 
+    bool allowShallowWater = false;
+
     std::size_t size() const { return edges.size(); }
+    std::shared_ptr<const Path> prefix(std::size_t length) const;
 };
 
 // Baritone's A* over movements, with a node/time budget and best-so-far
@@ -76,8 +80,7 @@ public:
         int failureTimeoutMs = 1500;
     };
 
-    // Runs the search synchronously (call from the pathfinding worker thread).
-    // The world is read through World::get().
+    // Call synchronously on the game thread while the current BlockSource is valid.
     static std::shared_ptr<const Path> calculate(const BlockPos &start, const Goal &goal, const Budget &budget);
 
     // Filled in by the last calculate() call for HUD display.

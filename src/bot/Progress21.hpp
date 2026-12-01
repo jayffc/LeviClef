@@ -76,9 +76,9 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  // Count planks as log equivalents; mixed wood species are interchangeable here.
  const int wood=v12::quantity(s,"wood_log")*4+v12::quantity(s,"wood_planks");
  if(wood<8)return v12::next(s,h,"wood_log",std::max(1,(64-v12::quantity(s,"wood_planks")+3)/4));
- std::vector<P> needs={{"wooden_pickaxe",1},{"stone_pickaxe",1},{"torch",32},{"iron_pickaxe",1}};
+ std::vector<P> needs={{"wooden_pickaxe",1},{"stone_pickaxe",1},{"iron_pickaxe",1}};
  // Existing higher-tier pickaxes satisfy earlier milestones, avoiding waste.
- for(auto& [id,q]:needs){if(id=="torch"&&v12::quantity(s,id)>=4)continue;int tier=v12::tier(id,"pickaxe");if(tier&&v12::availableTier(h,s)>=tier)continue;
+ for(auto& [id,q]:needs){int tier=v12::tier(id,"pickaxe");if(tier&&v12::availableTier(h,s)>=tier)continue;
   if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);}
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
  std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"diamond_pickaxe",1},{"bucket",1},{"flint_and_steel",1}};

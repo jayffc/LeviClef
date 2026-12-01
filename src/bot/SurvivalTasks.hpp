@@ -31,7 +31,7 @@ inline Requirement requirement(std::string block){
     if(block=="furnace"||block=="lit_furnace")return {"pickaxe",1};
     if(block=="crafting_table")return {"axe",0};
     if(block=="coal_ore"||block=="stone"||block=="cobblestone"||block=="deepslate"||block=="cobbled_deepslate"||block=="netherrack"||block=="quartz_ore"||block=="nether_quartz_ore"||block=="nether_gold_ore")return {"pickaxe",1};
-    if(block=="wood_log"||block=="log"||block.ends_with("_log")||block.ends_with("_stem")||block.ends_with("_planks"))return {"axe",0};
+    if(block=="wood_log"||woodLog(block)||woodPlanks(block))return {"axe",0};
     if(block=="dirt"||block=="coarse_dirt"||block=="sand"||block=="gravel"||block=="grass_block")return {"shovel",0};
     return {"",0};
 }
@@ -126,6 +126,13 @@ inline int quantity(const Stock& s,const std::string& item){
     return n;
 }
 inline int availableTier(const Hotbar& h,const Stock& s,const std::string& kind="pickaxe"){int t=0;for(auto& i:h)t=std::max(t,tier(i,kind));for(auto& [i,n]:s)if(n>0)t=std::max(t,tier(i,kind));return t;}
+inline bool equipped(const Hotbar& hotbar,const std::string& item){
+ if(std::find(hotbar.begin(),hotbar.end(),item)!=hotbar.end())return true;
+ for(auto kind:{"pickaxe","sword","axe","shovel","hoe"}){
+  const int required=tier(item,kind);if(required>0&&choose(hotbar,{kind,required})>0)return true;
+ }
+ return false;
+}
 // Return one actionable dependency, using a scratch copy to avoid double-counting inputs.
 inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need& out,int depth=0){
     if(depth>24){out={"unsupported",item,n,""};return false;}

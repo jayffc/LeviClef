@@ -30,6 +30,14 @@ void progressTests(){
  CHECK(failed&&press==0&&release==1&&progress.reason()=="placement not observed after use");
 }
 void terrainTests(){
+ CHECK(!World::nameMatches("minecraft:crying_obsidian","obsidian"));
+ CHECK(World::nameMatches("minecraft:obsidian","obsidian"));
+ CHECK(World::nameMatches("minecraft:lit_furnace","furnace"));
+ CHECK(!World::nameMatches("minecraft:blast_furnace","furnace"));
+ for(auto name:{"stripped_birch_wood","warped_hyphae","oak_log","crimson_stem"}){
+  CHECK(v12::woodLog(name)&&World::nameMatches(std::string("minecraft:")+name,"wood_log"));
+ }
+
  auto& world=World::get();BlockPos feet{0,0,0};testworld::reset();
  auto flat=station::placements(world,feet,{});CHECK(!flat.empty());
  auto first=flat.front().target;auto alternative=station::placements(world,feet,{first});
@@ -145,9 +153,19 @@ void leafRouteTests(){
  testworld::reset();
 }
 void foodSearchTests(){
+ // Count calls at the real BlockSource boundary, not elapsed wall-clock time.
+ testworld::reset();const BlockPos feetForReads{0,0,0};
+ const levibatone::sdk::Vec3 eyeForReads{.5f,1.62f,.5f},animalForReads{5.5f,0,.5f};
+ for(int i=0;i<2;++i)CHECK(surfaceHuntCandidate(World::get(),feetForReads,eyeForReads,animalForReads));
+ const auto repeated=testworld::readCount();testworld::reset();
+ const bool outside=openToSky(World::get(),feetForReads);
+ for(int i=0;i<2;++i)CHECK(surfaceHuntCandidate(World::get(),feetForReads,eyeForReads,animalForReads,outside));
+ CHECK(testworld::readCount()+300<=repeated);
+
  testworld::reset();auto& huntWorld=World::get();
  const BlockPos hunter{0,0,0};const levibatone::sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
  CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
+ CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal,false));
  testworld::put({2,1,0},"stone"); // Mob reported across a solid wall.
  CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
  testworld::reset();testworld::put({0,3,0},"stone"); // Hunter below terrain.

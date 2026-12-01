@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.9-dev**.
+This document describes the experimental development branch through **1.6.12-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -225,3 +225,24 @@ logs must dispatch the birch mapped slot exactly once. Additional cases cover
 stripped wood, hyphae, zero-count stacks and ambiguous legacy identifiers.
 This reproduces the selection failure locally; successful device crafting still
 needs confirmation. The native return value alone is not used as proof of gain.
+
+
+## 1.6.12-dev consistency review
+
+| Issue | Correction and evidence |
+| --- | --- |
+| Generic obsidian matched crying obsidian | Production World matching tests require exact portal material identity |
+| Furnace matched blast furnace | Only furnace/lit_furnace are accepted for this station goal |
+| Wood identifiers differed between inventory and mining | Named wood/hyphae and stripped forms match across the two paths |
+| Missing dependency consumed task retries | Polling and execution attempts are separate; a 1,000-tick wait preserves its retry budget |
+| Moving drops reset excavation/attempt limits | PickupBudget survives re-anchoring, bounded by the original pickup position |
+| Portable station forgotten before mining succeeded | Record remains until the observed block disappears |
+| Stop skipped cleanup when idle | Goal, pending work and break anchors are cleared unconditionally; native cancellation stays on the recorded game-tick thread |
+| Equip checkpoint checked pickaxes for every item | Requested tool kind and tier are now checked |
+| Redundant sky-column scans per animal | Player clearance is observed once per scan; fixture counts verify at least 300 fewer BlockSource calls for two candidates |
+| Automatic torch resource use | Removed torch reserve from progression and disabled automatic placement regardless of old settings |
+
+The production host suite runs ASan/UBSan and packaging tests. Android compilation
+checks Bot integration. This review does not simulate a complete Minecraft
+playthrough or establish device stability. Native UI behavior still needs device
+confirmation; no unverified game ABI or new hook was introduced.

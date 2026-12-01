@@ -16,6 +16,7 @@
 #include "AimController.hpp"
 #include "SurvivalTasks.hpp"
 #include "SupplySession.hpp"
+#include "PickupBudget.hpp"
 #include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
 #include "EndPortal.hpp"
@@ -219,7 +220,9 @@ private:
     void tickV20Wait(sdk::Player*);
     v12::Stock mCraftStockBefore;
     int mCraftNoGainRetries=0;
-    int mDropReanchors=0,mDropPoll=0;
+    PickupBudget mPickupBudget;
+    int mDropPoll=0;
+    std::optional<BlockPos> mDropOrigin;
     std::optional<BlockPos> observedDrop(sdk::Player*,const BlockPos&);
     void completeSupplyCheckpoint(sdk::Player*);
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
@@ -272,23 +275,22 @@ private:
     std::optional<BlockPos> mV18DropPos;
     std::vector<BlockPos> mV18PickupChoices;
     bool mV37PickupSearching=false;
-    int mV18PickupWait=0, mV18PickupAttempts=0, mV18PickupBaseline=-1;
+    int mV18PickupWait=0, mV18PickupBaseline=-1;
     bool nextV18Pickup(sdk::Player*);
     bool planV26Pickup(sdk::Player*,const BlockPos&);
-    int mV26PickupCuts=0;
     bool mV26PickupReplan=false;
     bool mV26FloorBreak=false;
     int mV26LandingWait=0;
     std::optional<BlockPos> mV26PendingPickup;
     bool safeV26Mine(sdk::Player*,const BlockPos&);
     void resetV26Landing(){mV26FloorBreak=false;mV26LandingWait=0;mV26PendingPickup.reset();}
-    bool mV18Torches=true, mV18TorchRequested=false, mTorchEquipping=false;
+    bool mV18TorchRequested=false, mTorchEquipping=false;
     std::optional<BlockPos> mV18TorchPos, mV18LastFeet;
     int mV18TorchSteps=0, mV18TorchPhase=0, mV18TorchTicks=0, mV18TorchSlot=0, mV18TorchCooldown=0;
     AimController mV18TorchAim;
     void resetV18Torch();
     bool tickV18Torch(sdk::Player*,const BlockPos&);
-    void beginV10Pickup(sdk::Player*, const BlockPos&);
+    void beginV10Pickup(sdk::Player*, const BlockPos&, bool reanchor=false);
     void tickV10Pickup(sdk::Player*);
     void finishV10Pickup(sdk::Player* player,bool reached);
     std::atomic<std::uint32_t> mGeneration{0};

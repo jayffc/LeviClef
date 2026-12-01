@@ -1,9 +1,24 @@
 #include "bot/Progress21.hpp"
 #include "bot/SupplySession.hpp"
 #include "bot/Smelt22.hpp"
+#include "bot/PickupBudget.hpp"
 #include <cassert>
 using namespace levibatone::bot;
 int main(){
+ {
+  PickupBudget budget;budget.attempts=8;budget.cuts=3;
+  for(int i=0;i<3;++i){assert(budget.reanchor());assert(budget.attempts==8&&budget.cuts==3);}
+  assert(!budget.reanchor());budget={};budget.attempts=12;assert(!budget.reanchor());
+  v12::Hotbar slots{};slots[0]="wooden_pickaxe";
+  assert(!v12::equipped(slots,"iron_sword"));slots[1]="diamond_sword";
+  assert(v12::equipped(slots,"iron_sword"));assert(!v12::equipped(slots,"iron_pickaxe"));
+  v12::Stock ready{{"oak_log",16},{"diamond_pickaxe",1},{"iron_sword",1},{"shield",1},
+   {"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
+   {"bucket",1},{"flint_and_steel",1},{"golden_boots",1},{"cobblestone",64},{"cooked_beef",16}};
+  assert(v21::next(ready,{},"nether_prep",1).action=="have"); // No coal or torch reserve required.
+  assert(v12::requirement("stripped_birch_wood").kind=="axe");
+ }
+
  {
   // Device regression: oak preview first, three oak planks owned, thirteen
   // birch logs. Existing planks must not choose the oak-log recipe.
@@ -47,6 +62,11 @@ int main(){
  assert(session.observeWaiting(1)&&!session.paused&&session.goal=="end_prep"&&session.steps==200);
  assert(!session.observeWaiting(2));
  session.clear();assert(!session.observeWaiting(1));
+ session.start("end_prep",1,200);session.waitingItem="iron_ingot";session.waitingBaseline=2;
+ for(int i=0;i<1000;++i){if(session.pollDue())assert(!session.observeWaiting(2));}
+ assert(!session.paused&&session.retries==0);assert(session.observeWaiting(3));
+ assert(session.beginAttempt()&&session.retries==1);
+ session.clear();assert(!session.pollDue()&&!session.beginAttempt());
 
  assert(v12::requirement("furnace").kind=="pickaxe"&&v12::requirement("furnace").minimum==1);
  assert(v12::requirement("crafting_table").minimum==0);

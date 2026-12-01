@@ -20,11 +20,11 @@ inline bool shallowWater(const World& world,const BlockPos& p){
 }
 // Surface hunting admits only currently visible surface animals. Native actor
 // queries can see through stone; proximity is not proof of a reachable target.
-inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position){
+inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position,bool hunterOutside){
  if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||
     std::abs(position.x)>30000000.f||std::abs(position.z)>30000000.f||position.y< -64.f||position.y>=319.f)return false;
  const BlockPos target{int(std::floor(position.x)),int(std::floor(position.y)),int(std::floor(position.z))};
- if(std::abs(target.y-feet.y)>3||!openToSky(world,feet)||!openToSky(world,target))return false;
+ if(std::abs(target.y-feet.y)>3||!hunterOutside||!openToSky(world,target))return false;
  const float dx=position.x-eye.x,dy=position.y+.5f-eye.y,dz=position.z-eye.z;
  const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
  if(!std::isfinite(distance)||distance>33.f)return false;
@@ -36,6 +36,9 @@ inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const s
  }
  return true;
 }
+inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position){
+ return surfaceHuntCandidate(world,feet,eye,position,openToSky(world,feet));
+}
 class FoodRegions {
  std::vector<std::pair<int,int>> visited;
  static int chunk(int n){return n>=0?n/16:(n+1)/16-1;}
@@ -45,7 +48,8 @@ public:
   const auto current=std::pair{chunk(feet.x),chunk(feet.z)};
   if(std::find(visited.begin(),visited.end(),current)==visited.end())visited.push_back(current);
   if(visited.size()>=64)return {};
-  for(int radius=1;radius<=4;++radius)for(auto d:std::vector<std::pair<int,int>>{{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}}){
+  static constexpr std::pair<int,int> directions[]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}};
+  for(int radius=1;radius<=4;++radius)for(auto d:directions){
    auto candidate=std::pair{current.first+d.first*radius,current.second+d.second*radius};
    if(std::find(visited.begin(),visited.end(),candidate)!=visited.end())continue;
    BlockPos target{candidate.first*16+8,feet.y,candidate.second*16+8};

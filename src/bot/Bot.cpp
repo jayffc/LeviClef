@@ -135,6 +135,9 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
+    // Always clear stale goals and mining anchors, even when already idle.
+    cancelV8Break(mV23TickThread==std::this_thread::get_id());
+    mDropOrigin.reset();
     mEatItem.clear();mEatTicks=0;mEatHeld=false;core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
     mInventoryRequired.clear();mEquippingArmor=false;
@@ -158,7 +161,6 @@ void Bot::stop() {
     mV10Pickup.reset(); mV10Finish=false; mV10PickupTicks=0; mV10PressLogged=false;
     mRouteFailures = 0;
     mScanState.reset();
-    if (mMode == Mode::Idle && !mExecutor.hasPath()) return;
     mMode = Mode::Idle;
     mGoal.reset();
     mMineTarget.clear();
@@ -193,6 +195,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
     mPortalBookmarks={};mLastDimensionId=-1;
     mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=200;core::attack::releaseUse();
@@ -284,8 +287,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
     if(command=="torches"){
         if(args.size()!=2||(args[1]!="on"&&args[1]!="off"))return {"usage: torches on|off"};
-        mV18Torches=args[1]=="on";if(!mV18Torches){resetV18Torch();mV18TorchRequested=false;}
-        return {mV18Torches?"V18 auto torches on":"V18 auto torches off"};
+        resetV18Torch();mV18TorchRequested=false;
+        return {"Automatic torch placement is disabled; survival goals do not request torches"};
     }
     if(command=="diamonds"){
         int n=3;if(args.size()>2||(args.size()==2&&(!parseInteger(args[1],n)||n<1||n>64)))return {"usage: diamonds [1-64]"};
@@ -350,7 +353,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {"V20 single click armed; open correct recipe screen, close mod panel; stop cancels"};
     }
     if(command=="torch"){
-        if(mMode!=Mode::Idle||mV20Wait)return {"stop active task first, or use auto torches"};
+        if(mMode!=Mode::Idle||mV20Wait)return {"stop active task first"};
         mV18TorchRequested=true;mV18TorchCooldown=0;return {"V18 torch test queued; close panel"};
     }
     if(command=="inventory"||command=="inv"){
@@ -1379,10 +1382,12 @@ std::optional<BlockPos> Bot::observedDrop(sdk::Player* player,const BlockPos& an
     }
     return best;
 }
-void Bot::beginV10Pickup(sdk::Player* player,const BlockPos& target){
+void Bot::beginV10Pickup(sdk::Player* player,const BlockPos& target,bool reanchor){
     const auto feet=feetBlock(feetPosition(player->position()));const auto& world=World::get();
-    mDropReanchors=mDropPoll=0;
-    mV37PickupSearching=false;mV18DropPos=observedDrop(player,target).value_or(target);mV18PickupChoices.clear();mV18PickupAttempts=0;mV18PickupWait=0;mV26PickupCuts=0;mV26PickupReplan=false;
+    if(!reanchor){mPickupBudget={};mDropOrigin=target;}
+    mDropPoll=0;mV37PickupSearching=false;
+    mV18DropPos=reanchor?target:observedDrop(player,target).value_or(target);
+    mV18PickupChoices.clear();mV18PickupWait=0;mV26PickupReplan=false;
     const auto drop=*mV18DropPos;
     for(int dy=1;dy>=-8;--dy)for(int dx=-4;dx<=4;++dx)for(int dz=-4;dz<=4;++dz){
         BlockPos p{drop.x+dx,drop.y+dy,drop.z+dz};
@@ -1408,7 +1413,7 @@ bool Bot::planV26Pickup(sdk::Player* player,const BlockPos& p){
         std::none_of(a->edges.begin(),a->edges.end(),[](const PathEdge& e){return !e.toBreak.empty()||!e.toPlace.empty();});};
     if(usable(path)){mExecutor.setPath(path);return true;}
     // Only excavate close to the estimated drop, never a long new tunnel.
-    if(!mV18DropPos||distSq(p,*mV18DropPos)>1.0||distSq(feet,p)>12.0||mV26PickupCuts>=4||
+    if(!mV18DropPos||distSq(p,*mV18DropPos)>1.0||distSq(feet,p)>12.0||mPickupBudget.cuts>=4||
        !Settings::get().getBool("v14Dig",true)||!Settings::get().getBool("allowBreak")||
        v12::choose(mV12Hotbar,{"pickaxe",1})<1)return false;
     b.digTerrain=true;path=Pathfinder::calculate(feet,g,b);
@@ -1417,13 +1422,13 @@ bool Bot::planV26Pickup(sdk::Player* player,const BlockPos& p){
         if(!e.toPlace.empty()||distSq(e.dest,feet)>16.0)return false;
         for(const auto& q:e.toBreak){if(!terrain14::diggable(w,q))return false;++cuts;}
     }
-    if(cuts+mV26PickupCuts>4)return false;
+    if(cuts+mPickupBudget.cuts>4)return false;
     const auto& first=path->edges.front();
     if(!first.toBreak.empty()){
         // beginDirectBreak resets the baseline; preserve it for the original ore.
         const int baseline=mV18PickupBaseline;
         for(const auto& q:first.toBreak)if(beginTerrain14(player,q)){
-            mV18PickupBaseline=baseline;++mV26PickupCuts;mV26PickupReplan=true;
+            mV18PickupBaseline=baseline;++mPickupBudget.cuts;mV26PickupReplan=true;
             log("V26 clearing headroom for drop");return true;
         }
         return false;
@@ -1435,13 +1440,13 @@ bool Bot::nextV18Pickup(sdk::Player* player){
     mExecutor.reset(player);mV26PickupReplan=false;
     mV37PickupSearching=false;
     int checked=0;
-    while(!mV18PickupChoices.empty()&&checked++<2&&mV18PickupAttempts<12){
+    while(!mV18PickupChoices.empty()&&checked++<2&&mPickupBudget.attempts<12){
         auto p=mV18PickupChoices.front();mV18PickupChoices.erase(mV18PickupChoices.begin());
         if(!planV26Pickup(player,p))continue;
-        mV10Pickup=p;mV10PickupTicks=0;mV18PickupWait=0;++mV18PickupAttempts;
-        log("V26 approaching drop; attempt "+std::to_string(mV18PickupAttempts));return true;
+        mV10Pickup=p;mV10PickupTicks=0;mV18PickupWait=0;++mPickupBudget.attempts;
+        log("V26 approaching drop; attempt "+std::to_string(mPickupBudget.attempts));return true;
     }
-    if(!mV18PickupChoices.empty()&&mV18PickupAttempts<12){
+    if(!mV18PickupChoices.empty()&&mPickupBudget.attempts<12){
         // Continue searching next game tick, rather than discarding untested cells.
         mV37PickupSearching=true;mV10Pickup=feetBlock(feetPosition(player->position()));return true;
     }
@@ -1531,7 +1536,6 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             }
             auto result=executeCommand("mine "+station.second+" 1");
             if(mMode!=Mode::Mine)return result;
-            mV36Stations.pop_back();
             Goal goal;goal.type=Goal::Type::Near;goal.x=station.first.x;goal.y=station.first.y;goal.z=station.first.z;goal.radius=1;
             mGoal=goal;
             if(directBreakInReach(player,station.first))beginDirectBreak(station.first);
@@ -2328,6 +2332,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
     if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return pause("world unavailable");
     const auto feet=feetBlock(feetPosition(player->position()));
     const auto eye=eyePosition(player->position());
+    const bool outside=!profile.surface||openToSky(world,feet);
     auto walk=[&](const BlockPos& destination,int radius,bool explore=false){
         Goal goal;goal.type=explore?Goal::Type::XZ:Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
         if(goal.isInGoal(feet))return;
@@ -2342,14 +2347,14 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         log(std::string(mHuntSurfaceReady?"Food surface route: ":"Food cave-exit route: ")+std::to_string(destination.x)+","+std::to_string(destination.y)+","+std::to_string(destination.z));
     };
     // Surface readiness is a live observation, never a permanent latch.
-    if(profile.surface&&mHuntSurfaceReady&&!openToSky(world,feet)){
+    if(profile.surface&&mHuntSurfaceReady&&!outside){
         mHuntSurfaceReady=false;mV28Target=nullptr;mV28LastAnimal.reset();
         core::attack::release();mExecutor.reset(player);
         log("Food search: covered terrain observed; exit cave before selecting animals");
     }
     // Never chase an animal detected through the cave ceiling.
     if(!mHuntSurfaceReady){
-        if(openToSky(world,feet)){mHuntSurfaceReady=true;mReturnRoute.finish();log("Food search reached surface; scanning animals and new regions");}
+        if(outside){mHuntSurfaceReady=true;mReturnRoute.finish();log("Food search reached surface; scanning animals and new regions");}
         else{
             mV28Target=nullptr;mV28LastAnimal.reset();core::attack::release();
             if(mV28HuntTicks%20!=0)return true;
@@ -2375,7 +2380,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
             double distance=dx*dx+dy*dy+dz*dz;
             if(!std::isfinite(distance)||distance>32*32)continue;
             if(it->mActor!=mV28Target&&distance>=nearest)continue;
-            if(terrain14::hazard(world,feetBlock(position))||(profile.surface&&!surfaceHuntCandidate(world,feet,eye,position)))continue;
+            if(terrain14::hazard(world,feetBlock(position))||(profile.surface&&!surfaceHuntCandidate(world,feet,eye,position,outside)))continue;
             bool rejected=false;for(const auto& old:mHuntRejected)if(distSq(old,feetBlock(position))<=9){rejected=true;break;}
             if(rejected)continue;
             nearest=it->mActor==mV28Target?-1:distance;target=position;chosen=it->mActor;
@@ -2475,7 +2480,7 @@ void Bot::tickV20Wait(sdk::Player* player){
     mV20Poll=0;std::string error;if(!refreshV13(player,error))return;
     const auto step=*mV20Wait;bool done=false;
     if(step.action=="equip"){
-        int tier=v12::tier(step.item,"pickaxe");done=v12::choose(mV12Hotbar,{"pickaxe",std::max(1,tier)})>0;
+        done=v12::equipped(mV12Hotbar,step.item);
     }else if(step.action=="station")done=v12::quantity(mV13Inventory.stock,step.item)>0;
     else done=v12::quantity(mV13Inventory.stock,step.item)>=mV20Expected;
     if(!done)return;
@@ -2503,7 +2508,7 @@ void Bot::completeSupplyCheckpoint(sdk::Player* player){
 }
 
 void Bot::finishV10Pickup(sdk::Player* player,bool reached){
-    mV37PickupSearching=false;mV10Pickup.reset();mV10PickupTicks=0;mV18DropPos.reset();mV18PickupChoices.clear();mV26PickupReplan=false;
+    mV37PickupSearching=false;mDropOrigin.reset();mV10Pickup.reset();mV10PickupTicks=0;mV18DropPos.reset();mV18PickupChoices.clear();mV26PickupReplan=false;
     bool verified=false;int delta=0;
     if(mV13Live&&!mV13Drop.empty()&&mV18PickupBaseline>=0){std::string error;if(refreshV13(player,error)){
         delta=v12::quantity(mV13Inventory.stock,mV13Drop)-mV18PickupBaseline;verified=delta>0;}}
@@ -2533,11 +2538,11 @@ void Bot::finishV10Pickup(sdk::Player* player,bool reached){
 }
 void Bot::tickV10Pickup(sdk::Player* player){
     if(!mV10Pickup)return;
-    if(core::attack::gameplay()&&mV18DropPos&&mDropReanchors<3&&++mDropPoll>=20){
+    if(core::attack::gameplay()&&mV18DropPos&&mPickupBudget.canReanchor()&&++mDropPoll>=20){
         mDropPoll=0;
-        if(auto p=observedDrop(player,*mV18DropPos);p&&*p!=*mV18DropPos){
-            const int anchors=mDropReanchors+1,baseline=mV18PickupBaseline;
-            beginV10Pickup(player,*p);mDropReanchors=anchors;mV18PickupBaseline=baseline;
+        if(auto p=observedDrop(player,mDropOrigin.value_or(*mV18DropPos));p&&*p!=*mV18DropPos){
+            if(!mPickupBudget.reanchor()){finishV10Pickup(player,false);return;}
+            beginV10Pickup(player,*p,true);
             log("Pickup: replanning toward observed moving drop");return;
         }
     }
@@ -2576,6 +2581,7 @@ void Bot::resetV18Torch(){
     core::attack::releaseUse();mV19TorchSupport.reset();mV18TorchPos.reset();mV18TorchPhase=0;mV18TorchTicks=0;mV18TorchSlot=0;
 }
 bool Bot::tickV18Torch(sdk::Player* player,const BlockPos& feet){
+    if(!mV18TorchRequested&&!mV18TorchPos&&!mTorchEquipping)return false;
     auto& w=World::get();
     if(mV18LastFeet && *mV18LastFeet!=feet)mV18TorchSteps+=int(std::min(7.0,std::sqrt(distSq(*mV18LastFeet,feet))));
     mV18LastFeet=feet;
@@ -2587,9 +2593,6 @@ bool Bot::tickV18Torch(sdk::Player* player,const BlockPos& feet){
         if(result<0){resetV18Torch();mV18TorchRequested=false;mV18TorchCooldown=240;}
         return true;
     }
-    const bool activeTask=mMode==Mode::Mine;
-    const bool automatic=activeTask&&mV13Live&&mV12AutoTool&&mV18Torches&&Settings::get().getBool("v18AutoTorches",true);
-    if(!automatic&&!mV18TorchRequested&&!mV18TorchPos)return false;
     if(mDirectBreakTarget||mV10Pickup||mScanState||mPendingScan||mComputing.load()){if(mV18TorchPos){resetV18Torch();mV18TorchCooldown=240;}return false;}
     if(!mV18TorchPos&&!mV18TorchRequested&&mGoal&&mGoal->type==Goal::Type::Near&&directBreakInReach(player,{mGoal->x,mGoal->y,mGoal->z}))return false;
     if(!core::attack::gameplay()){
@@ -2598,16 +2601,6 @@ bool Bot::tickV18Torch(sdk::Player* player,const BlockPos& feet){
     }
     auto finish=[&](const std::string& msg){resetV18Torch();mV18TorchRequested=false;mV18TorchCooldown=240;mV12Selected=false;log(msg);};
     if(!mV18TorchPos){
-        const int spacing=std::clamp(Settings::get().getInt("v20TorchSpacing",14),8,32);
-        if(!mV18TorchRequested){
-            if(mV18TorchSteps<spacing||mV18TorchCooldown>0)return false;
-            if(mV20LastTorch&&distSq(*mV20LastTorch,feet)<spacing*spacing){mV18TorchCooldown=240;return false;}
-            bool roof=false;for(int dy=2;dy<=6;++dy)if(terrain14::natural(terrain14::name(w,{feet.x,feet.y+dy,feet.z}))){roof=true;break;}
-            if(!roof){mV18TorchCooldown=240;return false;}
-        }
-        // A torch nearby is enough; no light-level ABI dependency.
-        if(!mV18TorchRequested){for(int dx=-6;dx<=6;++dx)for(int dz=-6;dz<=6;++dz)for(int dy=-1;dy<=2;++dy){
-            auto n=terrain14::name(w,{feet.x+dx,feet.y+dy,feet.z+dz});if(n=="torch"||n=="wall_torch"){mV18TorchSteps=0;mV18TorchCooldown=240;return false;}}}
         std::string error;if(!refreshV13(player,error)){finish("V18 torch inventory unavailable");return false;}
         int slot=0;for(int i=0;i<9;++i)if(mV13Inventory.hotbar[i]=="torch"){slot=i+1;break;}
         if(!slot){
@@ -2857,26 +2850,23 @@ void Bot::tickImpl(sdk::Player *player) {
         else if(result<0){const auto failure=mV30LastUiFailure;stop();log("Inventory management paused: "+failure);}
         return;
     }
-    if(player&&mMode==Mode::Idle&&!mV20Wait&&mSupplySession.paused&&!mSupplySession.waitingItem.empty()&&core::attack::gameplay()){
-        // Recover only on verified completion of the remembered dependency.
-        // An explicit stop clears the root and therefore cannot restart here.
-        std::string error;
-        if(refreshV13(player,error)&&mSupplySession.observeWaiting(v12::quantity(mV13Inventory.stock,mSupplySession.waitingItem)))
-            log("Manual dependency completion verified; retained preparation will resume");
-    }
-    if(player&&mMode==Mode::Idle&&!mV20Wait&&!mSupplySession.goal.empty()&&!mSupplySession.paused&&core::attack::gameplay()){
-        if(mSupplySession.retry()){
-            std::string error;
-            if(refreshV13(player,error)){
-                if(!mSupplySession.waitingItem.empty()&&
-                   (mSupplySession.waitingBaseline<0||v12::quantity(mV13Inventory.stock,mSupplySession.waitingItem)<=mSupplySession.waitingBaseline))return;
-                mSupplySession.waitingItem.clear();
-                const auto goal=mSupplySession.goal;const int count=mSupplySession.count,steps=mSupplySession.steps;
-                mV13CommandPlayer=player;
-                log("Resuming parent supply goal: "+goal);
-                for(auto& msg:advanceV19Supply(goal,count,steps))log(msg);
-                mV13CommandPlayer=nullptr;
+    if(player&&mMode==Mode::Idle&&!mV20Wait&&!mSupplySession.goal.empty()&&core::attack::gameplay()){
+        mExecutor.pause(player);core::attack::release();
+        if(!mSupplySession.pollDue())return;
+        std::string error;if(!refreshV13(player,error))return;
+        if(!mSupplySession.waitingItem.empty()){
+            if(mSupplySession.waitingBaseline<0){
+                mSupplySession.paused=true;mSupplySession.waitingItem.clear();
+                log("Supply paused: pickup inventory baseline unavailable; inspect inventory and use resume");return;
             }
+            if(!mSupplySession.observeWaiting(v12::quantity(mV13Inventory.stock,mSupplySession.waitingItem)))return;
+            log("Dependency completion verified; retained preparation will resume");
+        }
+        if(mSupplySession.beginAttempt()){
+            const auto goal=mSupplySession.goal;const int count=mSupplySession.count,steps=mSupplySession.steps;
+            mV13CommandPlayer=player;log("Resuming parent supply goal: "+goal);
+            for(auto& msg:advanceV19Supply(goal,count,steps))log(msg);
+            mV13CommandPlayer=nullptr;
         }
         return;
     }

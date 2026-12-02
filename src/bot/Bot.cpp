@@ -139,7 +139,7 @@ void Bot::stop() {
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mDropOrigin.reset();
-    mEatItem.clear();mEatTicks=0;mEatHeld=false;core::attack::releaseUse();
+    core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
     mInventoryRequired.clear();mEquippingArmor=false;
     if(!mSupplySession.goal.empty()){
@@ -199,7 +199,7 @@ void Bot::onWorldLeft() {
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
     mPortalBookmarks={};mLastDimensionId=-1;
-    mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=200;core::attack::releaseUse();
+    core::attack::releaseUse();
     mReturnRoute.clear();mHuntTravelling=false;mReturnSample=mHuntEscapeAttempts=0;
     mInventoryRequired.clear();mVerifiedArmor.clear();mEquippingArmor=false;
     mSupplySession.clear();
@@ -1529,8 +1529,8 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
         if(item=="end_prep")return {"End supplies ready: 20 eyes, bow, arrows and building blocks", "Locate stronghold; activateend/enterend operate a nearby existing portal; dragon fight is not automated"};
         if(item=="netherite_prep")return {"V28 netherite upgrade materials ready, including upgrade template", "Apply diamond gear + template + ingot at smithing table manually"};
         if(item=="food")return {"V28 cooked food reserve ready: "+std::to_string(n)};
-        if(item=="nether_prep")return {"V28 Nether supplies ready, including 16 cooked meat", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};
-        if(item=="nether_mine_prep")return {"Nether mining supplies ready, including 16 cooked meat and obsidian; endprep can continue through portal construction"};
+        if(item=="nether_prep")return {"V28 Nether supplies ready, including a cooked meat reserve", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};
+        if(item=="nether_mine_prep")return {"Nether mining supplies ready, including a cooked meat reserve and obsidian; endprep can continue through portal construction"};
         return {"V20 supply complete: "+item+" x"+std::to_string(n)};
     }
     if(batches<=0){mSupplySession.paused=true;return {"Supply paused: step budget exhausted; goal retained"};}
@@ -2228,47 +2228,6 @@ bool Bot::tickEndPortal(sdk::Player* player){
     }
     return fail("invalid activation state");
 }
-bool Bot::tickEating(sdk::Player* player){
-    if(!player||!core::attack::gameplay()||!mV13Live||mV21Combat||mV21Place||mV37HotbarPhase||mV21CraftPhase>0||mV22Phase>0||(mV20Wait&&mV20Wait->action=="portal")){
-        if(!mEatItem.empty()){core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=100;}
-        return false;
-    }
-    if(mEatItem.empty()){
-        if(mEatCooldown>0){--mEatCooldown;return false;}
-        mEatCooldown=400;std::string error;if(!refreshV13(player,error))return false;
-        for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::cookedMeat(id)){mEatItem=id;break;}
-        if(mEatItem.empty())return false;
-        int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==mEatItem){slot=i+1;break;}
-        if(!slot){mInventoryRequired=mEatItem;mEquippingArmor=false;mV37HotbarPhase=0;mEatItem.clear();mEatCooldown=20;return true;}
-        mEatBefore=v12::quantity(mV13Inventory.stock,mEatItem);mEatTicks=0;mEatHeld=false;mEatAim.resetTarget();
-        mExecutor.pause(player);core::attack::release();
-        if(!core::attack::selectSlot(slot)){mEatItem.clear();return false;}
-        return true;
-    }
-    mExecutor.pause(player);
-    ++mEatTicks;
-    if(!mEatHeld){
-        if(mEatTicks<5)return true;
-        const auto eye=eyePosition(player->position());const auto rotation=player->rotation();auto hit=v19Ray(World::get(),eye,rotation);
-        if(hit.valid&&opensInterface(terrain14::name(World::get(),hit.pos))){
-            if(mEatTicks>60){mEatItem.clear();mEatCooldown=100;return true;}
-            for(float yaw:{0.f,60.f,-60.f,120.f,-120.f,180.f}){
-                sdk::Vec2 candidate{-15.f,rotation.y+yaw};auto other=v19Ray(World::get(),eye,candidate);
-                if(other.valid&&opensInterface(terrain14::name(World::get(),other.pos)))continue;
-                auto aim=mEatAim.tick(rotation,candidate);
-                if(aim.state==AimController::State::Failed||!core::actions.applyTurnDelta){mEatItem.clear();return true;}
-                if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);return true;
-            }
-            return true;
-        }
-        if(!core::attack::pressUse()){mEatItem.clear();return false;}
-        mEatHeld=true;mEatTicks=0;return true;
-    }
-    if(mEatTicks<35)return true;
-    core::attack::releaseUse();std::string error;
-    if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mEatItem)<mEatBefore)log("Cooked food consumption verified");
-    mEatItem.clear();mEatTicks=0;mEatHeld=false;mV12Selected=false;mHuntWeaponReady=false;return true;
-}
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
     if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>8)return false;
     if(mGoal&&mV28Target&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
@@ -2806,7 +2765,7 @@ void Bot::tickImpl(sdk::Player *player) {
         const int dimension=player->dimension()?player->dimension()->id():-1;
         if(mLastDimensionId>=0&&dimension!=mLastDimensionId){
             mReturnRoute.clear();mFoodRegions.clear();mV36Stations.clear();mV28Target=nullptr;mV28LastAnimal.reset();
-            mEatItem.clear();mEatTicks=0;mEatHeld=false;core::attack::releaseUse();
+            core::attack::releaseUse();
             if(!mV20Wait||mV20Wait->action!="portal"){
                 const auto parent=mSupplySession.goal;const int count=mSupplySession.count,steps=mSupplySession.steps;
                 stop();if(!parent.empty())mSupplySession.start(parent,count,steps);
@@ -2871,7 +2830,6 @@ void Bot::tickImpl(sdk::Player *player) {
     }
     if(player&&mMode==Mode::Idle&&mV20Wait){
         if(core::attack::gameplay()&&World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)&&tickV21Combat(player))return;
-        if(tickEating(player))return;
         mExecutor.tick(player);tickV20Wait(player);return;
     }
     if(player&&(mV12Slot||mV12Fight||mV12FightHeld)){tickV12Input();return;}
@@ -2948,7 +2906,6 @@ void Bot::tickImpl(sdk::Player *player) {
     }
     if(mV21Place){int p=tickV21Place(player);if(p==0)return;if(p<0){retryV16Route(player,"V21 place not verified");return;}mV14EdgeDest.reset();log("V21 bridge block verified; replanning");return;}
     if(tickV21Combat(player))return;
-    if(tickEating(player))return;
     if (mMode == Mode::Mine && mV10Pickup && !mDirectBreakTarget) { tickV10Pickup(player); return; }
     if(tickV18Torch(player,feet)){mExecutor.pause(player);return;}
     if(mMode==Mode::Idle)return;

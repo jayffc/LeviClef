@@ -22,14 +22,15 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  if(goal=="food"){
   int missing=std::max(0,n-v12::quantity(s,"cooked_food"));
   if(!missing)return {"have",goal,n,""};
-  if(dimension==1&&(v12::availableTier(h,s,"sword")<3||v12::quantity(s,"coal")<1))return {"portal","overworld",1,"nether_portal"};
-  if(v12::availableTier(h,s,"sword")<3)return v12::next(s,h,"iron_sword",1);
   for(const auto& [raw,cooked]:std::vector<std::pair<std::string,std::string>>{
       {"beef","cooked_beef"},{"porkchop","cooked_porkchop"},
       {"mutton","cooked_mutton"},{"chicken","cooked_chicken"}}){
    int available=v12::quantity(s,raw);
+   if(available>0&&dimension==1&&v12::quantity(s,"coal")<1)return {"portal","overworld",1,"nether_portal"};
    if(available>0)return v12::next(s,h,cooked,v12::quantity(s,cooked)+std::min(missing,available));
   }
+  if(dimension==1)return {"portal","overworld",1,"nether_portal"};
+  if(v12::availableTier(h,s,"sword")<3)return v12::next(s,h,"iron_sword",1);
   return {"hunt","raw_food",missing,""};
  }
  if(dimension==1&&(goal=="nether_prep"||goal=="nether_mine_prep"||goal=="diamond_route")){
@@ -82,8 +83,7 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
   if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);}
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
  std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"diamond_pickaxe",1},{"bucket",1},{"flint_and_steel",1}};
- auto food=next(s,h,"food",16);
- if(food.action!="have")return food;
+ if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",16,dimension);
  prep.push_back({"golden_boots",1});
  prep.push_back({"cobblestone",64});
  if(goal=="nether_mine_prep")prep.push_back({"obsidian",10});

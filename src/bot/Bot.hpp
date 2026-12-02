@@ -199,11 +199,6 @@ private:
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
     const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
     AimController mEndAim;
-    bool tickEating(sdk::Player*);
-    bool mEatHeld=false;
-    AimController mEatAim;
-    int mEatCooldown=200,mEatTicks=0,mEatBefore=0;
-    std::string mEatItem;
     int mToolWatchTicks=0,mActiveToolSlot=0;
     std::string mArmorToStore;
     std::string mInventoryRequired;

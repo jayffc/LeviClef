@@ -99,6 +99,11 @@ int main(){
  s["beef"]=7;s["furnace"]=1;s["coal"]=1;
  need=v21::next(s,h,"food",16);
  assert(need.action=="smelt"&&need.item=="cooked_beef"&&need.count==7);
+ s.erase("iron_sword");
+ assert(v21::next(s,h,"food",16).action=="smelt");
+ s.clear();s["iron_pickaxe"]=1;s["oak_log"]=4;s["cooked_beef"]=15;
+ assert(v21::next(s,h,"nether_prep",1).action!="hunt");
+ assert(v21::next(s,h,"food",16).action!="have");
  for(auto id:{"cooked_beef","cooked_porkchop","cooked_mutton","cooked_chicken"})assert(!v22::ingredient(id).empty());
  s.clear();s["diamond_pickaxe"]=1;s["netherite_ingot"]=1;s["smithing_table"]=1;
  need=v21::next(s,h,"netherite_prep",1);
@@ -126,5 +131,7 @@ int main(){
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
  stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");
  s["cooked_mutton"]=15;
+ assert(v21::next(s,h,"end_prep",1).action=="have");
+ s["cooked_mutton"]=3;
  assert(v21::next(s,h,"end_prep",1).action=="hunt");
 }

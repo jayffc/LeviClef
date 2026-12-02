@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.15-dev**.
+This guide describes the experimental development branch through **1.6.16-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -128,11 +128,9 @@ ascending routes if no usable entry route is known. They can mine safe obstacles
 and place adjacent steps when the required owned materials and support faces
 are available. Lava, unknown blocks, unsuitable tools and an unreachable support
 can still prevent a route. The bot reports a pause rather than claiming it escaped.
-Development 1.6.7 periodically attempts to eat owned cooked meat during supported
-active tasks. It first moves the food to the hotbar if needed, avoids aiming at
-an interactable block and verifies consumption by an inventory decrease. Hunger
-and health values are not read through a verified native API; this is not a
-complete hunger/healing controller.
+Eating is manual because this build cannot verify player hunger. Nether preparation
+requests food below four cooked portions. An explicit food goal uses the requested
+quantity. Owned raw meat can be cooked before acquiring a hunting sword.
 
 ### End and netherite
 

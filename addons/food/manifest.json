@@ -1,0 +1,37 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "LeviClef Auto Food",
+    "description": "Automatic meals for solo survival worlds.",
+    "uuid": "26993741-bcb4-4410-a5fe-bb95b188fcde",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      100
+    ]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "entry": "scripts/main.js",
+      "uuid": "5eb1d3a5-c098-463b-aa96-faaef7d824a0",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.1.0"
+    }
+  ]
+}

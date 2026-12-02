@@ -309,3 +309,15 @@ If a cave waypoint is blocked, the hunter tries the preceding recorded waypoint.
 On the surface, it can search off-axis chunks and can approach more closely
 when a nearby animal is still outside attack range. The search has a limit of
 64 visited or attempted chunks, including the starting chunk.
+
+### Automatic meals in a solo world
+
+Import LeviClef-AutoFood.mcpack and activate it under the world's Behavior Packs.
+It runs independently of the launcher bot while one Survival player is online,
+including when the bot is stopped. Disable the pack in world settings to stop it.
+It spends one cooked beef, porkchop, chicken or mutton from the inventory and
+applies nutrition and saturation directly. It waits for a fitting meal or low
+hunger. At half health or below, it can eat sooner. A full hunger bar always skips
+the meal. The pack does not issue hunting, movement or crafting commands.
+The decision to consider hunger, health and meal size was inspired by AltoClef's
+[FoodChain](https://github.com/gaucho-matrero/altoclef/blob/master/src/main/java/adris/altoclef/chains/FoodChain.java).

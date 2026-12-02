@@ -172,6 +172,11 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    bool tickEating(sdk::Player*);
+    bool mEatHeld=false;
+    AimController mEatAim;
+    int mEatCooldown=20,mEatTicks=0,mEatBefore=0;
+    std::string mEatItem;
     bool recoverHuntRoute(sdk::Player*,const std::string&);
     std::vector<BlockPos> mHuntRejected;
     int mHuntRecoveries=0;

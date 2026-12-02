@@ -1,0 +1,41 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <link.h>
+#include <optional>
+#include <string_view>
+
+#include "levibatone/sdk/world/Actor.hpp"
+
+namespace levibatone::core {
+
+// The 1.26.60.04_RC3 HUD gets the local player from client vtable slot 31,
+// looks up player.hunger, then reads the current attribute value.
+inline std::optional<int> hunger(sdk::Player *player) {
+    static const uintptr_t base = [] {
+        uintptr_t result = 0;
+        dl_iterate_phdr([](dl_phdr_info *info, size_t, void *out) {
+            if (!info->dlpi_name || !std::string_view(info->dlpi_name).ends_with("/libminecraftpe.so")) return 0;
+            constexpr std::array<unsigned char,20> id = {0xeb,0x29,0x1b,0x88,0x3d,0xfd,0xfa,0xff,0x70,0xc4,0x99,0x9c,0x2e,0xab,0xd6,0x18,0x85,0xae,0x3e,0x15};
+            for (int i=0; i<info->dlpi_phnum; ++i) {
+                const auto &p = info->dlpi_phdr[i];
+                if (p.p_type != PT_NOTE || p.p_vaddr != 0x14320000 || p.p_memsz < 0xbc) continue;
+                const auto *note = reinterpret_cast<const unsigned char*>(info->dlpi_addr+p.p_vaddr+0x98);
+                if (std::memcmp(note+12,"GNU",4)==0 && std::memcmp(note+16,id.data(),id.size())==0)
+                    *static_cast<uintptr_t*>(out) = info->dlpi_addr;
+            }
+            return 1;
+        }, &result);
+        return result;
+    }();
+    if (!base || !player) return {};
+    using Lookup = const void *(*)(sdk::Player*, const void*);
+    const auto attr = reinterpret_cast<Lookup>(base+0xfdabbfc)(player,reinterpret_cast<const void*>(base+0x141d9e30));
+    if (!attr) return {};
+    const float value = reinterpret_cast<float(*)(const void*)>(base+0x101a9ad0)(attr);
+    if (!std::isfinite(value) || value<0 || value>20 || value!=std::floor(value)) return {};
+    return static_cast<int>(value);
+}
+}

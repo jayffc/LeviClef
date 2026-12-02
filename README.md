@@ -24,7 +24,7 @@ beat Minecraft automatically.**
 | Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
 | Loader | LeviLauncher with its compatible native mod runtime |
 | Default branch | `leviclef-20261129-232203`; earlier V40-based code |
-| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.16-dev** |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.17-dev** |
 | Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
 | Validation | Host tests and Android cross-compilation; game validation remains necessary |
 
@@ -119,7 +119,7 @@ construction/activation/travel, hunting supported loot and nearby End portal
 activation. These additions have local tests and an Android cross-build, but
 have not yet been verified in Minecraft on a device. Locating fortresses and
 strongholds, unsupported item acquisition, applying smithing upgrades and the
-Ender Dragon fight still require manual work. Eating is manual until verified hunger telemetry is available.
+Ender Dragon fight still require manual work. Native automatic meals use the local hunger attribute on supported Android builds.
 
 ## Build and contribute
 

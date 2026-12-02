@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.16-dev**.
+This guide describes the experimental development branch through **1.6.17-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -128,7 +128,7 @@ ascending routes if no usable entry route is known. They can mine safe obstacles
 and place adjacent steps when the required owned materials and support faces
 are available. Lava, unknown blocks, unsuitable tools and an unreachable support
 can still prevent a route. The bot reports a pause rather than claiming it escaped.
-Eating is manual because this build cannot verify player hunger. Nether preparation
+During active tasks the native mod checks hunger before selecting cooked meat. Nether preparation
 requests food below four cooked portions. An explicit food goal uses the requested
 quantity. Owned raw meat can be cooked before acquiring a hunting sword.
 
@@ -310,14 +310,10 @@ On the surface, it can search off-axis chunks and can approach more closely
 when a nearby animal is still outside attack range. The search has a limit of
 64 visited or attempted chunks, including the starting chunk.
 
-### Automatic meals in a solo world
+### Automatic meals on Android
 
-Import LeviClef-AutoFood.mcpack and activate it under the world's Behavior Packs.
-It runs independently of the launcher bot while one Survival player is online,
-including when the bot is stopped. Disable the pack in world settings to stop it.
-It spends one cooked beef, porkchop, chicken or mutton from the inventory and
-applies nutrition and saturation directly. It waits for a fitting meal or low
-hunger. At half health or below, it can eat sooner. A full hunger bar always skips
-the meal. The pack does not issue hunting, movement or crafting commands.
-The decision to consider hunger, health and meal size was inspired by AltoClef's
-[FoodChain](https://github.com/gaucho-matrero/altoclef/blob/master/src/main/java/adris/altoclef/chains/FoodChain.java).
+The native mod reads the hunger attribute in Bedrock 1.26.60.04_RC3 ARM64.
+During eligible active tasks it can select cooked chicken or mutton at 14/20
+or below and cooked beef or pork at 12/20 or below. An unknown build or
+unavailable reading skips the meal. Only LeviClef needs to be enabled.
+Disable the older Auto Food behavior pack if you previously installed it.

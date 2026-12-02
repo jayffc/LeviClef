@@ -1,3 +1,4 @@
+#include "../core/Hunger.hpp"
 #include "Bot.hpp"
 #include "SurvivalPlan.hpp"
 #include "Progress21.hpp"
@@ -138,6 +139,7 @@ void Bot::queueCommand(std::string command) {
 void Bot::stop() {
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
+    mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
@@ -196,6 +198,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
     mPortalBookmarks={};mLastDimensionId=-1;
@@ -2228,6 +2231,52 @@ bool Bot::tickEndPortal(sdk::Player* player){
     }
     return fail("invalid activation state");
 }
+bool Bot::tickEating(sdk::Player* player){
+    if(!player||!core::attack::gameplay()||!mV13Live||mV21Combat||mV21Place||mV37HotbarPhase||mV21CraftPhase>0||mV22Phase>0||(mV20Wait&&mV20Wait->action=="portal")){
+        if(!mEatItem.empty()){core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=100;}
+        return false;
+    }
+    if(mEatItem.empty()){
+        if(mEatCooldown>0){--mEatCooldown;return false;}
+        mEatCooldown=20;
+        const auto foodLevel=core::hunger(player);
+        if(!foodLevel || *foodLevel>14)return false;
+        std::string error;if(!refreshV13(player,error))return false;
+        for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::cookedMeat(id)&&(*foodLevel<=12||id=="cooked_chicken"||id=="cooked_mutton")){mEatItem=id;break;}
+        if(mEatItem.empty())return false;
+        int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==mEatItem){slot=i+1;break;}
+        if(!slot){mInventoryRequired=mEatItem;mEquippingArmor=false;mV37HotbarPhase=0;mEatItem.clear();mEatCooldown=20;return true;}
+        mEatBefore=v12::quantity(mV13Inventory.stock,mEatItem);mEatTicks=0;mEatHeld=false;mEatAim.resetTarget();
+        mExecutor.pause(player);core::attack::release();
+        if(!core::attack::selectSlot(slot)){mEatItem.clear();return false;}
+        return true;
+    }
+    mExecutor.pause(player);
+    ++mEatTicks;
+    if(!mEatHeld){
+        if(mEatTicks<5)return true;
+        const auto eye=eyePosition(player->position());const auto rotation=player->rotation();auto hit=v19Ray(World::get(),eye,rotation);
+        if(hit.valid&&opensInterface(terrain14::name(World::get(),hit.pos))){
+            if(mEatTicks>60){mEatItem.clear();mEatCooldown=100;return true;}
+            for(float yaw:{0.f,60.f,-60.f,120.f,-120.f,180.f}){
+                sdk::Vec2 candidate{-15.f,rotation.y+yaw};auto other=v19Ray(World::get(),eye,candidate);
+                if(other.valid&&opensInterface(terrain14::name(World::get(),other.pos)))continue;
+                auto aim=mEatAim.tick(rotation,candidate);
+                if(aim.state==AimController::State::Failed||!core::actions.applyTurnDelta){mEatItem.clear();return true;}
+                if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);return true;
+            }
+            return true;
+        }
+        const auto current=core::hunger(player);
+        if(!current || *current>14){mEatItem.clear();return false;}
+        if(!core::attack::pressUse()){mEatItem.clear();return false;}
+        mEatCooldown=60;mEatHeld=true;mEatTicks=0;return true;
+    }
+    if(mEatTicks<35)return true;
+    core::attack::releaseUse();std::string error;
+    if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mEatItem)<mEatBefore)log("Cooked food consumption verified");
+    mEatItem.clear();mEatTicks=0;mEatHeld=false;mV12Selected=false;mHuntWeaponReady=false;return true;
+}
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
     if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>8)return false;
     if(mGoal&&mV28Target&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
@@ -2775,6 +2824,13 @@ void Bot::tickImpl(sdk::Player *player) {
         mLastDimensionId=dimension;
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
+    }
+    const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && mV20Wait->action=="hunt"))
+        && !mV8Breaking && !mV26LandingWait && !mV12Slot && !mV12Fight && !mV12FightHeld
+        && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos;
+    if(canEat && tickEating(player))return;
+    if(!canEat && !mEatItem.empty()){
+        core::attack::releaseUse();mEatItem.clear();mEatHeld=false;mEatTicks=0;mEatCooldown=20;
     }
     if(player&&mStationTerrainTravelling&&mV20Wait&&core::attack::gameplay()){
         std::string error;

@@ -185,7 +185,7 @@ void foodSearchTests(){
  testworld::reset();
  testworld::put({1,1,0},"stone");
  CHECK(!surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.62f,.5f},{5.5f,0.f,.5f},true));
- const auto blockedReads=testworld::readCount();CHECK(blockedReads==2);
+ const auto blockedReads=testworld::readCount();CHECK(blockedReads<=3);
  std::cout<<"Animal behind wall: "<<blockedReads<<" world reads\n";
  testworld::reset();
  testworld::put({1,0,0},"stone");

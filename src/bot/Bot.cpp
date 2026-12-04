@@ -2319,7 +2319,7 @@ bool Bot::tickEating(sdk::Player* player){
     mEatItem.clear();mEatTicks=0;mEatHeld=false;mV12Selected=false;mHuntWeaponReady=false;return true;
 }
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
-    if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>8)return false;
+    if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt"||++mHuntRecoveries>24)return false;
     if(mGoal&&mV28Target&&mHuntRejected.size()<32)mHuntRejected.push_back({mGoal->x,mGoal->y,mGoal->z});
     if (mGoal && mHuntRequiresSurface && !mHuntSurfaceReady)
         mReturnRoute.skipBlocked({mGoal->x,mGoal->y,mGoal->z});

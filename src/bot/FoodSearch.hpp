@@ -57,7 +57,8 @@ inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3&
   next[axis]=cell[axis]==end[axis] ? std::numeric_limits<double>::infinity() :
                                      (boundary-start[axis])/delta[axis];
  }
- while(world.canWalkThrough({cell[0],cell[1],cell[2]})){
+ while(world.canWalkThrough({cell[0],cell[1],cell[2]}) ||
+       terrain14::leaves(terrain14::name(world,{cell[0],cell[1],cell[2]}))){
   if(cell[0]==end[0] && cell[1]==end[1] && cell[2]==end[2])return true;
   const double crossing=std::min({next[0],next[1],next[2]});
   for(int axis=0;axis<3;++axis){

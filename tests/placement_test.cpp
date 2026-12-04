@@ -123,6 +123,11 @@ void returnTests(){
  CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
 }
 void stationApproachTests(){
+ testworld::reset();testworld::put({1,1,0},"jungle_leaves");
+ CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+ testworld::reset();testworld::put({1,1,0},"stone");
+ CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+
  testworld::reset();
  for(auto d:std::vector<BlockPos>{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
   for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");

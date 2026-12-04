@@ -130,6 +130,24 @@ void stationApproachTests(){
  CHECK(!surfaceExit(World::get(),{0,0,0}));
  testworld::reset();CHECK(surfaceExit(World::get(),{0,0,0}));
 
+ // A one-block step down onto an open, dry landing is an exit too.
+ auto ledge=[]{
+  testworld::reset();
+  for(const auto d:std::vector<BlockPos>{{-1,0,0},{0,0,1},{0,0,-1}})
+   for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
+  testworld::put({1,-1,0},"air");
+ };
+ ledge();CHECK(surfaceExit(World::get(),{0,0,0}));
+ const Goal below{Goal::Type::Block,1,-1,0,0};
+ Pathfinder::Budget dryBudget;dryBudget.maxNodes=2048;dryBudget.timeoutMs=dryBudget.failureTimeoutMs=200;
+ const auto stepDown=Pathfinder::calculate({0,0,0},below,dryBudget);
+ CHECK(stepDown&&stepDown->complete&&!stepDown->edges.empty());
+ CHECK(stepDown->edges.front().kind==PathEdge::Kind::Descend);
+ testworld::put({1,-1,0},"water");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,-2,0},"air");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,1,0},"stone");
+ testworld::put({1,2,0},"stone");CHECK(!surfaceExit(World::get(),{0,0,0}));
+
  testworld::reset();auto& coverWorld=World::get();
  testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");
  auto cover=station::clearableTargets(coverWorld,{0,0,0},{});

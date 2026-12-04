@@ -6,6 +6,7 @@
 #include "Terrain14.hpp"
 #include "ReturnRoute.hpp"
 #include "Pathfinder.hpp"
+#include "Settings.hpp"
 #include <cmath>
 #include <limits>
 namespace levibatone::bot {
@@ -25,9 +26,12 @@ inline bool surfaceExit(const World& world,const BlockPos& feet){
  if(!openToSky(world,feet))return false;
  static constexpr BlockPos directions[]={{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};
  for(auto d:directions){
-  for(int rise=0;rise<=1;++rise){
+  for(int rise:{0,1,-1}){
    const BlockPos next{feet.x+d.x,feet.y+rise,feet.z+d.z};
-   if(rise && !world.canWalkThrough({feet.x,feet.y+2,feet.z}))continue;
+   if(rise>0 && !world.canWalkThrough({feet.x,feet.y+2,feet.z}))continue;
+   // On a step down, the player enters the adjacent column before falling.
+   if(rise<0 && (Settings::get().getInt("maxFallHeightNoWater",3)<1 ||
+      !world.canWalkThrough({next.x,feet.y+1,next.z})))continue;
    if(world.canWalkThrough(next) && world.canWalkThrough({next.x,next.y+1,next.z}) &&
       terrain14::fullSupport26(world,{next.x,next.y-1,next.z}) &&
       !terrain14::hazard(world,next) && openToSky(world,next))return true;

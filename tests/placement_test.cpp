@@ -123,6 +123,13 @@ void returnTests(){
  CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
 }
 void stationApproachTests(){
+ testworld::reset();
+ for(auto d:std::vector<BlockPos>{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
+  for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
+ CHECK(openToSky(World::get(),{0,0,0}));
+ CHECK(!surfaceExit(World::get(),{0,0,0}));
+ testworld::reset();CHECK(surfaceExit(World::get(),{0,0,0}));
+
  testworld::reset();auto& coverWorld=World::get();
  testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");
  auto cover=station::clearableTargets(coverWorld,{0,0,0},{});

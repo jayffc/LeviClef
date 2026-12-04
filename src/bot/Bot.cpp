@@ -792,7 +792,7 @@ void Bot::requestPath(sdk::Player *player) {
         return;
     }
     if(mHuntTravelling&&mHuntRequiresSurface){
-        const bool outside=openToSky(World::get(),start);
+        const bool outside=surfaceExit(World::get(),start);
         if(outside!=mHuntSurfaceReady){
             mHuntSurfaceReady=outside;mHuntTravelling=false;mV28Target=nullptr;mV28LastAnimal.reset();
             core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
@@ -1793,8 +1793,8 @@ bool Bot::tickV21Craft(sdk::Player* player){
     if(!mV20Wait||!Settings::get().getBool("v21AutoCraft",true)||mV20Wait->action!="craft")return false;
     auto step=*mV20Wait;auto& w=World::get();bool hud=core::attack::gameplay(),ui=core::attack::uiReady();
     // Client UI pulse is allowed to send input, but must not read player memory on a different thread.
-    if(!player&&(mV21CraftPhase==0||mV21CraftPhase==15||mV21CraftPhase==20||mV21CraftPhase==21))return true;
-    auto fail=[&](const char* why){if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
+    if(!player&&(mV21CraftPhase==0||mV21CraftPhase==15||mV21CraftPhase==17||mV21CraftPhase==20||mV21CraftPhase==21))return true;
+    auto fail=[&](const char* why){if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::attack::releaseUse();core::attack::keyUp();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
     if(mV21CraftPhase<0)return false;
     auto phase=[&](int n){mV21CraftPhase=n;mV21CraftTicks=0;mV24LastUi="craft "+step.item+" phase "+std::to_string(n)+"; "+core::attack::uiStatus();
         if(n!=5&&n!=6)log("V24 "+mV24LastUi);};
@@ -2362,7 +2362,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
     if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return pause("world unavailable");
     const auto feet=feetBlock(feetPosition(player->position()));
     const auto eye=eyePosition(player->position());
-    const bool outside=!profile.surface||openToSky(world,feet);
+    const bool outside=!profile.surface||surfaceExit(world,feet);
     auto walk=[&](const BlockPos& destination,int radius,bool explore=false){
         Goal goal;goal.type=explore?Goal::Type::XZ:Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
         if(goal.isInGoal(feet))return;
@@ -2922,7 +2922,7 @@ void Bot::tickImpl(sdk::Player *player) {
         mReturnSample=0;
         if(World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)){
             const auto feet=feetBlock(feetPosition(player->position()));
-            mReturnRoute.record(feet,player->dimension(),openToSky(World::get(),feet));
+            mReturnRoute.record(feet,player->dimension(),surfaceExit(World::get(),feet));
         }
     }
     if(player&&mMode==Mode::Idle&&mV20Wait){

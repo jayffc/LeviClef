@@ -1446,7 +1446,7 @@ void Bot::resetV20Wait(){
     core::v23::watch(false);mV23CraftNativeWait=0;mV23UiPulseLogged=false;mV24SkipNativeRecipe=false;
     resetV22Smelt();
     if(mV20ClickPhase||mV21CraftPhase>0)core::attack::release();
-    mCraftStockBefore.clear();mCraftRecipeItem.clear();mCraftNoGainRetries=0;mRecoveryStationSeen.reset();
+    mCraftStockBefore.clear();mCraftRecipeItem.clear();mCraftNoGainRetries=0;mCraftReopened=false;mRecoveryStationSeen.reset();
     core::attack::keyUp();mV21CraftPhase=mV21CraftTicks=mV21CraftAttempts=mV21CraftIndex=mV21CraftBefore=0;mV21Query.clear();mV21Station.reset();
     mV20Wait.reset();mV20Expected=mV20Poll=mV20ClickPhase=mV20ClickTicks=0;
 }
@@ -1689,7 +1689,7 @@ bool Bot::beginV21Place(sdk::Player* player,const PlaceTask& requested,const std
         for(auto& d:ds){PlaceTask q{t.target,{t.target.x+d[0],t.target.y+d[1],t.target.z+d[2]},static_cast<std::uint8_t>(d[3])};if(reachable(q)){t=q;found=true;break;}}if(!found)return false;}
     int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==item){slot=i+1;break;}if(!slot)return false;
     mExecutor.reset(player);core::attack::release();if(!core::attack::selectSlot(slot))return false;
-    mV21Place=t;mV21PlaceItem=item;mPlaceProgress.reset();mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
+    mPlaceReselected=false;mV21Place=t;mV21PlaceItem=item;mPlaceProgress.reset();mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
 }
 int Bot::tickV21Place(sdk::Player* player){
     if(!player||!mV21Place)return -1;
@@ -1708,8 +1708,23 @@ int Bot::tickV21Place(sdk::Player* player){
     switch(action){
     case PlacementProgress::Action::Complete:return finish(1);
     case PlacementProgress::Action::Failed:return finish(-1);
-    case PlacementProgress::Action::Press:
+    case PlacementProgress::Action::Press: {
+        std::string error;
+        if (!refreshV13(player,error) || !v13::holding(mV13Inventory,mV21PlaceItem)) {
+            if (!mPlaceReselected && error.empty()) {
+                const auto &bar=mV13Inventory.hotbar;
+                const auto it=std::find(bar.begin(),bar.end(),mV21PlaceItem);
+                if(it!=bar.end() && core::attack::selectSlot(static_cast<int>(it-bar.begin())+1)){
+                    mPlaceReselected=true;
+                    mPlaceProgress.reset();
+                    return 0;
+                }
+            }
+            mPlaceProgress.abort("required placement item not confirmed in hand");
+            return finish(-1);
+        }
         if(!core::attack::pressUse()){mPlaceProgress.abort("placement input unavailable");return finish(-1);}return 0;
+    }
     case PlacementProgress::Action::Release:core::attack::releaseUse();return 0;
     case PlacementProgress::Action::Aim:{
         auto c=sdk::blockCenter(t.click);sdk::Vec3 point{c.x+.46f*(t.target.x-t.click.x),c.y+.46f*(t.target.y-t.click.y),c.z+.46f*(t.target.z-t.click.z)};
@@ -1818,14 +1833,33 @@ bool Bot::tickV21Craft(sdk::Player* player){
         auto desired=v19Aim(w,eye,*mV21Station);if(!desired||!core::actions.applyTurnDelta)return fail("table unreachable");auto a=mV21PlaceAim.tick(rot,*desired);if(a.state==AimController::State::Failed)return fail("table aim failed");if(a.delta.x||a.delta.y)core::actions.applyTurnDelta(player,a.delta);return true;}
     if(mV21CraftPhase==22){core::attack::releaseUse();phase(2);return true;}
     if(mV21CraftPhase==1){core::attack::keyUp();phase(2);return true;}
+    if(mV21CraftPhase==16){
+        core::attack::keyUp();
+        phase(17);
+        return true;
+    }
+    if(mV21CraftPhase==17){
+        if(!player || !hud || mV21CraftTicks<4)return true;
+        core::v23::watch(true);
+        phase(0);
+        return true;
+    }
     if(mV21CraftPhase==2){
         if(!ui||mV21CraftTicks<10)return true;
         // Prefer observed recipe slots, never a guessed index. Native auto-place semantics experimental.
         if(!mV24SkipNativeRecipe){auto action=core::v23::quickMove("recipe_book",mCraftRecipeItem,1);
             if(action==core::v23::Move::Sent){log("Native craft-one requested: "+mCraftRecipeItem+" for goal "+step.item);mV23CraftNativeWait=1;phase(13);return true;}
-            if(action==core::v23::Move::Rejected)return fail("native recipe changed");}
+            if(action==core::v23::Move::NoMatch && mV21CraftTicks>=60 && !mCraftReopened){
+                if(!core::attack::keyDown(27,true))return fail("recipe book close key unavailable");
+                mCraftReopened=true;
+                phase(16);
+                log("Recipe absent after scan; reopening once for "+mCraftRecipeItem);
+                return true;
+            }
+            if(action==core::v23::Move::Rejected)return fail("native recipe request rejected");}
         if(mV21CraftTicks<160)return true;
-        return fail("native recipe not observed; inspect uistatus");
+        const std::string reason="native recipe not observed: "+mCraftRecipeItem;
+        return fail(reason.c_str());
     }
     if(mV21CraftPhase==13){if(mV21CraftTicks<12)return true;if(hud){phase(15);return true;}if(!ui||!core::attack::keyDown(27,true))return fail("close key");phase(14);return true;}
     if(mV21CraftPhase==14){core::attack::keyUp();phase(15);return true;}
@@ -2268,7 +2302,14 @@ bool Bot::tickEating(sdk::Player* player){
             return true;
         }
         const auto current=core::hunger(player);
-        if(!current || *current>14){mEatItem.clear();return false;}
+        const int threshold=(mEatItem=="cooked_chicken" || mEatItem=="cooked_mutton") ? 14 : 12;
+        std::string error;
+        if(!current || *current>threshold || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
+            mEatItem.clear();
+            mV12Selected=false;
+            mHuntWeaponReady=false;
+            return false;
+        }
         if(!core::attack::pressUse()){mEatItem.clear();return false;}
         mEatCooldown=60;mEatHeld=true;mEatTicks=0;return true;
     }

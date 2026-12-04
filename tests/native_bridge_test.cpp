@@ -140,11 +140,18 @@ void testDifferentViewNeverReceivesOldTransfer(){
 }
 void testOpeningRecipeReadiness(){
  setup();View v;
- CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);select(v);
+ CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);
+ pump(v);
  CHECK(quickMove("recipe_book","wood_planks",1)==Move::NoMatch);
- v.slots[{"recipe_book",0}]={"oak_planks",4};v.slots[{"crafting_construction",100}]={"oak_planks",4};
- CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);select(v);
- CHECK(quickMove("recipe_book","wood_planks",1)==Move::Sent&&v.crafts==1);
+ CHECK(v.crafts==0);
+ v.slots[{"recipe_book",19}]={"oak_planks",4};
+ v.slots[{"crafting_construction",119}]={"oak_planks",4};
+ CHECK(quickMove("recipe_book","wood_planks",1)==Move::Unavailable);
+ select(v);select(v);
+ CHECK(v.crafts==0);
+ pump(v);
+ CHECK(quickMove("recipe_book","wood_planks",1)==Move::Sent);
+ CHECK(v.crafts==1 && v.lastCraftIndex==119);
 }
 void testFurnaceCallbackWithoutSelectedInfo(){
  setup(true);View v;v.slots[{"inventory_items",0}]={"raw_iron",4};v.slots[{"furnace_output_items",0}]={"iron_ingot",4};

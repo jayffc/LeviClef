@@ -3,7 +3,11 @@
 #include <array>
 namespace levibatone::bot::v13 {
 struct Slot { std::string item; int count=0; };
-struct Snapshot { std::array<Slot,36> slots{}; int size=0; v12::Hotbar hotbar{}; v12::Stock stock; };
+struct Snapshot { std::array<Slot,36> slots{}; int size=0; int selectedSlot=-1; v12::Hotbar hotbar{}; v12::Stock stock; };
+inline bool holding(const Snapshot& inventory, std::string_view item) {
+ const int slot = inventory.selectedSlot;
+ return slot >= 0 && slot < 9 && inventory.slots[slot].count > 0 && inventory.slots[slot].item == item;
+}
 inline std::string armorKind(std::string_view item){
  for(auto kind:{"helmet","chestplate","leggings","boots"})if(item.ends_with(std::string("_")+kind))return kind;
  return {};

@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.17-dev**.
+This guide describes the experimental development branch through **1.6.18-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 

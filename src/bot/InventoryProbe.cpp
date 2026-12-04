@@ -1,4 +1,5 @@
 #include "InventoryProbe.hpp"
+#include "../core/Hunger.hpp"
 #include <levibatone/sdk/Signatures.hpp>
 #include <cstdint>
 #include <cstdio>
@@ -67,6 +68,12 @@ bool snapshot(const void* player,Snapshot& out,std::string& error){
  if(!m.code(address))return fail("raw name signature unavailable");
  using NameFn=std::string(*)(void*);auto nameFn=reinterpret_cast<NameFn>(address);
  out.size=36;
+ // RC3 saves SelectedInventorySlot and SelectedContainerId from this inventory proxy.
+ int selected = -1;
+ signed char containerId = -1;
+ if(core::supportedMinecraftBase() && m.get(proxy+0x10,selected) && m.get(proxy+0xb0,containerId)
+    && (containerId==0 || containerId==122) && selected>=0 && selected<9)
+     out.selectedSlot=selected;
  for(size_t i=0;i<size;++i){uintptr_t stack=begin+i*0x98;uint8_t valid=0,count=0;
  if(!m.get(stack+0x22,count)||!m.get(stack+0x23,valid)||valid>1)return fail("invalid stack flags");
  if(!valid||!count)continue;

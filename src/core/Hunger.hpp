@@ -13,7 +13,7 @@ namespace levibatone::core {
 
 // The 1.26.60.04_RC3 HUD gets the local player from client vtable slot 31,
 // looks up player.hunger, then reads the current attribute value.
-inline std::optional<int> hunger(sdk::Player *player) {
+inline uintptr_t supportedMinecraftBase() {
     static const uintptr_t base = [] {
         uintptr_t result = 0;
         dl_iterate_phdr([](dl_phdr_info *info, size_t, void *out) {
@@ -30,6 +30,11 @@ inline std::optional<int> hunger(sdk::Player *player) {
         }, &result);
         return result;
     }();
+    return base;
+}
+
+inline std::optional<int> hunger(sdk::Player *player) {
+    const auto base = supportedMinecraftBase();
     if (!base || !player) return {};
     using Lookup = const void *(*)(sdk::Player*, const void*);
     const auto attr = reinterpret_cast<Lookup>(base+0xfdabbfc)(player,reinterpret_cast<const void*>(base+0x141d9e30));

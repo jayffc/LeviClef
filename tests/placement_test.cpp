@@ -14,6 +14,12 @@ using namespace levibatone::bot;
 using Action=PlacementProgress::Action;
 #define CHECK(c) do{if(!(c))throw std::runtime_error(std::string(#c)+" at line "+std::to_string(__LINE__));}while(false)
 void progressTests(){
+ v13::Snapshot bag;
+ bag.slots[8]={"crafting_table",1};
+ for(int slot : {-1,0,9,36}){bag.selectedSlot=slot;CHECK(!v13::holding(bag,"crafting_table"));}
+ bag.selectedSlot=8;CHECK(v13::holding(bag,"crafting_table"));CHECK(!v13::holding(bag,"furnace"));
+ bag.slots[8].count=0;CHECK(!v13::holding(bag,"crafting_table"));
+
  PlacementProgress progress;PlacementProgress::Observation o;
  for(int i=0;i<4;++i)CHECK(progress.tick(o)==Action::Wait);
  CHECK(progress.tick(o)==Action::Aim);o.aligned=true;CHECK(progress.tick(o)==Action::Press);

@@ -172,6 +172,7 @@ private:
     int mV18Elapsed=0, mV18Failures=0;
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
+    bool mPlaceReselected=false;
     bool tickEating(sdk::Player*);
     bool mEatHeld=false;
     AimController mEatAim;
@@ -219,6 +220,7 @@ private:
     void resetV20Wait();
     void tickV20Wait(sdk::Player*);
     v12::Stock mCraftStockBefore;
+    bool mCraftReopened=false;
     int mCraftNoGainRetries=0;
     PickupBudget mPickupBudget;
     int mDropPoll=0;

@@ -44,7 +44,7 @@ struct Request {
  std::uint64_t created=0;
  bool active=false,complete=false;
  Move result=Move::Unavailable;
- int cursor=0,empty=0,validReads=0;
+ int cursor=0,validReads=0;
  std::string samples,readReason;
  bool query=false;int foundCount=0;
  std::uint64_t id=0;
@@ -125,11 +125,10 @@ void service(){
   request.cursor=index+1;
   bot::v13::Slot value;
   if(!readSlot(request.collection,index,value)||value.count<=0){
-   // Match the working V40 opening behavior: retry from zero once the book populates.
-   if(recipe&&++request.empty>=8){request.cursor=limit;break;}
+   // Empty entries can precede populated recipe groups. Resume at the
+   // next index on the next callback when this frame's budget is used.
    continue;
   }
-  request.empty=0;
   if(observed.size()<256)observed.push_back({request.collection,value.item,index,value.count,ms()});
   bool anyFurnaceItem=request.item=="*"&&(request.collection=="furnace_ingredient_items"||request.collection=="furnace_fuel_items"||request.collection=="furnace_output_items");
   if(!anyFurnaceItem&&!matches(request.item,value.item))continue;

@@ -92,3 +92,7 @@ Validation pending for this block.
 - Bot.cpp, InventoryProbe.hpp: after the tool switch settles, verify the actual selected slot when observed before applying mining input. Retain the previous slot-content check for snapshots that do not expose a selected slot; retry boundedly on mismatch or unavailable inventory.
 - Bot.cpp: protect optional food transfers from evicting items if the hotbar fills before it is opened.
 - progression_test.cpp: cover an adequate tool in an unselected slot, an empty selected slot, and the compatibility fallback.
+
+## Movement command validation
+- Bot.cpp, Bot.hpp: validate arguments and load a requested blueprint into a temporary vector before resetting the live movement/supply state. A typo or failed file load no longer stops the previous task immediately.
+- Bot.cpp: match the normalized getToBlock alias and reject extra arguments for commands that cannot use them.

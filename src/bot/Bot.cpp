@@ -448,26 +448,25 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         if (args.size() != 2) return {"usage: plan <item>"};
         return survivalPlan(toLower(args[1]));
     }
-    if ((command == "goto" || command == "mine" || command == "getto" ||
+    if ((command == "goto" || command == "mine" || command == "getto" || command == "gettoblock" ||
          command == "farm" || command == "follow" || command == "build" ||
          command == "explore") && !Settings::get().getBool("v5MoveEnabled", true)) {
         return {"V5: movement locked for diagnostic; check HUD first"};
     }
 
-    if (command == "goto" || command == "mine" || command == "getto" ||
-        command == "farm" || command == "follow" || command == "build" || command == "explore") {
+    const auto beginMovementTask=[&]{
+        mRouteFailures=0;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
         resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
         resetV18Torch();mV18TorchRequested=false;mV18DropPos.reset();mV18PickupChoices.clear();
         mV18Failures=0;mV18FailedOres.clear();
         mV14RouteDig=false;mV14RouteBlocks=0;mV14EdgeDest.reset();
-    mV16Explore=false;mV16PathDelay=0;mV16Visited.clear();mV16AvoidStart.reset();mV16AvoidDest.reset();
+        mV16Explore=false;mV16PathDelay=0;mV16Visited.clear();mV16AvoidStart.reset();mV16AvoidDest.reset();
         core::attack::releaseSlot();core::attack::release(); mV10Pickup.reset(); mV10Finish=false; mV10PressLogged=false;
         mV12Slot=mV12Fight=mV12FightDelay=mV12UiWait=0;mV12FightHeld=false;
         mV12Selected=false;mV12ToolDelay=0;
-    }
+    };
     if (command == "goto") {
-        mRouteFailures = 0;
         if (args.size() < 2) return {"usage: goto <x> [y] <z>"};
         Goal goal;
         goal.type = Goal::Type::Block;
@@ -480,6 +479,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         } else return {"usage: goto <x> [y] <z>"};
         if (goal.x < -30000000 || goal.x > 30000000 || goal.z < -30000000 || goal.z > 30000000 ||
             (goal.type == Goal::Type::Block && (goal.y < -64 || goal.y > 319))) return {"coordinates out of range"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mComputing = false;
@@ -496,13 +496,13 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if (command == "mine") {
-        mRouteFailures = 0;
         if (args.size() < 2 || args.size() > 3) return {"usage: mine <block> [count]"};
         int count = 0;
         if (args.size() == 3 && (!parseInteger(args[2],count) || count < 0 || count > 1000000))
             return {"invalid count (use an integer 0-1000000)"};
         if(mV12AutoTool){auto req=v12::requirement(toLower(args[1]));
             if(req.minimum>0&&v12::choose(mV12Hotbar,req)<0)return {"V12 missing suitable declared "+req.kind+"; try craftplan"};}
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mComputing = false;
@@ -529,8 +529,9 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {"mining " + mMineTarget};
     }
 
-    if (command == "getto" || command == "getToBlock") {
-        if (args.size() < 2) return {"usage: getto <block>"};
+    if (command == "getto" || command == "gettoblock") {
+        if (args.size()!=2) return {"usage: getto <block>"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -549,6 +550,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if (command == "farm") {
+        if(args.size()!=1)return {"usage: farm"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -568,6 +571,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if (command == "follow") {
+        if(args.size()>2)return {"usage: follow [name]"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -586,7 +591,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if (command == "build") {
-        if (args.size() < 2) return {"usage: build <name.mcstructure>"};
+        if (args.size()!=2) return {"usage: build <name.mcstructure|name.litematic>"};
         std::string file = args[1];
         if (file.find(".mcstructure") == std::string::npos &&
             file.find(".litematic") == std::string::npos) {
@@ -594,6 +599,10 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         }
         const auto origin=mV13CommandPlayer?playerFeetBlock(mV13CommandPlayer->position()):std::nullopt;
         if (!origin) return {"build requires a valid local player position"};
+        std::vector<BuildCell> staged;
+        if (!loadBuild(file,*origin,staged))
+            return {"failed to load " + file + " (put it in the mod data folder)"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -603,10 +612,9 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mDirectPlaceTarget.reset();
         mBlacklist.clear();
         mExecutor.reset();
-        if (!loadBuild(file, *origin)) {
-            mMode = Mode::Idle;
-            return {"failed to load " + file + " (put it in the mod data folder)"};
-        }
+        mBuildFile=file;
+        mBuildCells=std::move(staged);
+        mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
         mGoal.reset();
         mMode = Mode::Build;
         log("building " + file + ": " + std::to_string(mBuildCells.size()) + " cells");
@@ -614,6 +622,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if (command == "explore") {
+        if(args.size()!=1)return {"usage: explore"};
+        beginMovementTask();
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -1060,15 +1070,9 @@ void Bot::updateFollowGoal(sdk::Player *player) {
     }
 }
 
-bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
+bool Bot::loadBuild(const std::string &file, const BlockPos &origin,std::vector<BuildCell>& cellsOut) {
     namespace fs = std::filesystem;
-    mBuildCells.clear();
-    mBuildCursor = 0;
-    mBuildPlaced = 0;
-    mBuildBroken = 0;
-    mBuildSkipped = 0;
-    mBuildCooldown = 0;
-    mBuildFile = file;
+    cellsOut.clear();
 
     const fs::path path=mBuildDir/file;
     std::ifstream in(path,std::ios::binary|std::ios::ate);
@@ -1094,13 +1098,13 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
             log("invalid .litematic (gzip/NBT/regions)");
             return false;
         }
-        mBuildCells.reserve(cells.size());
+        cellsOut.reserve(cells.size());
         for (auto &cell : cells) {
-            mBuildCells.push_back({BlockPos{origin.x + cell.pos.x, origin.y + cell.pos.y,
+            cellsOut.push_back({BlockPos{origin.x + cell.pos.x, origin.y + cell.pos.y,
                                             origin.z + cell.pos.z},
                                    cell.name});
         }
-        return !mBuildCells.empty();
+        return !cellsOut.empty();
     }
 
     nbt::Value root;
@@ -1109,20 +1113,20 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
         return false;
     }
     if (!nbt::decodeStructure(root,[&](int x,int y,int z,const std::string& name){
-        mBuildCells.push_back({{origin.x+x,origin.y+y,origin.z+z},name});
+        cellsOut.push_back({{origin.x+x,origin.y+y,origin.z+z},name});
     })) {
         log("invalid structure dimensions, palette or block indices");
         return false;
     }
 
     // Bottom-up, nearest first (Baritone buildInLayers, layerOrder=false).
-    std::sort(mBuildCells.begin(), mBuildCells.end(),
+    std::sort(cellsOut.begin(), cellsOut.end(),
               [](const BuildCell &a, const BuildCell &b) {
                   if (a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
                   if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
                   return a.pos.z < b.pos.z;
               });
-    return !mBuildCells.empty();
+    return !cellsOut.empty();
 }
 
 void Bot::beginDirectPlace(const PlaceTask &task) {

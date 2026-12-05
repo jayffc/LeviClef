@@ -115,7 +115,7 @@ private:
         BlockPos pos;
         std::string name; // full name incl. namespace, or "minecraft:air"
     };
-    bool loadBuild(const std::string &file, const BlockPos &origin);
+    bool loadBuild(const std::string &file, const BlockPos &origin, std::vector<BuildCell>& cellsOut);
     void tickBuild(sdk::Player *player);
     bool tickDirectPlace(sdk::Player *player);
     void beginDirectPlace(const PlaceTask &task);

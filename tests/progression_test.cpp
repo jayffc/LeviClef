@@ -179,8 +179,22 @@ int main(){
  dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
  stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");
+ // A complete End kit does not need gold boots, a bucket, or a diamond tool.
+ v12::Stock lean{{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
+  {"ender_eye",20},{"bow",1},{"arrow",64},{"cooked_beef",16},{"cobbled_deepslate",96},{"cobblestone",32}};
+ assert(v21::next(lean,{},"end_prep",1).action=="have");
+ auto readyPowder=lean;readyPowder["ender_eye"]=12;readyPowder["blaze_rod"]=2;
+ readyPowder["blaze_powder"]=4;readyPowder["ender_pearl"]=8;
+ auto powderCraft=v21::next(readyPowder,{},"end_prep",1,0);
+ assert(powderCraft.action=="craft"&&powderCraft.item=="blaze_powder"&&powderCraft.count==4);
+ readyPowder["ender_pearl"]=0;
+ auto localPearls=v21::next(readyPowder,{},"end_prep",1,0);
+ assert(localPearls.action=="hunt"&&localPearls.item=="ender_pearl"&&localPearls.count==8);
+ readyPowder["ender_pearl"]=8;readyPowder["cooked_beef"]=0;readyPowder.erase("iron_sword");
+ auto secureReturn=v21::next(readyPowder,{},"end_prep",1,1);
+ assert(secureReturn.action=="portal"&&secureReturn.item=="overworld");
  s["cooked_mutton"]=15;
- assert(v21::next(s,h,"end_prep",1).action=="have");
+ assert(v21::next(s,h,"end_prep",1).action=="hunt");
  s["cooked_mutton"]=3;
  assert(v21::next(s,h,"end_prep",1).action=="hunt");
 }

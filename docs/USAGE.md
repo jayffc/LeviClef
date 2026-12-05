@@ -77,6 +77,7 @@ world. It is not a complete worn-equipment report.
 | `!netherprep;` / `!nether;` | Supported Nether supply preparation |
 | `!nethermineprep;` | Nether preparation with an obsidian supply target |
 | `!endprep;` | Supported End supply preparation |
+| `!endprep status;` | Report live End kit counts and the next step without replacing the active task |
 | `!netheriteprep;` | Netherite upgrade material preparation |
 | `!torches on;` / `!torches off;` | Compatibility command: automatic lighting remains disabled |
 | `!torch;` | Queue a single torch placement test while idle |
@@ -134,12 +135,14 @@ quantity. Owned raw meat can be cooked before acquiring a hunting sword.
 
 ### End and netherite
 
-`!endprep;` prepares Nether equipment and food, enters the Nether when needed,
-hunts supported blaze/pearl drops, returns to the Overworld, and requests a total
-of 20 eyes of ender, a diamond sword, bow, 64 arrows and 128 building blocks.
-Hunting is restricted to nearby loaded actors and bounded exploration; fortress
-and warped-forest discovery are not implemented. It can pause without finding
-these resources. Hostile mobs must be enabled to obtain the relevant drops.
+`!endprep;` checks existing eyes, blaze powder and rods before planning a Nether
+trip. It prepares Nether equipment only when more rods are needed. If only pearls
+are missing and you are in the Overworld, it can search there without opening a
+portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow,
+64 arrows, 16 cooked meat portions and 128 suitable blocks (mixed stacks count).
+A diamond sword and gold boots are not required when all Nether ingredients are
+already covered. Hunting still depends on nearby loaded actors; fortress
+navigation is not implemented. Hostile mobs must be enabled for relevant drops.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;

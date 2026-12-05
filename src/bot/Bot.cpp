@@ -442,7 +442,31 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         if(args.size()>2||(args.size()==2&&(!parseInteger(args[1],n)||n<1||n>64)))return {"usage: food [1-64]"};
         return executeCommand("supply food "+std::to_string(n));
     }
-    if(command=="endprep")return executeCommand("supply end_prep 1");
+    if(command=="endprep"){
+        if(args.size()==1)return executeCommand("supply end_prep 1");
+        if(args.size()!=2||args[1]!="status")return {"usage: endprep [status]"};
+        auto* player=mV13CommandPlayer;
+        std::string error;
+        if(!player||!refreshV13(player,error))return {"End prep status: live inventory unavailable"};
+        auto stock=mV13Inventory.stock;
+        for(const auto& [id,count]:mVerifiedArmor)stock[id]=std::max(stock[id],count);
+        const int dimension=player->dimension()?player->dimension()->id():-1;
+        const auto remaining=v21::endIngredients(stock);
+        const auto& active=mSupplySession;
+        std::vector<std::string> result{
+            "End prep: eyes "+std::to_string(v12::quantity(stock,"ender_eye"))+"/20; pearls missing "+
+                std::to_string(remaining.pearlsMissing)+"; rods missing "+
+                std::to_string(std::max(0,remaining.rodsNeeded-v12::quantity(stock,"blaze_rod"))),
+            "Kit: arrows "+std::to_string(v12::quantity(stock,"arrow"))+"/64; meals "+
+                std::to_string(v12::quantity(stock,"cooked_food"))+"/16; building blocks "+std::to_string(v21::buildingStock(stock))+"/128"
+        };
+        if(active.goal=="end_prep"&&active.paused)result.push_back("End prep paused; use resume after checking the last HUD message");
+        const auto next=v21::next(stock,mV12Hotbar,"end_prep",1,dimension);
+        result.push_back(next.action=="have"?"End kit ready":"Inventory forecast: "+next.action+" "+std::to_string(next.count)+" "+next.item);
+        if(active.goal=="end_prep"&&mV20Wait)
+            result.push_back("Active step: "+mV20Wait->action+" "+mV20Wait->item);
+        return result;
+    }
     if(command=="netheriteprep")return executeCommand("supply netherite_prep 1");
     if(command=="progress"){
         if(args.size()!=1)return {"usage: progress"};
@@ -1642,7 +1666,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     auto desc=step.action+" "+std::to_string(step.count)+" "+step.item+(step.station.empty()?"":" @ "+step.station);
     if(step.action=="have"){
         mSupplySession.clear();
-        if(item=="end_prep")return {"End supplies ready: 20 eyes, bow, arrows and building blocks", "Locate stronghold; activateend/enterend operate a nearby existing portal; dragon fight is not automated"};
+        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use strongeye to survey the stronghold; enterend operates a nearby existing portal; dragon fight is not automated"};
         if(item=="netherite_prep")return {"V28 netherite upgrade materials ready, including upgrade template", "Apply diamond gear + template + ingot at smithing table manually"};
         if(item=="food")return {"V28 cooked food reserve ready: "+std::to_string(n)};
         if(item=="nether_prep")return {"V28 Nether supplies ready, including a cooked meat reserve", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};

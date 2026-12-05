@@ -147,3 +147,9 @@ Validation pending for this block.
 ## Optional verified return step
 - `endexit enter` opts into one adjacent step into an already observed active exit. It rechecks the adjacent route live, allows the player to handle any credits, and reports success only after a requested entry is followed by an observed Overworld transition.
 - Host fixtures cover a verified adjacent step, a distant portal, and a blocked entry. Device readiness of the fountain/credits interaction still needs validation.
+
+## End preparation planner
+- End preparation now separates Nether prerequisites from the final End kit. It counts crafted eyes, blaze powder and rods before requiring a trip, hunts remaining pearls in the Overworld when appropriate, and prioritizes return once Nether ingredients are covered.
+- The final kit reuses iron-or-better gear, includes a 16-meal reserve, and totals usable building stocks instead of asking for 128 cobblestone regardless of items already owned.
+- Added regression cases for a complete lean inventory, partially completed eyes, mixed powder/rods, pearls-only needs and return with a depleted kit.
+- Added `endprep status` for inventory progress and the current/next step without interrupting the active task.

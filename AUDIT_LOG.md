@@ -178,3 +178,4 @@ Validation pending for this block.
 - End prep can skip making a diamond pickaxe when a nearby Overworld Nether frame is verified. If no frame is available, the obsidian route still requires the proper pickaxe.
 - Nether travel counts mixed building stacks. The construction stage still checks its specific scaffold materials before building.
 - Host tests compare the same inventory with and without a verified frame.
+- Documented a segmented S20 FE smoke test and added a checkpoint replay from 14 to 20 eyes using owned rods and pearls.

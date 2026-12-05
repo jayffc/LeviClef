@@ -201,6 +201,17 @@ int main(){
  v12::Stock lean{{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
   {"ender_eye",20},{"bow",1},{"arrow",64},{"cooked_beef",16},{"cobbled_deepslate",96},{"cobblestone",32}};
  assert(v21::next(lean,{},"end_prep",1).action=="have");
+ // Replay partial inventory checkpoints: three rods buy exactly six new eyes.
+ // No portal or duplicate batch is allowed after verified resource gains.
+ auto replay=lean;
+ replay["ender_eye"]=14;replay["ender_pearl"]=6;replay["blaze_rod"]=3;
+ auto replayStep=v21::next(replay,h,"end_prep",1,0);
+ assert(replayStep.action=="craft"&&replayStep.item=="blaze_powder"&&replayStep.count==6);
+ replay.erase("blaze_rod");replay["blaze_powder"]=6;
+ replayStep=v21::next(replay,h,"end_prep",1,0);
+ assert(replayStep.action=="craft"&&replayStep.item=="ender_eye"&&replayStep.count==6);
+ replay.erase("blaze_powder");replay.erase("ender_pearl");replay["ender_eye"]=20;
+ assert(v21::next(replay,h,"end_prep",1,0).action=="have");
  assert(!v21::preferGoldBoots("end_prep",0,lean));
  assert(v21::preferGoldBoots("end_prep",1,lean));
  assert(v21::preferGoldBoots("end_prep",0,dimensional)==false); // Rods are owned here.

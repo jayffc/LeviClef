@@ -304,3 +304,22 @@ If a step fails, save the final HUD caption and the matching timestamp from
 `data/diagnostics/events.jsonl`. These checks do not certify an unattended
 new-world run. Fortress navigation, the actual dragon fight, and end-to-end
 device validation remain open.
+
+## End-prep progression smoke test (Android)
+
+Run these on copied single-player worlds and read `!endprep status;` between
+steps. That command is read-only: it should neither replace nor restart a goal.
+
+| Starting state | Expected next evidence |
+| --- | --- |
+| Full final kit with iron gear and mixed suitable blocks, no bucket, gold boots or diamond pickaxe | Reports ready from the Overworld without requesting a Nether trip. |
+| 14 eyes, six pearls and three blaze rods; other kit items already owned | Crafts powder then only the six missing eyes and finishes. |
+| Missing rods, an existing nearby Nether frame and an iron pickaxe | Can reuse the frame instead of gathering diamonds for portal construction; if there is no frame, the obsidian dependency remains. |
+| Arrive in the Nether before the destination chunks load | Does not start hunting before finding an active return portal. A missing bookmark pauses with a clear resume instruction. |
+| Rods covered, no suitable Nether pearl target found within the bounded search | Attempts to return by the recorded portal and continue the pearl hunt in the Overworld. |
+| Early Overworld with a wooden sword and little food | Can hunt passive animals before upgrading to iron. A hostile hunt does not accept the wooden sword. |
+| Hunting sword breaks mid-step | Retains End prep and replans gear before trying combat again. |
+
+Record the before/after owned counts and the last HUD line if a step stalls.
+Local fixture tests and the ARM64 build do not establish that a full End
+preparation run succeeds on the device.

@@ -44,6 +44,18 @@ void terrainTests(){
   CHECK(v12::woodLog(name)&&World::nameMatches(std::string("minecraft:")+name,"wood_log"));
  }
 
+ for(auto name:{"melon_stem","attached_pumpkin_stem","mushroom_stem"}){
+  CHECK(!v12::woodLog(name));CHECK(!World::nameMatches(name,"wood_log"));
+ }
+ CHECK(World::nameMatches("minecraft:stripped_warped_stem","wood_log"));
+ CHECK(!World::nameMatches("minecraft:stripped_spruce_log","spruce_log"));
+ for(auto item:{"diamond","raw_iron","raw_copper","raw_gold"}){
+  auto target=v12::miningTarget(std::string("minecraft:")+item);
+  CHECK(World::nameMatches("minecraft:deepslate_"+target,target));
+  CHECK(!World::nameMatches(std::string("minecraft:")+item+"_block",target));
+  CHECK(v12::miningDrop(target)==item);
+ }
+
  auto& world=World::get();BlockPos feet{0,0,0};testworld::reset();
  auto flat=station::placements(world,feet,{});CHECK(!flat.empty());
  auto first=flat.front().target;auto alternative=station::placements(world,feet,{first});

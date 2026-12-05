@@ -45,3 +45,6 @@ Covered by the host validation suite.
 - InventoryProbe.hpp previously required room to merge every matching hotbar stack, although a single quick-move transfers one source slot. Check capacity for the largest matching single stack.
 - Bot.cpp now rechecks the source count and reserve before each individual drop. Release the drop key on the following update even when the UI callback has no player pointer. Prefer disposing of the smallest eligible stack.
 - Placement tests exercise partial stacks, a full ore stack, a changed source count, loss of the reserve and exclusion of diamonds. Device-level input and pickup remain to be verified.
+
+- The mine command used ore aliases for tool selection but retained a substring query for target selection and an unrelated pickup baseline. Canonicalize diamond and raw-metal aliases at command entry. Integration tests exercise regular/deepslate targeting, reject storage blocks and verify the tracked drop.
+- World.cpp treated all stems as logs and individual species as substrings. Share the wood predicate with inventory planning, exclude crop and mushroom stems, and preserve exact species requests so the observed pickup matches the requested item.

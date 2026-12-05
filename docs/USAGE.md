@@ -182,6 +182,10 @@ armor pieces and replace broken tools while retaining a preparation goal.
 A sent native transfer is not considered proof: inventory/equipment observations
 must confirm the result. These interactions still need real-device testing.
 
+For example, `!mine diamond 1;` searches for regular or deepslate diamond ore
+and tracks diamonds collected. A generic `wood_log` search includes Nether wood
+and stripped logs. A specific `spruce_log` request searches for that exact log.
+
 Before mining a tracked drop, automatic tool mode checks the 36 inventory slots
 for an empty slot or a partial stack of that item. With a full inventory it first
 tries to merge common blocks from the hotbar into existing stacks. If that is

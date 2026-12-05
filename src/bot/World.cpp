@@ -1,4 +1,5 @@
 #include "World.hpp"
+#include "SurvivalTasks.hpp"
 
 #include <algorithm>
 #include <string_view>
@@ -191,7 +192,8 @@ bool World::nameMatches(const std::string &fullName, std::string_view query) {
     // Keep the previous substring matching for generic queries, but treat ore ids exactly.
     std::string_view wanted(query);
     if (wanted.starts_with("minecraft:")) wanted.remove_prefix(10);
-    if (wanted=="wood_log") return view=="log"||view=="log2"||view.ends_with("_log")||view.ends_with("_stem")||view.ends_with("_wood")||view.ends_with("_hyphae");
+    if (wanted=="wood_log") return v12::woodLog(view);
+    if (wanted!="log" && wanted!="log2" && v12::woodLog(wanted)) return view==wanted;
     if(wanted=="furnace")return view=="furnace"||view=="lit_furnace";
     if (wanted=="stone" || wanted=="cobblestone" || wanted=="oak_log" || wanted=="deepslate" ||
         wanted=="obsidian" || wanted=="ancient_debris" || wanted=="crafting_table") return view==wanted;

@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 #include <map>
+#include <utility>
 #include <vector>
 #include <algorithm>
 namespace levibatone::bot::v12 {
@@ -11,7 +12,11 @@ inline std::string normalize(std::string s) {
     if(s.rfind("minecraft:",0)==0)s.erase(0,10);
     return s;
 }
-inline bool woodLog(std::string_view s){return s=="log"||s=="log2"||s.ends_with("_log")||s.ends_with("_stem")||s.ends_with("_wood")||s.ends_with("_hyphae");}
+inline bool woodLog(std::string_view s){
+    if(s.starts_with("stripped_"))s.remove_prefix(9);
+    return s=="log" || s=="log2" || s.ends_with("_log") || s.ends_with("_wood") ||
+           s=="crimson_stem" || s=="warped_stem" || s=="crimson_hyphae" || s=="warped_hyphae";
+}
 inline bool woodPlanks(std::string_view s){return s=="planks"||s.ends_with("_planks");}
 inline int tier(const std::string& s,const std::string& kind) {
     if(s=="wooden_"+kind||s=="golden_"+kind)return 1;
@@ -22,13 +27,17 @@ inline int tier(const std::string& s,const std::string& kind) {
     return 0;
 }
 struct Requirement {std::string kind;int minimum;};
-inline Requirement requirement(std::string block){
-    block=normalize(block);
+inline std::string miningTarget(std::string block){
+    block=normalize(std::move(block));
     // Commands name drops; tool requirements apply to their source blocks.
     if(block=="diamond")block="diamond_ore";
     if(block=="raw_iron")block="iron_ore";
     if(block=="raw_gold")block="gold_ore";
     if(block=="raw_copper")block="copper_ore";
+    return block;
+}
+inline Requirement requirement(std::string block){
+    block=miningTarget(std::move(block));
     if(block.rfind("deepslate_",0)==0)block.erase(0,10);
     if(block=="ancient_debris"||block=="obsidian"||block=="crying_obsidian")return {"pickaxe",4};
     if(block=="diamond_ore"||block=="gold_ore"||block=="redstone_ore"||block=="emerald_ore")return {"pickaxe",3};

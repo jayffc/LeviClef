@@ -504,7 +504,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mPendingPath.reset();
         mComputing = false;
         mMode = Mode::Mine;
-        mMineTarget = toLower(args[1]);
+        mMineTarget = v12::miningTarget(toLower(args[1]));
         mV13Drop.clear();mV13DropBaseline=-1;
         if(mV13Live){
             mV13Drop=v12::miningDrop(mMineTarget);

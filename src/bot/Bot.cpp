@@ -9,6 +9,7 @@
 #include "Ray18.hpp"
 #include "SafeInteger.hpp"
 #include "Mcstructure.hpp"
+#include "StructureFile.hpp"
 #include "BuildPlacement.hpp"
 #include "FarmReplant.hpp"
 #include "UseSafety.hpp"
@@ -593,8 +594,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     if (command == "build") {
         if (args.size()!=2) return {"usage: build <name.mcstructure|name.litematic>"};
         std::string file = args[1];
-        if (file.find(".mcstructure") == std::string::npos &&
-            file.find(".litematic") == std::string::npos) {
+        const auto extension=toLower(std::filesystem::path(file).extension().string());
+        if (extension!=".mcstructure"&&extension!=".litematic") {
             file += ".litematic";
         }
         const auto origin=mV13CommandPlayer?playerFeetBlock(mV13CommandPlayer->position()):std::nullopt;
@@ -1071,28 +1072,15 @@ void Bot::updateFollowGoal(sdk::Player *player) {
 }
 
 bool Bot::loadBuild(const std::string &file, const BlockPos &origin,std::vector<BuildCell>& cellsOut) {
-    namespace fs = std::filesystem;
     cellsOut.clear();
-
-    const fs::path path=mBuildDir/file;
-    std::ifstream in(path,std::ios::binary|std::ios::ate);
-    if (!in) {
-        log("unable to open structure file: "+path.string());
-        return false;
-    }
-    constexpr std::streamoff maxStructureBytes=16*1024*1024;
-    const std::streamoff length=in.tellg();
-    if(length<=0||length>maxStructureBytes) {
-        log("invalid structure file size; maximum is 16 MiB");
-        return false;
-    }
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
-    if(!in.seekg(0)||!in.read(reinterpret_cast<char*>(bytes.data()),length)){
-        log("structure file could not be read completely");
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if(!readStructureFile(mBuildDir,file,bytes,error)){
+        log("Build rejected: "+error);
         return false;
     }
 
-    if (file.find(".litematic") != std::string::npos) {
+    if(toLower(std::filesystem::path(file).extension().string())==".litematic"){
         std::vector<litematic::BlockCell> cells;
         if (!litematic::parse(bytes.data(), bytes.size(), cells)) {
             log("invalid .litematic (gzip/NBT/regions)");

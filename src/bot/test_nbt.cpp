@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "Mcstructure.hpp"
+#include "StructureFile.hpp"
+#include <chrono>
 
 using namespace levibatone::bot::nbt;
 
@@ -86,7 +88,26 @@ static std::vector<std::uint8_t> makeStructure(bool wrapped=true,bool intArray=t
     return b;
 }
 
+static void testStructureFiles(){
+    namespace fs=std::filesystem;
+    using levibatone::bot::readStructureFile;
+    const auto root=fs::temp_directory_path()/("levi-structure-"+std::to_string(
+         std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {fs::path root;~Cleanup(){std::error_code ec;fs::remove_all(root,ec);}} cleanup{root};
+    assert(fs::create_directories(root/"nested"));
+    const auto file=root/"nested"/"example.mcstructure";
+    {std::ofstream stream(file,std::ios::binary);stream<<"test";assert(stream);}
+    std::string error;
+    std::vector<std::uint8_t> bytes;
+    assert(readStructureFile(root,"nested/example.mcstructure",bytes,error,4)&&bytes.size()==4);
+    assert(!readStructureFile(root,"nested/example.mcstructure",bytes,error,3)&&bytes.empty());
+    assert(!readStructureFile(root,file,bytes,error)&&bytes.empty());
+    assert(!readStructureFile(root,"nested",bytes,error));
+    assert(!readStructureFile(root,"missing.mcstructure",bytes,error));
+}
+
 int main() {
+    testStructureFiles();
     Value nullRoot;
     assert(!parseMcstructure(nullptr, 100, nullRoot));
     const auto bytes = makeStructure();

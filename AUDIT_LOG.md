@@ -96,3 +96,7 @@ Validation pending for this block.
 ## Movement command validation
 - Bot.cpp, Bot.hpp: validate arguments and load a requested blueprint into a temporary vector before resetting the live movement/supply state. A typo or failed file load no longer stops the previous task immediately.
 - Bot.cpp: match the normalized getToBlock alias and reject extra arguments for commands that cannot use them.
+
+## Structure file selection
+- Bot.cpp, StructureFile.hpp: open only regular files resolved within the configured structures directory; preserve in-folder subdirectories and enforce the byte cap before allocating. Determine the format from the actual final extension.
+- test_nbt.cpp: cover nested valid files, absolute names, directories, missing files and an over-limit read without retaining bytes from the previous result.

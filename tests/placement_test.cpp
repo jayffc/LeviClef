@@ -282,7 +282,13 @@ void netherPortalTests(){
  testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
  auto site=netherportal::site(world,{0,0,-2});CHECK(site);
  testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
- CHECK(opensInterface("crafting_table")&&opensInterface("red_shulker_box")&&!opensInterface("stone"));
+ CHECK(interceptsFoodUse("crafting_table")&&interceptsFoodUse("red_shulker_box")&&!interceptsFoodUse("stone"));
+ CHECK(interceptsFoodUse("minecraft:oak_trapdoor")&&interceptsFoodUse("fence_gate")&&interceptsFoodUse("stone_button"));
+ CHECK(!permitsFoodUse(false,true,{})&&!permitsFoodUse(true,false,{})&&permitsFoodUse(false,false,{}));
+ const auto corner=v18::ray({.5f,1.5f,.5f},{0.f,45.f},[](BlockPos){return true;});
+ CHECK(!corner.valid&&corner.uncertain);
+ const auto clear=v18::ray({.5f,1.5f,.5f},{0.f,0.f},[](BlockPos){return true;});
+ CHECK(!clear.valid&&!clear.uncertain);
 }
 void endPortalTests(){
  testworld::reset();auto& world=World::get();BlockPos center{0,0,0};

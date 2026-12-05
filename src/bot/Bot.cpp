@@ -2305,11 +2305,14 @@ bool Bot::tickEating(sdk::Player* player){
     if(!mEatHeld){
         if(mEatTicks<5)return true;
         const auto eye=eyePosition(player->position());const auto rotation=player->rotation();auto hit=v19Ray(World::get(),eye,rotation);
-        if(hit.valid&&opensInterface(terrain14::name(World::get(),hit.pos))){
+        const auto safeToEat=[&](const v18::Hit& target){
+            return permitsFoodUse(target.valid,target.uncertain,target.valid?terrain14::name(World::get(),target.pos):std::string_view{});
+        };
+        if(!safeToEat(hit)){
             if(mEatTicks>60){mEatItem.clear();mEatCooldown=100;return true;}
             for(float yaw:{0.f,60.f,-60.f,120.f,-120.f,180.f}){
                 sdk::Vec2 candidate{-15.f,rotation.y+yaw};auto other=v19Ray(World::get(),eye,candidate);
-                if(other.valid&&opensInterface(terrain14::name(World::get(),other.pos)))continue;
+                if(!safeToEat(other))continue;
                 auto aim=mEatAim.tick(rotation,candidate);
                 if(aim.state==AimController::State::Failed||!core::actions.applyTurnDelta){mEatItem.clear();return true;}
                 if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);return true;

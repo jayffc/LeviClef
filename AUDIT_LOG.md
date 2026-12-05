@@ -74,3 +74,8 @@ Validation pending for this block.
 - Bot.cpp, BuildPlacement.hpp: verify the actual held material before placing a blueprint cell or removing a block that would need replacement. Pause on the player's own cell instead of trying to place into the player's body.
 - Bot.cpp: clear the reached build goal so the next distant cell can request a new route.
 - progression_test.cpp: cover namespace normalization, wrong/unknown selected item, and a player occupying the target cell.
+
+## Eating near interactive blocks
+- UseSafety.hpp, Bot.cpp: don't send an automatic food-use press toward a door, trapdoor, gate, button or other known interactable; unknown targets are not admitted.
+- Ray18.hpp: distinguish a clean miss from an ambiguous corner or invalid pose so automatic eating doesn't mistake uncertainty for a clear target.
+- placement_test.cpp: cover common interactables, unknown targets and the distinction between a clear ray and a corner tie.

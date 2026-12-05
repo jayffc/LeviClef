@@ -796,7 +796,7 @@ void Bot::requestPath(sdk::Player *player) {
         return;
     }
     if(mHuntTravelling&&mHuntRequiresSurface){
-        const bool outside=surfaceExit(World::get(),start);
+        const bool outside=keepFoodSurface(World::get(),start,mHuntSurfaceReady);
         if(outside!=mHuntSurfaceReady){
             mHuntSurfaceReady=outside;mHuntTravelling=false;mV28Target=nullptr;mV28LastAnimal.reset();
             core::attack::release();cancelV8Break(true);mDirectBreakTarget.reset();mV14RouteDig=false;
@@ -2379,7 +2379,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
     if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return pause("world unavailable");
     const auto feet=feetBlock(feetPosition(player->position()));
     const auto eye=eyePosition(player->position());
-    const bool outside=!profile.surface||surfaceExit(world,feet);
+    const bool outside=!profile.surface||keepFoodSurface(world,feet,mHuntSurfaceReady);
     auto walk=[&](const BlockPos& destination,int radius,bool explore=false){
         Goal goal;goal.type=explore?Goal::Type::XZ:Goal::Type::Near;goal.x=destination.x;goal.y=destination.y;goal.z=destination.z;goal.radius=radius;
         if(goal.isInGoal(feet))return;

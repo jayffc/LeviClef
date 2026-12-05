@@ -266,6 +266,17 @@ void foodSearchTests(){
  testworld::put({1,-1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
+
+ // A wider, dry-bottomed stream must not turn a verified surface hunt into cave recovery.
+ testworld::reset();
+ for(int x=1;x<=3;++x)for(int z=-2;z<=2;++z)testworld::put({x,0,z},"water");
+ const BlockPos middle{2,0,0};
+ CHECK(!surfaceExit(world,middle));
+ CHECK(keepFoodSurface(world,middle,true)&&!keepFoodSurface(world,middle,false));
+ testworld::put({2,-1,0},"water");CHECK(!keepFoodSurface(world,middle,true));
+ testworld::put({2,-1,0},"stone");testworld::put({2,3,0},"stone");
+ CHECK(!keepFoodSurface(world,middle,true));
+
 }
 void netherPortalTests(){
  testworld::reset();auto& world=World::get();netherportal::Frame frame{{0,0,0},true};

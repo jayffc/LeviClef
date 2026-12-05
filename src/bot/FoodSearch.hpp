@@ -40,6 +40,13 @@ inline bool surfaceExit(const World& world,const BlockPos& feet){
  return false;
 }
 
+// A safe crossing may span more than one block. Do not mistake its middle
+// for a shaft, but only preserve a surface route that was already verified.
+inline bool keepFoodSurface(const World& world,const BlockPos& feet,bool wasOnSurface){
+ if(wasOnSurface&&shallowWater(world,feet))return openToSky(world,feet);
+ return surfaceExit(world,feet);
+}
+
 // Leaves may hide a candidate, but only a clear sight line permits a strike.
 inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body, bool allowLeaves=false) {
  if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||

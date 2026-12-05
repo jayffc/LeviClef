@@ -79,3 +79,7 @@ Validation pending for this block.
 - UseSafety.hpp, Bot.cpp: don't send an automatic food-use press toward a door, trapdoor, gate, button or other known interactable; unknown targets are not admitted.
 - Ray18.hpp: distinguish a clean miss from an ambiguous corner or invalid pose so automatic eating doesn't mistake uncertainty for a clear target.
 - placement_test.cpp: cover common interactables, unknown targets and the distinction between a clear ray and a corner tie.
+
+## Surface hunt across streams
+- FoodSearch.hpp, Bot.cpp: preserve a verified surface route while crossing safe, sky-exposed shallow water even when the middle has no adjacent dry tile. Do not grant surface status on an unverified, covered or deeper crossing.
+- placement_test.cpp: cover the middle of a multi-block stream, covered water and a deeper landing.

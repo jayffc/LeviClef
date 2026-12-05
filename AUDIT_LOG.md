@@ -100,3 +100,7 @@ Validation pending for this block.
 ## Structure file selection
 - Bot.cpp, StructureFile.hpp: open only regular files resolved within the configured structures directory; preserve in-folder subdirectories and enforce the byte cap before allocating. Determine the format from the actual final extension.
 - test_nbt.cpp: cover nested valid files, absolute names, directories, missing files and an over-limit read without retaining bytes from the previous result.
+
+## Progression goal: beat Minecraft
+- Added a passive Eye of Ender survey milestone, inspired by AltoClef's stronghold locator. It samples manually thrown eyes in the Overworld and estimates X/Z only when two separated, forward bearings intersect reliably enough.
+- Added host tests for observation timeout, good bearings, parallel bearings and backward intersections. Live Bedrock eye visibility and the entire stronghold-to-dragon route are not yet device-verified or autonomous.

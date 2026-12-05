@@ -157,6 +157,7 @@ Netherite is optional for beating the game.
 | `!lightnether;` | Ignite a nearby complete ten-obsidian frame using owned flint and steel |
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Attempt to return through a nearby Nether portal |
+| `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
 | `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
 | `!enterend;` | Activate if needed, then attempt entry |
 
@@ -172,7 +173,7 @@ expected destination. End activation requires a complete twelve-frame ring and
 nine actual portal blocks; issued input alone is not completion. Portal locations
 are retained in memory during the current world session, not across restarts.
 Arriving in the Nether without a known or nearby portal may need manual travel.
-The bot does not locate strongholds or fight the dragon yet.
+The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The bot does not yet throw eyes, dig out the portal room or fight the dragon autonomously.
 
 ## 6. Inventory, equipment and workstations
 

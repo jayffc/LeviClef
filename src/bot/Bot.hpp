@@ -21,6 +21,7 @@
 #include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
 #include "EndPortal.hpp"
+#include "StrongholdSurvey.hpp"
 #include "NetherPortal.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
@@ -120,6 +121,9 @@ private:
     bool tickDirectPlace(sdk::Player *player);
     void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
+
+    EyeSurvey mEyeSurvey;
+    void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;
     std::vector<std::string> mCommands;

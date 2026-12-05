@@ -141,6 +141,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
+    mEyeSurvey.cancel();
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
@@ -202,6 +203,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mEyeSurvey={};
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
@@ -275,6 +277,16 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
+    if(command=="strongeye"){
+        if(args.size()==2&&args[1]=="reset"){mEyeSurvey={};return {"Stronghold bearings cleared"};}
+        if(args.size()!=1)return {"usage: strongeye [reset]"};
+        if(!mV13CommandPlayer||!mV13CommandPlayer->dimension()||mV13CommandPlayer->dimension()->id()!=0)
+            return {"Stronghold survey requires the Overworld"};
+        if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty())return {"Stop active tasks before surveying"};
+        if(!sdk::nearbyAvailable())return {"Native eye observation is unavailable"};
+        mEyeSurvey.arm();
+        return {"Eye survey armed: close the panel, stand still, and throw one Eye of Ender manually"};
+    }
     if(command=="resume"){
         if(mSupplySession.goal.empty())return {"no retained supply goal; start a preparation command"};
         const auto goal=mSupplySession.goal;const int count=mSupplySession.count;auto stations=mV36Stations;
@@ -336,7 +348,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
         auto stock=mV13Inventory.stock;for(const auto& [id,count]:mVerifiedArmor)stock[id]=std::max(stock[id],count);
-        std::vector<std::string> lines={"Progression: Nether supplies -> portal -> blaze rods/pearls -> End supplies -> stronghold portal; dragon fight not automated"};
+        std::vector<std::string> lines={"Progression: Nether supplies -> portal -> blaze rods/pearls -> End supplies -> stronghold survey (!strongeye) -> portal; dragon fight not automated"};
         for(const auto& goal:std::vector<std::string>{"food","nether_prep","end_prep","netherite_prep"}){
             auto need=v21::next(stock,mV12Hotbar,goal,goal=="food"?16:1,mV13CommandPlayer->dimension()?mV13CommandPlayer->dimension()->id():-1);
             lines.push_back(goal+": "+need.action+" "+std::to_string(need.count)+" "+need.item);
@@ -2852,6 +2864,39 @@ void Bot::tickV12Input(){
     core::attack::release();
     if(mV12Fight>0){if(!core::attack::press()){stop();log("V12 attack unavailable");return;}mV12FightHeld=true;}
 }
+void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
+    if(!mEyeSurvey.active()||!player||!core::attack::gameplay())return;
+    if(dimension!=0||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()){
+        mEyeSurvey.cancel();
+        return;
+    }
+    // Bedrock 1.26.60 ActorType::EyeOfEnder = 70. Consume positions only.
+    const sdk::NearbyActors eyes(player,{36.f,24.f,36.f},70);
+    const auto anchor=mEyeSurvey.lastPosition().value_or(player->position());
+    std::optional<sdk::Vec3> candidate;
+    const bool tracking=mEyeSurvey.lastPosition().has_value();
+    double best=tracking?16.0:25.0;
+    if(eyes.begin)for(auto it=eyes.begin;it!=eyes.end;++it){
+        if(!it->mActor)continue;
+        const auto pos=static_cast<sdk::Actor*>(it->mActor)->position();
+        if(!usablePlayerPosition(pos))continue;
+        const double dx=double(pos.x)-anchor.x,dy=double(pos.y)-anchor.y,dz=double(pos.z)-anchor.z;
+        const double distance=dx*dx+dy*dy+dz*dz;
+        if(distance<best){best=distance;candidate=pos;}
+    }
+    if(const auto result=mEyeSurvey.tick(candidate)){
+        if(!result->ray){log("No usable Eye of Ender flight observed; try again from an open area");return;}
+        if(result->estimate){
+            log("Estimated stronghold X/Z: "+std::to_string(result->estimate->x)+" "+std::to_string(result->estimate->z)+
+                " (approximate; confirm with another eye)");
+        }else{
+            const auto& ray=*result->ray;
+            log("Eye bearing recorded: X "+std::to_string(ray.dx)+" Z "+std::to_string(ray.dz)+
+                "; step at least 32 blocks to the side and use strongeye again");
+        }
+    }
+}
+
 void Bot::tickImpl(sdk::Player *player) {
     if(player)core::attack::tickSlot();else {core::attack::releaseSlot();core::attack::release();resetV21Combat();}
     // Age out HUD messages on every tick.
@@ -2895,6 +2940,7 @@ void Bot::tickImpl(sdk::Player *player) {
             }
         }
         mLastDimensionId=dimension;
+        tickEyeSurvey(player,dimension);
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }

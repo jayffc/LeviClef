@@ -2,6 +2,7 @@
 #include "bot/MovementClearance.hpp"
 #include "bot/PlayerPosition.hpp"
 #include "bot/Settings.hpp"
+#include "bot/StrongholdSurvey.hpp"
 #include "core/GameActions.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 #include "world_fixture.hpp"
@@ -236,9 +237,37 @@ static void transientTelemetryTests() {
     CHECK(!w.tick()&&!w.neutral());
 }
 
+static void eyeSurveyTests(){
+    const auto first=eyeFlight({0,70,0},{12,74,0});
+    const auto second=eyeFlight({100,70,-64},{100,74,-52});
+    CHECK(first&&second);
+    const auto fix=triangulateEyes(*first,*second);
+    CHECK(fix&&fix->x==100&&fix->z==0);
+    const auto parallel=eyeFlight({0,70,64},{16,76,64});
+    CHECK(parallel&&!triangulateEyes(*first,*parallel));
+    const auto backward=eyeFlight({100,70,-64},{100,74,-76});
+    CHECK(backward&&!triangulateEyes(*first,*backward));
+    CHECK(!eyeFlight({0,70,0},{0,66,0}));
+
+    EyeSurvey survey;
+    auto capture=[&](sdk::Vec3 start,sdk::Vec3 end){
+        survey.arm();CHECK(!survey.tick(start));CHECK(!survey.tick(end));
+        for(int n=0;n<4;++n)CHECK(!survey.tick({}));
+        return survey.tick({});
+    };
+    auto a=capture({0,70,0},{12,74,0});
+    CHECK(a&&a->ray&&!a->estimate&&!survey.active());
+    auto b=capture({100,70,-64},{100,74,-52});
+    CHECK(b&&b->estimate&&b->estimate->x==100&&b->estimate->z==0);
+    survey.arm();
+    for(int n=0;n<239;++n)CHECK(!survey.tick({}));
+    const auto timedOut=survey.tick({});
+    CHECK(timedOut&&!timedOut->ray&&!survey.active());
+}
+
 int main() {
     try {
-        transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

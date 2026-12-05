@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "Smelt22.hpp"
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Executor.hpp"
@@ -259,11 +260,10 @@ private:
     AimController mV28HuntAim;
     void resetV22Smelt();
     int mV36DrainTicks=0;
-    int mV22Phase=0,mV22Ticks=0,mV22Next=0,mV22WaitTicks=0,mV22Before=0;
+    int mV22Phase=0,mV22Ticks=0,mV22WaitTicks=0;
     int mV22Input=0,mV22Fuel=0,mV22Wanted=0,mV22Baseline=0;
-    bool mV22Shift=false;
     std::string mV22Raw,mV22Transfer;
-    v12::Stock mV22StockBefore;
+    v22::TransferSource mV22Source;
     std::optional<BlockPos> mV22Furnace;
     AimController mV22Aim;
     bool tickV21Combat(sdk::Player*);

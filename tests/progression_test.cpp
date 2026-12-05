@@ -3,8 +3,22 @@
 #include "bot/Smelt22.hpp"
 #include "bot/PickupBudget.hpp"
 #include <cassert>
+#include <limits>
+#include <string_view>
 using namespace levibatone::bot;
 int main(){
+ {
+  v22::TransferSource source;
+  source.start(0);assert(std::string_view(source.collection())=="hotbar_items");
+  assert(source.tryOther()&&std::string_view(source.collection())=="inventory_items");
+  assert(!source.tryOther());
+  source.start(17);assert(std::string_view(source.collection())=="inventory_items");
+  assert(source.tryOther()&&std::string_view(source.collection())=="hotbar_items");
+  int sent=0;while(auto request=v22::fuelRequest(17,sent)){assert(request==1);sent+=request;}
+  assert(sent==3);
+  assert(v22::fuelFor(0)==0&&v22::fuelFor(64)==8);
+  assert(v22::fuelFor(std::numeric_limits<int>::max())==268435456);
+ }
  {
   PickupBudget budget;budget.attempts=8;budget.cuts=3;
   int inventoryReads=0;

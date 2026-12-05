@@ -1891,9 +1891,9 @@ void Bot::resetV22Smelt(){
     mFurnaceContextRetries=0;
     mV36DrainTicks=0;
     if(mV22Phase>0)core::attack::release();
-    mV22Phase=mV22Ticks=mV22Next=mV22WaitTicks=mV22Before=0;
-    mV22Input=mV22Fuel=mV22Wanted=mV22Baseline=0;mV22Shift=false;
-    mV22Raw.clear();mV22Transfer.clear();mV22StockBefore.clear();mV22Furnace.reset();mV22Aim.resetTarget();
+    mV22Phase=mV22Ticks=mV22WaitTicks=0;
+    mV22Input=mV22Fuel=mV22Wanted=mV22Baseline=0;
+    mV22Raw.clear();mV22Transfer.clear();mV22Source={};mV22Furnace.reset();mV22Aim.resetTarget();
 }
 bool Bot::tickV22Smelt(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="smelt")return false;
@@ -1905,14 +1905,19 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     auto phase=[&](int n){mV22Phase=n;mV22Ticks=0;mV24LastUi="V37 smelt "+step.item+" phase "+std::to_string(n);};
     auto read=[&](){std::string err;return player&&refreshV13(player,err);};
     auto count=[&](const std::string& id){return v12::quantity(mV13Inventory.stock,id);};
-    auto sourceClick=[&](const std::string& id,int next){
-        int i=v22::slot(mV13Inventory,id);if(i<0)return false;
-        mV22StockBefore=mV13Inventory.stock;mV22Transfer=id;
-        int amount=id=="coal"?v22::fuelFor(mV22Wanted)-mV22Fuel:mV22Wanted-mV22Input;
-        auto a=core::v23::quickMove(i<9?"hotbar_items":"inventory_items",id,std::clamp(amount,1,64));
-        if(a==core::v23::Move::Sent){phase(next);log("V23 native furnace transfer requested: "+id);return true;}
-        if(a==core::v23::Move::Rejected)return false;
-        return false;
+    auto sourceClick=[&](const std::string& id,int next,int amount){
+        if(mV22Transfer!=id){
+            mV22Transfer=id;
+            mV22Source.start(v22::slot(mV13Inventory,id));
+        }
+        const auto action=core::v23::quickMove(mV22Source.collection(),id,std::clamp(amount,1,64));
+        if(action==core::v23::Move::Sent){phase(next);log("V23 native furnace transfer requested: "+id);return 1;}
+        if(action==core::v23::Move::Rejected)return -1;
+        if(action==core::v23::Move::NoMatch){
+            if(!mV22Source.tryOther())return -1;
+            mV22Ticks=0;
+        }
+        return 0;
     };
     auto furnaceName=[&](const BlockPos& p){auto n=terrain14::name(w,p);return n=="furnace"||n=="lit_furnace";};
     if(mV22Phase==0){
@@ -1980,8 +1985,13 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     if(mV22Phase==5||mV22Phase==7){
         if(mV22Ticks<8)return true;
         if(mV22Phase==5&&mV22Input>=mV22Wanted){phase(7);return true;}
-        if(mV22Phase==7&&mV22Fuel>=v22::fuelFor(mV22Wanted)){log("V22 furnace loaded; waiting for "+std::to_string(mV22Wanted)+" "+step.item);phase(10);return true;}
-        bool ore=mV22Phase==5;if(!sourceClick(ore?mV22Raw:"coal",ore?6:8)&&mV22Ticks>60)return fail("native ingredient transfer not serviced; furnace paused");return true;
+        const int fuel=v22::fuelRequest(mV22Wanted,mV22Fuel);
+        if(mV22Phase==7&&!fuel){log("V22 furnace transfers issued; waiting for "+std::to_string(mV22Wanted)+" "+step.item);phase(10);return true;}
+        const bool ore=mV22Phase==5;
+        const auto state=sourceClick(ore?mV22Raw:"coal",ore?6:8,ore?mV22Wanted-mV22Input:fuel);
+        if(state<0)return fail(ore?"native ingredient source empty or rejected":"native fuel source empty or rejected");
+        if(!state&&mV22Ticks>60)return fail("native furnace transfer not serviced");
+        return true;
     }
     if(mV22Phase==6){
         if(mV22Ticks<8)return true;
@@ -1995,7 +2005,7 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         // A coal item can be consumed as soon as the furnace ignites, so an empty
         // fuel slot is not a failed transfer. Require real output before success.
         if(mV22Ticks<8)return true;
-        mV22Fuel=v22::fuelFor(mV22Wanted);phase(7);return true;
+        ++mV22Fuel;phase(7);return true;
     }
     if(mV22Phase==10){
         if(++mV22WaitTicks>=v22::budget(mV22Wanted))return fail("furnace timeout; inspect input, fuel and output");

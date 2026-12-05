@@ -16,7 +16,18 @@ inline int slot(const v13::Snapshot& snap,const std::string& item){
  for(int i=0;i<snap.size&&i<36;++i)if(snap.slots[i].item==item&&snap.slots[i].count>0)return i;
  return -1;
 }
-inline int fuelFor(int n){return (std::max(0,n)+7)/8;}
+inline int fuelFor(int n){n=std::max(0,n);return n/8+(n%8!=0);}
+struct TransferSource {
+ bool hotbar=true, triedOther=false;
+ void start(int inventorySlot){hotbar=inventorySlot<9;triedOther=false;}
+ const char* collection()const{return hotbar?"hotbar_items":"inventory_items";}
+ bool tryOther(){
+  if(triedOther)return false;
+  triedOther=true;hotbar=!hotbar;return true;
+ }
+};
+// Send one coal per operation: the native bridge handles a single stack at a time.
+inline int fuelRequest(int wanted,int sent){return sent<fuelFor(wanted)?1:0;}
 inline int budget(int n){return std::clamp(n,1,64)*200+800;}
 // Pocket GUI profile, in screenshot units. Grid parameters are adjustable.
 inline std::pair<int,int> slotPoint(int i,int x,int y,int dx,int cols,int hy){

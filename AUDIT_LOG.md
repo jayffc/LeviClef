@@ -36,3 +36,7 @@ Validation pending for this block.
 - Bot.cpp, FollowTarget.hpp: require native player classification before using player-only accessors; ignore unusable positions before coordinate conversion.
 - Bot.cpp: drop stale waypoints when a player disappears or the route has no moves, keep the follow session active for reacquisition, and honor the no-target polling delay.
 - nearby_actors_test.cpp: cover absent classifiers, non-player filtering and invalid coordinates.
+
+## Furnace pass
+- Bot.cpp, Smelt22.hpp: the fuel phase previously counted a full batch after issuing one transfer from one stack. Issue one coal per transfer, fall back to the other inventory collection when a stack is exhausted, and still require received output before reporting success.
+- progression_test.cpp: cover fuel split accounting and bounded inventory source fallback.

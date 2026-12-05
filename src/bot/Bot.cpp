@@ -3209,15 +3209,15 @@ void Bot::tickImpl(sdk::Player *player) {
             if(mV12Selected&&mV13Live&&++mToolWatchTicks>=10){
                 mToolWatchTicks=0;std::string error;
                 if(refreshV13(player,error)){
-                    const auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);
-                    if(req.minimum>0&&(mActiveToolSlot<1||v12::tier(mV12Hotbar[mActiveToolSlot-1],req.kind)<req.minimum)){
+                    const auto req=v12::requirement(std::string(terrain14::name(world,target)));
+                    if(req.minimum>0&&(mActiveToolSlot<1||mActiveToolSlot>9||(mV13Inventory.selectedSlot>=0&&mV13Inventory.selectedSlot!=mActiveToolSlot-1)||v12::tier(mV12Hotbar[mActiveToolSlot-1],req.kind)<req.minimum)){
                         core::attack::release();cancelV8Break(true);mV12Selected=false;
                     }
                 }
             }
             if(!mV12Selected){
                 if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
-                auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);int slot=v12::choose(mV12Hotbar,req);
+                auto req=v12::requirement(std::string(terrain14::name(world,target)));int slot=v12::choose(mV12Hotbar,req);
                 if(req.minimum>0&&slot<0){
                     core::attack::release();cancelV8Break(true);mExecutor.pause(player);
                     for(const auto& [id,count]:mV13Inventory.stock){

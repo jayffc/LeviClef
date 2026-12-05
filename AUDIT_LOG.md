@@ -32,3 +32,8 @@ Validation pending for this block.
 - Permit bounded, verified Q-key disposal of a common block stack already in hotbar when merge capacity is exhausted.
 - Require 128 identical blocks elsewhere, verify selected slot, verify exactly one item removed per key press, release the key and abort on unexpected changes.
 - Android drop-key behavior remains unverified on device.
+
+## Baritone-inspired tool validation
+- Mining now derives harvest requirements from the actual target block, rather than a command item alias.
+- Tool monitoring also verifies the actual selected hotbar slot and bounds-checks the recorded slot before reading it.
+- Direct slot swapping and durability need additional ARM64 ABI research. No Windows addresses are used.

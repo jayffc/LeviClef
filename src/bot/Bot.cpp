@@ -1584,6 +1584,31 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
     auto fail=[&](const char* why){core::attack::keyUp();core::v23::watch(false);mV37HotbarItem=item;mV37HotbarPhase=-1;
         mV30LastUiFailure=std::string("V39 hotbar ")+item+": "+why;log(mV30LastUiFailure);return -1;};
     if(mV37HotbarPhase<0)return -1;
+    if(mV37HotbarPhase>=90){
+        if(!player)return 0;
+        if(!core::attack::gameplay())return fail("discard interrupted by screen change");
+        if(++mV37HotbarTicks>400)return fail("discard verification timeout");
+        if(mV37HotbarPhase==90){
+            if(mV37HotbarTicks<5)return 0;
+            std::string error;
+            if(!refreshV13(player,error) || mV13Inventory.selectedSlot!=mDiscardSlot)
+                return fail("discard slot selection not verified");
+            if(mV13Inventory.slots[mDiscardSlot].item!=mV39EvictItem)return fail("discard item changed");
+            if(!core::attack::keyDown('Q'))return fail("drop key unavailable");
+            mV37HotbarPhase=91;return 0;
+        }
+        core::attack::keyUp();
+        if(mV37HotbarPhase==91){mV37HotbarPhase=92;return 0;}
+        std::string error;
+        if(!refreshV13(player,error))return fail("discard inventory unavailable");
+        const auto& slot=mV13Inventory.slots[mDiscardSlot];
+        if(slot.count==mDiscardRemaining)return 0;
+        if(slot.count!=mDiscardRemaining-1 || (slot.count && slot.item!=mV39EvictItem))
+            return fail("unexpected inventory mutation during discard");
+        mDiscardRemaining=slot.count;
+        if(!slot.count){mV37HotbarPhase=0;mV37HotbarTicks=0;mV12Selected=false;return 0;}
+        mV37HotbarPhase=90;return 0;
+    }
     if(mV37HotbarPhase==0){
         if(mEquippingArmor&&mVerifiedArmor.contains(item))return 1;
         std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
@@ -1601,7 +1626,16 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         if(!mEquippingArmor&&!v13::hotbarRoom(mV13Inventory)){
             mV39EvictItem=v13::inventoryRoom(mV13Inventory)
                 ? v13::hotbarSpare(mV13Inventory) : v13::mergeableHotbarStack(mV13Inventory);
-            if(mV39EvictItem.empty())return fail("inventory full: no empty slot or merge capacity for rearrangement");
+            if(mV39EvictItem.empty()){
+                mDiscardSlot=v13::excessBlockSlot(mV13Inventory);
+                if(mDiscardSlot<0)return fail("inventory full: no expendable hotbar block stack");
+                mV39EvictItem=mV13Inventory.slots[mDiscardSlot].item;
+                mDiscardRemaining=mV13Inventory.slots[mDiscardSlot].count;
+                if(!core::attack::selectSlot(mDiscardSlot+1))return fail("discard selection unavailable");
+                mV37HotbarItem=item;mV37HotbarPhase=90;mV37HotbarTicks=0;
+                log("Freeing hotbar by dropping excess "+mV39EvictItem+"; retaining 128 elsewhere");
+                return 0;
+            }
             if(mV39EvictItem.empty())return fail("no valid owned hotbar item to store");
             mV39Evicting=true;
         }

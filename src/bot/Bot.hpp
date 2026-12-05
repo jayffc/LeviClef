@@ -244,6 +244,7 @@ private:
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
     int mV37HotbarPhase=0,mV37HotbarTicks=0;
+    int mDiscardSlot=-1,mDiscardRemaining=0;
     std::string mV37HotbarItem,mV39EvictItem;
     bool mV39Evicting=false;
     v12::Stock mV39HotbarBefore;

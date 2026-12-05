@@ -37,6 +37,18 @@ inline bool inventoryRoom(const Snapshot& s){
  for(int i=9;i<36;++i)if(s.slots[i].count<=0||s.slots[i].item.empty())return true;
  return false;
 }
+inline int excessBlockSlot(const Snapshot& s){
+ if(s.size!=36)return -1;
+ for(int i=0;i<9;++i){
+  const auto& item=s.slots[i].item;
+  if(item!="cobblestone" && item!="cobbled_deepslate" && item!="stone" &&
+     item!="dirt" && item!="netherrack")continue;
+  int elsewhere=0;
+  for(int j=0;j<36;++j)if(j!=i && s.slots[j].item==item)elsewhere+=s.slots[j].count;
+  if(s.slots[i].count>0 && elsewhere>=128)return i;
+ }
+ return -1;
+}
 inline std::string mergeableHotbarStack(const Snapshot& s){
  if(s.size!=36)return {};
  for(int i=0;i<9;++i){

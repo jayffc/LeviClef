@@ -27,3 +27,8 @@ Validation pending for this block.
 
 ## Inventory rearrangement
 - Full inventories previously failed before checking whether common building blocks could merge into existing partial stacks. Allow a verified-capacity merge to free the hotbar. Truly full inventories still require space.
+
+## Full inventory recovery
+- Permit bounded, verified Q-key disposal of a common block stack already in hotbar when merge capacity is exhausted.
+- Require 128 identical blocks elsewhere, verify selected slot, verify exactly one item removed per key press, release the key and abort on unexpected changes.
+- Android drop-key behavior remains unverified on device.

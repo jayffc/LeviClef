@@ -367,8 +367,21 @@ static void activeNetherPortalTests(){
  for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)testworld::put(lit.at(x,y),"portal");
  const auto active=netherportal::findActive(world,{0,1,0});
  CHECK(active&&active->origin==lit.origin&&active->alongX);
+ auto entries=netherportal::entryOptions(world,lit);
+ CHECK(entries.size()==4); // all four lower, cardinal entries
+ for(const auto& entry:entries){
+  CHECK(entry.step.jump&&entry.step.enterPortal&&entry.step.dest.y==entry.stand.y+1);
+  CHECK(entry.stand.x==entry.step.dest.x&&std::abs(entry.stand.z-entry.step.dest.z)==1);
+ }
+ const auto opening=lit.at(1,1);
+ testworld::put({opening.x,opening.y+1,opening.z-1},"stone"); // takeoff overhang
+ testworld::put({opening.x,opening.y-1,opening.z+1},"stone"); // one higher safe side
+ entries=netherportal::entryOptions(world,lit);
+ CHECK(std::none_of(entries.begin(),entries.end(),[&](const auto& e){return e.step.dest==opening&&e.stand.z<opening.z;}));
+ CHECK(std::any_of(entries.begin(),entries.end(),[&](const auto& e){return e.step.dest==opening&&e.stand.z>opening.z&&!e.step.jump;}));
  testworld::put(lit.at(2,3),"air");
  CHECK(!netherportal::findActive(world,{0,1,0}));
+ CHECK(netherportal::entryOptions(world,lit).empty());
 }
 
 static void ringSurveyTests(){

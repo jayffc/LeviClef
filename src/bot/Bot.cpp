@@ -1615,7 +1615,7 @@ bool Bot::nextV18Pickup(sdk::Player* player){
 void Bot::resetV20Wait(){
     mPortalBuildTravelling=false;mPortalBuildMoves=mPortalBuildTicks=0;
     mNetherFrame.reset();mEndCenter.reset();mEndIndex=mEndPhase=mEndTicks=mEndTotal=mEndBefore=mEndMoves=0;
-    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=0;
+    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=mPortalApproachAttempts=0;
     mHuntSurfaceReady=false;mHuntRequiresSurface=true;mFoodRegions.clear();mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
     mHuntRejected.clear();mHuntRecoveries=mHuntEscapeAttempts=0;
     resetStationRecovery();
@@ -1729,7 +1729,6 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             if(requirement.minimum>0&&v12::choose(mV12Hotbar,requirement)<1)continue;
             auto result=executeCommand("mine "+station.second+" 1");
             if(mMode!=Mode::Mine)break;
-            mGoal=Goal{Goal::Type::Block,station.first.x,station.first.y,station.first.z};
             beginDirectBreak(station.first);mRecoveringPortableStation=true;
             mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
             result.push_back("Recovering a nearby portable "+station.second+" before continuing supplies");
@@ -2415,11 +2414,31 @@ bool Bot::tickNetherPortal(sdk::Player* player){
         core::attack::releaseUse();
         if(!mEndEnter){stop();log("Nether portal ignition verified: six portal blocks observed");return true;}
         const auto feet=feetBlock(feetPosition(player->position()));
-        if(distSq(base,feet)>5){if(approachEndFrame(player,base))return true;return fail("active portal entry approach blocked");}
-        auto path=std::make_shared<Path>();path->start=feet;
-        PathEdge enter;enter.dest=frame.at(1,1);enter.kind=PathEdge::Kind::Ascend;enter.jump=true;enter.cost=8;
-        enter.enterPortal=true;path->edges={enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
-        log("Verified active Nether portal; entering and awaiting dimension change");return true;
+        if(feet==frame.at(1,1)||feet==frame.at(2,1)){
+            mExecutor.reset(player);mEndEntering=true;mEndTicks=0;
+            log("Standing inside the verified Nether portal; awaiting dimension change");return true;
+        }
+        auto entries=netherportal::entryOptions(world,frame);
+        for(const auto& entry:entries)if(entry.stand==feet){
+            auto path=std::make_shared<Path>();path->start=feet;path->edges={entry.step};
+            mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
+            log("Verified adjacent Nether portal step; awaiting dimension change");return true;
+        }
+        if(mExecutor.hasPath())return true; // Only a previously checked short approach.
+        if(++mPortalApproachAttempts>4)return fail("portal approach retry limit");
+        std::stable_sort(entries.begin(),entries.end(),[&](const auto& a,const auto& b){
+            return distSq(a.stand,feet)<distSq(b.stand,feet);
+        });
+        int searches=0;
+        for(const auto& entry:entries){
+            if(++searches>6)break;
+            Goal goal{Goal::Type::Block,entry.stand.x,entry.stand.y,entry.stand.z};
+            Pathfinder::Budget budget;budget.maxNodes=512;budget.timeoutMs=budget.failureTimeoutMs=8;
+            auto path=Pathfinder::calculate(feet,goal,budget);
+            if(!path||!station::walkingOnly(*path)||path->edges.size()>24)continue;
+            mExecutor.setPath(path);return true;
+        }
+        return fail("no safe walking route to either portal opening");
     }
     if(mEndPhase==1){
         std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
@@ -3548,6 +3567,11 @@ void Bot::tickImpl(sdk::Player *player) {
     if(mV21Place){int p=tickV21Place(player);if(p==0)return;if(p<0){retryV16Route(player,"V21 place not verified");return;}mV14EdgeDest.reset();log("V21 bridge block verified; replanning");return;}
     if(tickV21Combat(player))return;
     if (mMode == Mode::Mine && mV10Pickup && !mDirectBreakTarget) { tickV10Pickup(player); return; }
+    if(mRecoveringPortableStation&&!mDirectBreakTarget&&!mV26LandingWait){
+        // Do not let the generic mining scanner search for someone else's
+        // station if the optional direct target was invalidated.
+        mV10Finish=true;finishV10Pickup(player,false);return;
+    }
     if(tickV18Torch(player,feet)){mExecutor.pause(player);return;}
     if(mMode==Mode::Idle)return;
     if (mMode == Mode::Mine || mMode == Mode::GotoBlock || mMode == Mode::Farm) {

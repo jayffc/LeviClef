@@ -319,6 +319,10 @@ steps. That command is read-only: it should neither replace nor restart a goal.
 | Rods covered, no suitable Nether pearl target found within the bounded search | Attempts to return by the recorded portal and continue the pearl hunt in the Overworld. |
 | Early Overworld with a wooden sword and little food | Can hunt passive animals before upgrading to iron. A hostile hunt does not accept the wooden sword. |
 | Hunting sword breaks mid-step | Retains End prep and replans gear before trying combat again. |
+| Start `!endprep` from the panel, then close it near a working station or portal | Queues without selecting a recipe or mining until gameplay is active. |
+| Use a crafting table or furnace you placed manually | The bot reuses the station, but leaves it in place after the checkpoint. |
+| Approach one blocked side of an active Nether portal | Uses another reachable adjacent opening without digging or bridging; pauses when no checked route remains. |
+| Step manually through a portal with the goal paused | Releases the previous route and leaves the goal paused until `!resume;`. |
 
 Record the before/after owned counts and the last HUD line if a step stalls.
 Local fixture tests and the ARM64 build do not establish that a full End

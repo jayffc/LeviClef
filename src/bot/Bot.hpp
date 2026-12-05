@@ -217,6 +217,7 @@ private:
     int mPortalWantedDimension=-1,mLastDimensionId=-1;
     std::optional<netherportal::Frame> mNetherFrame;
     bool tickEndPortal(sdk::Player*);
+    bool tickEndExit(sdk::Player*);
     bool approachEndFrame(sdk::Player*,const BlockPos&);
     std::optional<BlockPos> mEndCenter;
     std::array<BlockPos,12> mEndFrames{};

@@ -168,6 +168,7 @@ Netherite is optional for beating the game.
 | `!endaim;` | Turn toward a clear crystal at 8 to 30 blocks; no shooting |
 | `!endaim bow;` | Aim along an approximate full-draw arrow arc; no shots or verified impacts |
 | `!endexit;` | Look for a nearby active exit portal; does not enter or infer a kill |
+| `!endexit enter;` | Take one safe adjacent step into an observed exit and check for the Overworld; never dismiss credits |
 
 Commands require an idle bot and live inventory access. Supply goals use portal
 steps internally and recover portable workstations before leaving. A missing

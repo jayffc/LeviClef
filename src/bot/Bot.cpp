@@ -281,12 +281,19 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if(command=="endexit"){
-        if(args.size()!=1)return {"usage: endexit"};
+        if(args.size()>2||(args.size()==2&&args[1]!="enter"))return {"usage: endexit [enter]"};
         auto* player=mV13CommandPlayer;
         if(!player||!player->dimension()||player->dimension()->id()!=2)return {"Exit survey requires the End"};
         auto& world=World::get();
         const auto feet=playerFeetBlock(player->position());
         if(!feet||!world.refresh(player->dimension()->blockSource()))return {"Exit survey world unavailable"};
+        if(args.size()==2){
+            if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||mCrystalAimActive||
+               !mInventoryRequired.empty()||mV12Fight||mV12Slot)return {"Stop active tasks before entering the exit"};
+            if(!endExitStep(world,*feet))return {"Move to a clear, supported square next to the active exit first"};
+            resetV20Wait();mV20Wait=v12::Need{"portal","end_exit",1,"end_portal"};
+            return {"Exit step queued. Close the mod panel; interact with the credits yourself if shown"};
+        }
         const auto portal=nearbyEndExit(world,*feet);
         if(!portal)return {"No active exit portal observed nearby; this is not a dragon or victory check"};
         return {"Active exit portal observed at "+std::to_string(portal->x)+" "+std::to_string(portal->y)+" "+
@@ -2312,6 +2319,29 @@ bool Bot::tickNetherPortal(sdk::Player* player){
     if(mEndPhase==4){if(mEndTicks>80)return fail("ignition did not produce an observed portal");return true;}
     return fail("invalid ignition state");
 }
+bool Bot::tickEndExit(sdk::Player* player){
+    if(!player)return true;
+    auto* dimension=player->dimension();
+    const int id=dimension?dimension->id():-1;
+    auto finish=[&](const char* reason){mExecutor.reset(player);stop();log(reason);return true;};
+    if(mEndEntering&&id==0)return finish("End exit: Overworld transition verified");
+    if(id>=0&&id!=2)return finish("End exit: unexpected dimension instead of an observed return");
+    if(!core::attack::gameplay()||!dimension)return true; // Never dismiss the credits.
+    if(mEndEntering){
+        if(++mEndTicks>120)return finish("End exit: Overworld transition was not observed");
+        return true;
+    }
+    auto& world=World::get();
+    const auto feet=playerFeetBlock(player->position());
+    if(!feet||!world.refresh(dimension->blockSource()))return finish("End exit: world unavailable");
+    const auto edge=endExitStep(world,*feet);
+    if(!edge)return finish("End exit: verified adjacent entry no longer available");
+    auto path=std::make_shared<Path>();path->start=*feet;path->edges.push_back(*edge);
+    mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
+    log("Taking one verified step into the observed End exit");
+    return true;
+}
+
 bool Bot::tickEndPortal(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="portal"||!player)return false;
     auto fail=[&](const std::string& why){stop();log("End portal paused: "+why);return true;};
@@ -2588,7 +2618,12 @@ bool Bot::tickV28Hunt(sdk::Player* player){
 void Bot::tickV20Wait(sdk::Player* player){
     if(!mV20Wait||!player)return;
     if(mV20Wait->action=="construct"){tickPortalConstruction(player);return;}
-    if(mV20Wait->action=="portal"){if(mV20Wait->item=="nether_portal")tickNetherPortal(player);else tickEndPortal(player);return;}
+    if(mV20Wait->action=="portal"){
+        if(mV20Wait->item=="nether_portal")tickNetherPortal(player);
+        else if(mV20Wait->item=="end_exit")tickEndExit(player);
+        else tickEndPortal(player);
+        return;
+    }
     if(core::attack::gameplay()&&(mStationSeeking||mStationTravelling||mV21CraftPhase<0||mV22Phase<0)){
         std::string error;
         if(refreshV13(player,error)&&mV20Wait->action!="equip"&&v21::satisfied(mV13Inventory.stock,mV12Hotbar,mV20Wait->item,mV20Expected)){completeSupplyCheckpoint(player);return;}

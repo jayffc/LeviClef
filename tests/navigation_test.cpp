@@ -311,6 +311,12 @@ static void endReconTests(){
     CHECK(!nearbyEndExit(world,{0,0,0}));
     testworld::put({3,0,2},"bedrock");
     CHECK(nearbyEndExit(world,{0,0,0})==fountain);
+    CHECK(!endExitStep(world,{0,0,0}));
+    const auto exit=endExitStep(world,{2,0,3});
+    CHECK(exit&&exit->dest==fountain&&exit->enterPortal);
+    testworld::put({3,1,3},"stone");
+    CHECK(!endExitStep(world,{2,0,3}));
+
 
 }
 

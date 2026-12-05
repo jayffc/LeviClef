@@ -143,3 +143,7 @@ Validation pending for this block.
 ## Eye launch camera alignment
 - A queued automatic eye launch first searches for a clear upward camera direction and aligns with bounded input. It cancels if the player moves, no safe orientation is available, or the request expires; it still verifies held eye and inventory reserve immediately before the one press.
 - This removes manual camera alignment on the supported path. The in-game throw and observed eye actor remain device tests.
+
+## Optional verified return step
+- `endexit enter` opts into one adjacent step into an already observed active exit. It rechecks the adjacent route live, allows the player to handle any credits, and reports success only after a requested entry is followed by an observed Overworld transition.
+- Host fixtures cover a verified adjacent step, a distant portal, and a blocked entry. Device readiness of the fountain/credits interaction still needs validation.

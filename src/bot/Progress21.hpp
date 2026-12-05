@@ -24,7 +24,7 @@ inline EndIngredients endIngredients(const v12::Stock& s){
  const int powder=std::max(0,eyes-v12::quantity(s,"blaze_powder"));
  return {eyes,powder,(powder+1)/2,std::max(0,eyes-v12::quantity(s,"ender_pearl"))};
 }
-inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0){
+inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false){
  using P=std::pair<std::string,int>;
  if(dimension<0||dimension>2)return {"unsupported","unknown_dimension",1,""};
  if(goal.starts_with("hunt_")){
@@ -74,7 +74,7 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
   const v12::Need returnHome{"portal","overworld",1,"nether_portal"};
   if(dimension==1){
    // Once Nether loot is in hand, prioritize leaving instead of stopping to regear.
-   if(!stillNeedRods&&!ingredients.pearlsMissing)return returnHome;
+   if(!stillNeedRods&&(!ingredients.pearlsMissing||endPearlsOverworld))return returnHome;
    if(v12::availableTier(h,s,"sword")<3)return returnHome;
    if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
    if(stillNeedRods)return v12::next(s,h,"blaze_rod",ingredients.rodsNeeded);

@@ -390,8 +390,10 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
     if(command=="resume"){
         if(mSupplySession.goal.empty())return {"no retained supply goal; start a preparation command"};
-        const auto goal=mSupplySession.goal;const int count=mSupplySession.count;auto stations=mV36Stations;
+        const auto goal=mSupplySession.goal;const int count=mSupplySession.count;
+        const bool pearlsOverworld=mSupplySession.endPearlsOverworld;auto stations=mV36Stations;
         stop();mV36Stations=std::move(stations);mSupplySession.start(goal,count,256);
+        mSupplySession.endPearlsOverworld=pearlsOverworld;
         return {"Resuming retained supply goal after panel closes: "+goal};
     }
     if(command=="uistatus")return {"V25 "+mV24LastUi,core::attack::uiStatus(),core::v23::status(),core::v23::outputStatus()};
@@ -461,10 +463,14 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
                 std::to_string(v12::quantity(stock,"cooked_food"))+"/16; building blocks "+std::to_string(v21::buildingStock(stock))+"/128"
         };
         if(active.goal=="end_prep"&&active.paused)result.push_back("End prep paused; use resume after checking the last HUD message");
-        const auto next=v21::next(stock,mV12Hotbar,"end_prep",1,dimension);
+        const auto next=v21::next(stock,mV13Inventory.hotbar,"end_prep",1,dimension,active.endPearlsOverworld);
         result.push_back(next.action=="have"?"End kit ready":"Inventory forecast: "+next.action+" "+std::to_string(next.count)+" "+next.item);
-        if(active.goal=="end_prep"&&mV20Wait)
-            result.push_back("Active step: "+mV20Wait->action+" "+mV20Wait->item);
+        if(active.goal=="end_prep"&&mV20Wait){
+            auto label="Active step: "+mV20Wait->action+" "+mV20Wait->item;
+            if((mV20Wait->action=="craft"&&mV21CraftPhase<0)||(mV20Wait->action=="smelt"&&mV22Phase<0))
+                label+=" (paused; acquire the item or use resume)";
+            result.push_back(label);
+        }
         return result;
     }
     if(command=="netheriteprep")return executeCommand("supply netherite_prep 1");
@@ -934,7 +940,7 @@ void Bot::retryV16Route(sdk::Player* player, const std::string& reason, std::opt
         if(!wasExploring){log("V36 unreachable ore skipped; scanning another target");return;}
         if(beginV16Explore(player))return;
     }
-    if(recoverHuntRoute(player,reason))return;
+    if(recoverHuntRoute(player,reason)||fallBackEndPearls(player))return;
     stop();log("V16 route stopped: "+reason+" (retry limit)");
 }
 void Bot::requestPath(sdk::Player *player) {
@@ -1603,7 +1609,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     // Nearby stations are reusable but do not count as an acquired final item.
     if(item=="crafting_table"||item=="furnace")stock[item]=v12::quantity(mV13Inventory.stock,item);
     const int dimension=player&&player->dimension()?player->dimension()->id():-1;
-    auto step=v21::next(stock,mV12Hotbar,item,n,dimension);
+    auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld);
     if(player&&item=="end_prep"&&dimension==1&&step.action=="hunt"){
         auto& world=World::get();
         if(!world.refresh(player->dimension()->blockSource())){
@@ -1722,7 +1728,10 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
         }
         return {"Travelling through an existing Nether portal before continuing "+item};
     }
-    if(step.action!="obtain"&&step.action!="hunt"&&step.action!="craft"&&step.action!="smelt"&&step.action!="equip"&&step.action!="station")return {"V20 unsupported supply step: "+desc};
+    if(step.action!="obtain"&&step.action!="hunt"&&step.action!="craft"&&step.action!="smelt"&&step.action!="equip"&&step.action!="station"){
+        mSupplySession.paused=true;
+        return {"Supply paused: "+desc+"; original goal retained"};
+    }
     if(!mV23NativeTried&&Settings::get().getBool("v23NativeSlots",false)){
         mV23NativeTried=true;log(core::v23::enable()?"V23 native slots ready":"V23 native slots unavailable; using UI fallback");
     }
@@ -2559,13 +2568,27 @@ bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
     mV28Target=nullptr;mV28LastAnimal.reset();mRouteFailures=0;mV28HuntTicks+=40;
     log("Food route rejected; trying another exit or animal: "+reason);return true;
 }
+bool Bot::fallBackEndPearls(sdk::Player* player){
+    if(!player||!player->dimension()||player->dimension()->id()!=1||mSupplySession.goal!="end_prep"||
+       mSupplySession.endPearlsOverworld||!mV20Wait||mV20Wait->action!="hunt"||mV20Wait->item!="ender_pearl"||
+       !mPortalBookmarks[1]||v21::endIngredients(mV13Inventory.stock).rodsNeeded>
+             v12::quantity(mV13Inventory.stock,"blaze_rod"))return false;
+    const int steps=mV19SupplyBatches;
+    stop();mSupplySession.progress(steps);mSupplySession.endPearlsOverworld=true;
+    log("End prep: Nether pearl search exhausted; returning through the recorded portal");
+    return true;
+}
+
 bool Bot::tickV28Hunt(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="hunt")return false;
     if(!core::attack::gameplay()){
         core::attack::release();mExecutor.reset(player);return true;
     }
-    auto pause=[&](const std::string& why){stop();log("V28 hunt paused: "+why);return true;};
-    if(++mV28HuntTicks>2400)return pause("search timeout; move to an area with farm animals and repeat netherprep");
+    auto pause=[&](const std::string& why,bool searchExhausted=false){
+        if(searchExhausted&&fallBackEndPearls(player))return true;
+        stop();log("V28 hunt paused: "+why);return true;
+    };
+    if(++mV28HuntTicks>2400)return pause("search timeout; move near the requested mob and use resume",true);
     if(mV28HuntTicks%20==1){
         std::string error;
         if(!refreshV13(player,error))return pause("inventory unavailable");
@@ -2649,7 +2672,7 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         if(mV28HuntTicks%20!=0)return true;
         if(auto region=mFoodRegions.next(feet)){
             log("No food animals found; exploring another chunk");walk(*region,1,true);
-        }else return pause("no food found within bounded region search");
+        }else return pause("no matching mob found within bounded region search",true);
         return true;
     }
     mV28Target=chosen;mV28LastAnimal=feetBlock(*target);mV28HuntLost=0;
@@ -3285,7 +3308,7 @@ void Bot::tickImpl(sdk::Player *player) {
         failStationRecovery(player,"terrain approach timed out; goal retained");return;
     }
     if(player&&mHuntTravelling&&core::attack::gameplay()&&++mHuntTravelTicks>1200){
-        if(recoverHuntRoute(player,"waypoint timeout"))return;
+        if(recoverHuntRoute(player,"waypoint timeout")||fallBackEndPearls(player))return;
         stop();log("Food route paused: waypoint timeout; parent goal retained");return;
     }
     if(player&&!mInventoryRequired.empty()){

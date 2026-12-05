@@ -274,6 +274,7 @@ private:
     bool tickV21Craft(sdk::Player*);
     bool tickV22Smelt(sdk::Player*);
     bool tickV28Hunt(sdk::Player*);
+    bool fallBackEndPearls(sdk::Player*);
     int mV28HuntTicks=0,mV28HuntLost=0;
     void* mV28Target=nullptr; // identity comparison only; never dereferenced across ticks
     std::optional<BlockPos> mV28LastAnimal;

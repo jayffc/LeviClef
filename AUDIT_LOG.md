@@ -159,3 +159,7 @@ Validation pending for this block.
 - If no Nether return portal is known, retain the End goal and ask for a nearby portal instead of starting an indefinite search for replacement obsidian.
 - Do not block a supply step by attempting to recover a portable furnace without any suitable owned tool. Keep the station tracked until compatible recovery is possible.
 - Starting or resuming an End-prep hunt inside the Nether also requires a verified return bookmark. Prefer that bookmark during the return instead of switching to an unrelated nearby portal.
+
+## End-prep pearl search fallback
+- When a bounded Nether pearl search runs out and blaze supplies are covered, continue the same End-prep goal through the recorded return portal rather than pausing permanently. Other hunts and missing rods keep the original behavior.
+- Retain the pearl route preference across `resume`; display paused crafting/smelting in `endprep status`, and pause unsupported steps instead of retrying them repeatedly.

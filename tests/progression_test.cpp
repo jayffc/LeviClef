@@ -176,6 +176,10 @@ int main(){
  auto stage=v21::next(dimensional,h,"end_prep",1,0);assert(stage.action=="portal"&&stage.item=="nether");
  stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="blaze_rod");
  dimensional["blaze_rod"]=10;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="ender_pearl");
+ const auto fallback=v21::next(dimensional,h,"end_prep",1,1,true);
+ assert(fallback.action=="portal"&&fallback.item=="overworld");
+ auto stillRods=dimensional;stillRods["blaze_rod"]=9;
+ assert(v21::next(stillRods,h,"end_prep",1,1,true).item=="blaze_rod");
  dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
  stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");

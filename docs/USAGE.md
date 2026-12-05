@@ -143,6 +143,9 @@ portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow
 A diamond sword and gold boots are not required when all Nether ingredients are
 already covered. Hunting still depends on nearby loaded actors; fortress
 navigation is not implemented. Hostile mobs must be enabled for relevant drops.
+The bot verifies a return portal before a Nether hunt. If a bounded pearl search
+runs out after securing blaze supplies, it can return and search in the Overworld.
+`!endprep status;` reports the kit and current/forecast step without restarting it.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;

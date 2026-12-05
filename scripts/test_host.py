@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,9 +32,19 @@ def main():
  if not a.no_sanitize:flags+=['-fsanitize=address,undefined']
  compiler=shlex.split(env.get('CXX','c++'))
  results={}
- for name,sources in TARGETS.items():
+ targets=dict(TARGETS)
+ javac=shutil.which('javac')
+ java_home=env.get('JAVA_HOME') or (str(Path(javac).resolve().parents[1]) if javac else '')
+ jni=Path(java_home)/'include' if java_home else None
+ system_jni=next((jni/d for d in ('linux','darwin','win32') if (jni/d/'jni_md.h').is_file()),None) if jni else None
+ if jni and (jni/'jni.h').is_file() and system_jni:
+  targets['input_release']=['tests/input_release_test.cpp','src/core/AttackInput.cpp']
+ else:
+  print('Skipping JNI input test: JDK headers unavailable',flush=True)
+ for name,sources in targets.items():
   binary=directory/name
   target_includes=['-I'+str(ROOT/'tests/navigation_fakes')] if name=='navigation' else []
+  if name=='input_release':target_includes+=['-I'+str(jni),'-I'+str(system_jni)]
   command=compiler+flags+target_includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
   command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
   print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)

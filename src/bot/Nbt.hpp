@@ -53,7 +53,7 @@ struct Value {
 
 class Reader {
 public:
-    Reader(const std::uint8_t *data, std::size_t size) : mData(data), mSize(size) {}
+    Reader(const std::uint8_t *data, std::size_t size) : mData(data), mSize(data ? size : 0) {}
 
     // .mcstructure BED NBT is little-endian; .litematic Java NBT is big-endian.
     void setBigEndian(bool bigEndian) { mBigEndian = bigEndian; }

@@ -88,6 +88,8 @@ static std::vector<std::uint8_t> makeStructure() {
 }
 
 int main() {
+    Value nullRoot;
+    assert(!parseMcstructure(nullptr, 100, nullRoot));
     const auto bytes = makeStructure();
     Value root;
     assert(parseMcstructure(bytes.data(), bytes.size(), root));

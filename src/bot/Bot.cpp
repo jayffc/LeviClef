@@ -340,7 +340,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         if(!sdk::nearbyAvailable())return {"Native eye observation is unavailable"};
         if(args.size()==2){
             mEyeThrowQueued=true;
-            return {"One eye throw queued: hold an Eye of Ender, aim at open sky and close the panel"};
+            mEyeThrowDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
+            return {"One eye throw queued for 20 seconds: hold an Eye of Ender, aim at open sky and close the panel"};
         }
         mEyeSurvey.arm();
         return {"Eye survey armed: close the panel, stand still, and throw one Eye of Ender manually"};
@@ -895,7 +896,7 @@ void Bot::requestPath(sdk::Player *player) {
     budget.maxNodes = std::clamp(Settings::get().getInt("maxNodes", 15000), 16, 512);
     budget.timeoutMs = budget.failureTimeoutMs = 15;
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
-    budget.allowShallowWater=mHuntTravelling&&mHuntSurfaceReady&&mHuntRequiresSurface;
+    budget.allowShallowWater=mStrongholdTravelling||(mHuntTravelling&&mHuntSurfaceReady&&mHuntRequiresSurface);
     if(mHuntTravelling&&mHuntSurfaceReady)budget.digTerrain=false;
     if(mEndTravelling||mPortalBuildTravelling||mStrongholdTravelling)budget.digTerrain=false;
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
@@ -2935,6 +2936,9 @@ void Bot::tickV12Input(){
 }
 void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
     if(mEyeThrowRelease){core::attack::releaseUse();mEyeThrowRelease=false;}
+    if(mEyeThrowQueued&&std::chrono::steady_clock::now()>=mEyeThrowDeadline){
+        mEyeThrowQueued=false;log("Eye throw request expired without using an eye");
+    }
     if((!mEyeSurvey.active()&&!mEyeThrowQueued)||!player||!core::attack::gameplay())return;
     if(dimension!=0||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()){
         mEyeSurvey.cancel();mEyeThrowQueued=false;
@@ -2952,6 +2956,10 @@ void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
         const auto hit=v19Ray(world,eyePosition(player->position()),rotation);
         if(rotation.x>-15.f||hit.valid||hit.uncertain){
             log("Eye throw cancelled: aim up at clear sky; no eye consumed by the bot");return;
+        }
+        const sdk::NearbyActors previousEyes(player,{24.f,18.f,24.f},70);
+        if(previousEyes.begin&&previousEyes.begin!=previousEyes.end){
+            log("Eye throw cancelled: another eye is already nearby");return;
         }
         std::string error;
         if(!refreshV13(player,error)||!v13::holding(mV13Inventory,"ender_eye")||
@@ -3192,7 +3200,9 @@ void Bot::tickImpl(sdk::Player *player) {
 
     if(mMode!=Mode::Idle||mV18TorchRequested||mV18TorchPos){
         auto wet=[](const BlockPos& p){auto c=World::get().classify(p);return c==World::Class::Liquid||c==World::Class::Dangerous;};
-        if((wet(feet)&&!(mHuntTravelling&&mHuntSurfaceReady&&shallowWater(World::get(),feet)))||wet({feet.x,feet.y+1,feet.z})){
+        const bool wetFeet=wet(feet);
+        const bool safeShallow=wetFeet&&(mStrongholdTravelling||(mHuntTravelling&&mHuntSurfaceReady))&&shallowWater(World::get(),feet);
+        if((wetFeet&&!safeShallow)||wet({feet.x,feet.y+1,feet.z})){
             mExecutor.reset(player);stop();log("V14 liquid/hazard at player; manual escape required");return;
         }
     }

@@ -118,3 +118,7 @@ Validation pending for this block.
 ## End reconnaissance
 - Added a read-only `endscout` command for local Ender Dragon and crystal observations. It rejects unusable positions and reports the nearest position instead of declaring victory from an empty actor query.
 - Host checks cover range limits, missing and unusable actors, and nearest-distance selection. Native End actor visibility and combat still need in-game work.
+
+## Stronghold travel and throw bounds
+- Expire queued eye input after 20 seconds and refuse a second launch when another eye is already nearby. This avoids spending an eye long after the original command or confusing two flights.
+- Allow the dry-land walking route to cross verified shallow water without enabling digging, bridging, or deep-water swimming.

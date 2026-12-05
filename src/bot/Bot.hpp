@@ -127,6 +127,7 @@ private:
     std::optional<BlockPos> mSurveyEndCenter;
     void tickEndRingSurvey(sdk::Player*,int dimension);
     bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false;
+    std::chrono::steady_clock::time_point mEyeThrowDeadline{};
     void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;

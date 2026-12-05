@@ -177,7 +177,7 @@ expected destination. End activation requires a complete twelve-frame ring and
 nine actual portal blocks; issued input alone is not completion. Portal locations
 are retained in memory during the current world session, not across restarts.
 Arriving in the Nether without a known or nearby portal may need manual travel.
-The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command submits one verified throw only; it does not retry. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room. The bot does not yet excavate the portal room or fight the dragon autonomously.
+The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command queues one throw for up to 20 seconds and does not retry. It will not throw if an eye is already nearby. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room. The bot does not yet excavate the portal room or fight the dragon autonomously.
 
 ## 6. Inventory, equipment and workstations
 

@@ -87,3 +87,8 @@ Validation pending for this block.
 ## Farm replant validation
 - Bot.cpp, FarmReplant.hpp: recognize farmland by its actual block name even when pathfinding treats it as passable. Replant basic crops only on their verified soil and only with the matching seed or crop in the player's selected slot.
 - placement_test.cpp: cover farmland, soul sand, Bedrock beetroot and skipping unsupported crop placements.
+
+## Mining tool verification
+- Bot.cpp, InventoryProbe.hpp: after the tool switch settles, verify the actual selected slot when observed before applying mining input. Retain the previous slot-content check for snapshots that do not expose a selected slot; retry boundedly on mismatch or unavailable inventory.
+- Bot.cpp: protect optional food transfers from evicting items if the hotbar fills before it is opened.
+- progression_test.cpp: cover an adequate tool in an unselected slot, an empty selected slot, and the compatibility fallback.

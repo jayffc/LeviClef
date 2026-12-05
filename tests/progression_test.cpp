@@ -19,6 +19,15 @@ int main(){
   assert(buildMaterialSelected(inventory,"oak_planks"));
   inventory.selectedSlot=-1;
   assert(!buildMaterialSelected(inventory,"oak_planks"));
+  inventory.slots[0]={"iron_pickaxe",1};
+  const auto ironRequired=v12::requirement("diamond_ore");
+  assert(v13::suitableMiningTool(inventory,1,ironRequired));
+  inventory.selectedSlot=1;
+  assert(!v13::suitableMiningTool(inventory,1,ironRequired));
+  inventory.selectedSlot=0;
+  assert(v13::suitableMiningTool(inventory,1,ironRequired));
+  inventory.slots[0].count=0;
+  assert(!v13::suitableMiningTool(inventory,1,ironRequired));
   assert(buildCellOccupiedByPlayer({2,65,4},{2,64,4}));
   assert(!buildCellOccupiedByPlayer({3,65,4},{2,64,4}));
  }

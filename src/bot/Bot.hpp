@@ -206,7 +206,7 @@ private:
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
     const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
     AimController mEndAim;
-    int mToolWatchTicks=0,mActiveToolSlot=0;
+    int mToolWatchTicks=0,mActiveToolSlot=0,mToolSelectRetries=0;
     std::string mArmorToStore;
     std::string mInventoryRequired;
     v12::Stock mVerifiedArmor;

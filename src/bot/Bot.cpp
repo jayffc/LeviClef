@@ -1340,6 +1340,7 @@ void Bot::beginDirectBreak(const BlockPos &pos) {
     mV26FloorBreak=false;
     mV14RouteDig=false;
     mV12Selected=false;mV12ToolDelay=0;
+    mToolWatchTicks=mActiveToolSlot=mToolSelectRetries=0;
     cancelV8Break(true);
     mV10PressLogged=false;
     mV11Primed=false; mV11StartSeen=false;
@@ -1605,6 +1606,7 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
             mV39HotbarBefore[mArmorToStore]+=1;
         }
         if(!mEquippingArmor&&!v13::hotbarRoom(mV13Inventory)){
+            if(!mEatTransfer.empty()&&mEatTransfer==item)return fail("no empty hotbar slot for an optional meal");
             if(!v13::inventoryRoom(mV13Inventory))return fail("no empty inventory slot for rearrangement");
             mV39EvictItem=v13::hotbarSpare(mV13Inventory);
             if(mV39EvictItem.empty())return fail("no valid owned hotbar item to store");
@@ -3223,14 +3225,21 @@ void Bot::tickImpl(sdk::Player *player) {
             return;
         }
         if((mMode==Mode::Mine||mV14RouteDig)&&mV12AutoTool){
-            if(mV12Selected&&mV13Live&&++mToolWatchTicks>=10){
-                mToolWatchTicks=0;std::string error;
-                if(refreshV13(player,error)){
-                    const auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);
-                    if(req.minimum>0&&(mActiveToolSlot<1||v12::tier(mV12Hotbar[mActiveToolSlot-1],req.kind)<req.minimum)){
-                        core::attack::release();cancelV8Break(true);mV12Selected=false;
-                    }
+            if(mV12Selected&&mV13Live&&mV12ToolDelay==0&&++mToolWatchTicks>=10){
+                mToolWatchTicks=0;
+                const auto req=v12::requirement(mV14RouteDig?std::string(terrain14::name(world,target)):mMineTarget);
+                std::string error;
+                if(req.minimum>0&&!refreshV13(player,error)){
+                    core::attack::release();cancelV8Break(true);
+                    mV11Primed=false;mV11HeldTicks=0;mToolWatchTicks=9;
+                    if(++mToolSelectRetries>=3){stop();log("Mining paused: inventory unavailable while verifying the held tool");}
+                    return;
                 }
+                if(!v13::suitableMiningTool(mV13Inventory,mActiveToolSlot,req)){
+                    core::attack::release();cancelV8Break(true);
+                    mV11Primed=false;mV11HeldTicks=0;mV12Selected=false;
+                    if(++mToolSelectRetries>=3){stop();log("Mining paused: suitable tool not observed in the selected slot");return;}
+                }else mToolSelectRetries=0;
             }
             if(!mV12Selected){
                 if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
@@ -3250,7 +3259,7 @@ void Bot::tickImpl(sdk::Player *player) {
                     return;
                 }
                 if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
-                    log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;}
+                    log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;mToolWatchTicks=9;}
                 if(!mV14RouteDig && mV13Live && !mV13Drop.empty())mV18PickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
                 mV12Selected=true;
             }

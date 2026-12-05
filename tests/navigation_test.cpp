@@ -1,11 +1,13 @@
 #include "bot/Executor.hpp"
 #include "bot/MovementClearance.hpp"
+#include "bot/PlayerPosition.hpp"
 #include "bot/Settings.hpp"
 #include "core/GameActions.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 #include "world_fixture.hpp"
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace levibatone::core { GameActions actions; }
@@ -215,9 +217,28 @@ static void intentionalVerticalMovement() {
     Settings::get().set("allowParkour","false");
 }
 
+static void transientTelemetryTests() {
+    Walker w;
+    auto path=route({0,0,0},{2,0,0},budget());
+    CHECK(path&&path->complete);
+    w.executor.setPath(path);
+    CHECK(!w.tick()&&!w.neutral());
+    w.player.facing.y=std::numeric_limits<float>::quiet_NaN();
+    CHECK(!w.tick()&&w.neutral()&&w.executor.hasPath());
+    w.player.facing.y=0.f;
+    CHECK(!w.tick()&&!w.neutral());
+    w.player.location.x=std::numeric_limits<float>::infinity();
+    CHECK(!w.tick()&&w.neutral()&&w.executor.hasPath());
+    CHECK(!playerFeetBlock(w.player.location));
+    w.at(-.2f,64.f,12.6f);
+    CHECK(playerFeetBlock(w.player.location)==BlockPos{-1,64,12});
+    w.at(.5f,0,.5f);
+    CHECK(!w.tick()&&!w.neutral());
+}
+
 int main() {
     try {
-        budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

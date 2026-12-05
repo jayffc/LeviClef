@@ -134,7 +134,7 @@ private:
     int mFollowRefreshCooldown = 0;
     void *mFollowTarget = nullptr;
     std::string mFollowName;
-    sdk::Vec3 mLastTickPosition{0, 0, 0};
+    std::optional<sdk::Vec3> mLastTickPosition;
     int mExploreTries = 0;
     std::vector<BlockPos> mBlacklist;
     std::optional<BlockPos> mDirectBreakTarget;

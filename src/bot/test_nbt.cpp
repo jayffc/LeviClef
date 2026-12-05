@@ -26,7 +26,7 @@ static void putStr(std::vector<std::uint8_t> &b, const std::string &s) {
 
 // Structure 2x1x2: palette [stone, air], layer0 indices [0, 1, 0, 0],
 // second layer all -1. Origin [10, 64, -20].
-static std::vector<std::uint8_t> makeStructure() {
+static std::vector<std::uint8_t> makeStructure(bool wrapped=true,bool intArray=true,bool secondLayer=true) {
     std::vector<std::uint8_t> b;
     b.push_back(10); // TAG_Compound root
     putStr(b, "");
@@ -47,24 +47,23 @@ static std::vector<std::uint8_t> makeStructure() {
     // "structure" compound
     b.push_back(10);
     putStr(b, "structure");
-    // structure.block_indices compound
-    b.push_back(10);
-    putStr(b, "block_indices");
-    // block_indices.data list of 2 int arrays
-    b.push_back(9); // TAG_List
-    putStr(b, "data");
-    b.push_back(11); // element type: TAG_Int_Array
-    put32(b, 2);
-    // layer 0
-    put32(b, 4);
-    put32(b, 0);
-    put32(b, 1);
-    put32(b, 0);
-    put32(b, 0);
-    // layer 1 (all -1)
-    put32(b, 4);
-    for (int i = 0; i < 4; ++i) put32(b, static_cast<std::uint32_t>(-1));
-    b.push_back(0); // end block_indices
+    if(wrapped){
+        b.push_back(10);
+        putStr(b, "block_indices");
+    }
+    b.push_back(9); // TAG_List of layers
+    putStr(b,wrapped?"data":"block_indices");
+    b.push_back(intArray?11:9); // Bedrock v2 uses int arrays, v1 uses lists of ints.
+    put32(b,secondLayer?2:1);
+    if(!intArray)b.push_back(3);
+    put32(b,4);
+    for(int n:{0,1,0,0})put32(b,n);
+    if(secondLayer){
+        if(!intArray)b.push_back(3);
+        put32(b,4);
+        for(int n=0;n<4;++n)put32(b,static_cast<std::uint32_t>(-1));
+    }
+    if(wrapped)b.push_back(0);
     // structure.palette compound
     b.push_back(10);
     putStr(b, "palette");
@@ -117,6 +116,33 @@ int main() {
     structureTags.erase("palette");
     auto unexpected=[](int,int,int,const std::string&){assert(false);};
     assert(!decodeStructure(standard,unexpected));
+    for(bool intArray:{false,true}){
+        const auto vanilla=makeStructure(false,intArray,!intArray);
+        Value versioned;
+        assert(parseMcstructure(vanilla.data(),vanilla.size(),versioned));
+        int seen=0;
+        assert(decodeStructure(versioned,[&](int x,int y,int z,const std::string& id){
+            if(id=="minecraft:air")assert(x==0&&y==0&&z==1);
+            ++seen;
+        }));
+        assert(seen==4);
+    }
+    auto mutate=[&](bool extra,std::int32_t index){
+        Value invalid=root;
+        auto& obj=std::get<Compound>(invalid.data);
+        auto& structure=std::get<Compound>(obj.at("structure").data);
+        auto& indices=std::get<Compound>(structure.at("block_indices").data);
+        auto& layers=std::get<List>(indices.at("data").data);
+        std::get<List>(layers[extra?1:0].data)[3].data=index;
+        return invalid;
+    };
+    assert(!decodeStructure(mutate(false,3),unexpected));
+    assert(!decodeStructure(mutate(false,-2),unexpected));
+    assert(!decodeStructure(mutate(true,3),unexpected));
+    int sparse=0;
+    assert(decodeStructure(mutate(false,-1),[&](int,int,int,const std::string&){++sparse;}));
+    assert(sparse==3);
+
     Value bad=root;
     std::get<Compound>(bad.data).at("size").data=List(3,Value{std::int32_t{2147483647}});
     assert(!decodeStructure(bad,unexpected));

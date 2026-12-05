@@ -245,6 +245,7 @@ void Bot::onWorldLeft() {
     ++mGeneration;
     mExecutor.reset();
     mLevel = nullptr;
+    mLastTickPosition.reset();
     World::get().refresh(nullptr);
     std::lock_guard lock(mMessageMutex);
     mMessages.clear();
@@ -589,7 +590,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             file.find(".litematic") == std::string::npos) {
             file += ".litematic";
         }
-        BlockPos origin = feetBlock(feetPosition(mLastTickPosition));
+        const auto origin=mV13CommandPlayer?playerFeetBlock(mV13CommandPlayer->position()):std::nullopt;
+        if (!origin) return {"build requires a valid local player position"};
         ++mGeneration;
         mPendingPath.reset();
         mPendingScan.reset();
@@ -599,7 +601,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mDirectPlaceTarget.reset();
         mBlacklist.clear();
         mExecutor.reset();
-        if (!loadBuild(file, origin)) {
+        if (!loadBuild(file, *origin)) {
             mMode = Mode::Idle;
             return {"failed to load " + file + " (put it in the mod data folder)"};
         }
@@ -1066,15 +1068,23 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
     mBuildCooldown = 0;
     mBuildFile = file;
 
-    std::error_code ec;
-    const fs::path path = mBuildDir / file;
-    if (!fs::exists(path, ec)) {
-        log("file not found: " + path.string());
+    const fs::path path=mBuildDir/file;
+    std::ifstream in(path,std::ios::binary|std::ios::ate);
+    if (!in) {
+        log("unable to open structure file: "+path.string());
         return false;
     }
-    std::ifstream in(path, std::ios::binary);
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
+    constexpr std::streamoff maxStructureBytes=16*1024*1024;
+    const std::streamoff length=in.tellg();
+    if(length<=0||length>maxStructureBytes) {
+        log("invalid structure file size; maximum is 16 MiB");
+        return false;
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
+    if(!in.seekg(0)||!in.read(reinterpret_cast<char*>(bytes.data()),length)){
+        log("structure file could not be read completely");
+        return false;
+    }
 
     if (file.find(".litematic") != std::string::npos) {
         std::vector<litematic::BlockCell> cells;
@@ -2830,10 +2840,18 @@ void Bot::tickImpl(sdk::Player *player) {
                         mMessages.end());
     }
 
+    sdk::Vec3 currentPos{};
     if (player) {
         const void *level = player->level();
         if (mLevel && level != mLevel) { onWorldLeft(); return; }
         mLevel = level;
+        currentPos=player->position();
+        if (!usablePlayerPosition(currentPos) || !AimController::finite(player->rotation())) {
+            core::attack::releaseSlot();core::attack::release();
+            cancelV8Break(true);
+            mExecutor.pause(player);
+            return;
+        }
         std::vector<std::string> commands;
         { std::lock_guard lock(mCommandMutex); commands.swap(mCommands); }
         mV13CommandPlayer=player;
@@ -2940,12 +2958,11 @@ void Bot::tickImpl(sdk::Player *player) {
     }
 
     // Teleport / respawn guard: a huge position jump invalidates the path.
-    const sdk::Vec3 currentPos = player->position();
     {
-        const float dx = currentPos.x - mLastTickPosition.x;
-        const float dy = currentPos.y - mLastTickPosition.y;
-        const float dz = currentPos.z - mLastTickPosition.z;
-        if (mLastTickPosition.x != 0 || mLastTickPosition.y != 0 || mLastTickPosition.z != 0) {
+        if (mLastTickPosition) {
+            const float dx=currentPos.x-mLastTickPosition->x;
+            const float dy=currentPos.y-mLastTickPosition->y;
+            const float dz=currentPos.z-mLastTickPosition->z;
             if (dx * dx + dy * dy + dz * dz > 50.0f * 50.0f) {
                 resetV26Landing();log("position jumped, replanning");
                 resetV18Torch();mV18TorchRequested=false;mV18DropPos.reset();mV18PickupChoices.clear();mV10Pickup.reset();if(mV10Finish){stop();return;}

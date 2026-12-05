@@ -40,3 +40,14 @@ Validation pending for this block.
 ## Furnace pass
 - Bot.cpp, Smelt22.hpp: the fuel phase previously counted a full batch after issuing one transfer from one stack. Issue one coal per transfer, fall back to the other inventory collection when a stack is exhausted, and still require received output before reporting success.
 - progression_test.cpp: cover fuel split accounting and bounded inventory source fallback.
+
+## Player telemetry and build origin
+- Executor.cpp, PlayerPosition.hpp: a transient invalid view angle previously wrote non-finite movement. Neutralize input while position or rotation is unusable and resume the route without spending retry ticks.
+- Bot.cpp: reject unusable local telemetry before running queued gameplay steps; clear saved position on world change and stop treating a real origin as a missing sample.
+- Bot.cpp: !build anchors to the live local player position; previously a command issued from idle could use a position from a previous route or the default origin.
+- navigation_test.cpp: reproduce bad telemetry during a route, require neutral input, and verify movement resumes after recovery.
+
+## Bedrock structure decoding
+- Mcstructure.hpp: validate all indices and referenced names before publishing any cell; preserve the valid empty-cell marker and verify the optional second layer without changing the primary-layer build behavior.
+- Bot.cpp: reject empty, oversized and incompletely read structure files before parsing (16 MiB disk-size cap).
+- test_nbt.cpp: cover native Bedrock v1 lists and v2 integer arrays, an omitted secondary layer, and invalid palette references without partial emission.

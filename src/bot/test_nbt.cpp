@@ -179,7 +179,21 @@ int main() {
 
     // Truncated input must fail, not crash.
     Value broken;
+    broken=root;
     assert(!parseMcstructure(bytes.data(), bytes.size() / 2, broken));
+    assert(!broken.isCompound());
+    // The same ordinary structure works at a sufficient value budget but
+    // reaches the limit when its nested regions and arrays share a smaller one.
+    Reader constrained(bytes.data(),bytes.size(),12);
+    assert(!constrained.readRoot(broken) && !broken.isCompound());
+    Reader sufficient(bytes.data(),bytes.size(),80);
+    assert(sufficient.readRoot(broken) && broken.isCompound());
+    std::vector<std::uint8_t> duplicate{10};
+    putStr(duplicate,"");
+    for(int n:{1,2}){duplicate.push_back(3);putStr(duplicate,"size");put32(duplicate,n);}
+    duplicate.push_back(0);
+    assert(!parseMcstructure(duplicate.data(),duplicate.size(),broken));
+    assert(!broken.isCompound());
 
     std::printf("nbt self-check passed\n");
     return 0;

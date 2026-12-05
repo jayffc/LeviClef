@@ -53,7 +53,9 @@ struct Value {
 
 class Reader {
 public:
-    Reader(const std::uint8_t *data, std::size_t size) : mData(data), mSize(data ? size : 0) {}
+    static constexpr std::size_t kDefaultValueBudget=1'000'000;
+    Reader(const std::uint8_t *data, std::size_t size, std::size_t valueBudget=kDefaultValueBudget)
+        : mData(data), mSize(data ? size : 0), mRemainingValues(valueBudget) {}
 
     // .mcstructure BED NBT is little-endian; .litematic Java NBT is big-endian.
     void setBigEndian(bool bigEndian) { mBigEndian = bigEndian; }
@@ -66,6 +68,7 @@ private:
     const std::uint8_t *mData;
     std::size_t mSize;
     std::size_t mPos = 0;
+    std::size_t mRemainingValues;
     bool mBigEndian = false;
 
     bool u8(std::uint8_t &out);
@@ -74,7 +77,7 @@ private:
     bool i64(std::int64_t &out);
     bool f32(float &out);
     bool f64(double &out);
-    bool bytes(std::vector<std::uint8_t> &out, std::size_t count);
+    bool consumeValues(std::size_t count);
     bool string(std::string &out);
     bool readPayload(std::uint8_t type, Value &out, unsigned depth = 0);
 };

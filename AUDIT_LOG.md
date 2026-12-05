@@ -51,3 +51,8 @@ Validation pending for this block.
 - Mcstructure.hpp: validate all indices and referenced names before publishing any cell; preserve the valid empty-cell marker and verify the optional second layer without changing the primary-layer build behavior.
 - Bot.cpp: reject empty, oversized and incompletely read structure files before parsing (16 MiB disk-size cap).
 - test_nbt.cpp: cover native Bedrock v1 lists and v2 integer arrays, an omitted secondary layer, and invalid palette references without partial emission.
+
+## Shared NBT reader
+- Nbt.cpp, Nbt.hpp: apply one decoded-value budget to the entire tree, not just individual arrays; require enough bytes for each list's minimum element width before reserving storage.
+- Nbt.cpp: avoid a redundant temporary byte-array copy, reject duplicate compound keys, and clear old output after a failed root read.
+- test_nbt.cpp: cover a shared budget across a normal nested fixture, duplicate-key rejection and stale output after a failed read.

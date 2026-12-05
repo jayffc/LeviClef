@@ -141,7 +141,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
-    mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
+    mRingSurvey.cancel();mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
@@ -203,7 +203,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
-    mEyeSurvey={};mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
+    mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
@@ -272,11 +272,22 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     std::vector<std::string> feedback;
 
     if (command == "stop" || command == "cancel") {
-        const bool wasActive = mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
+        const bool wasActive = mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
         mSupplySession.clear();stop();
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
+    if(command=="endring"){
+        if(args.size()!=1)return {"usage: endring"};
+        if(!mV13CommandPlayer||!mV13CommandPlayer->dimension()||mV13CommandPlayer->dimension()->id()!=0)
+            return {"End ring survey requires the Overworld"};
+        if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||mEyeSurvey.active()||mEyeThrowQueued||
+           !mInventoryRequired.empty()||mV12Fight||mV12Slot)return {"Stop active tasks before surveying"};
+        const auto feet=playerFeetBlock(mV13CommandPlayer->position());
+        if(!feet)return {"End ring survey requires a valid local player position"};
+        mRingSurvey.start(*feet);
+        return {"Scanning loaded blocks for twelve End portal frames. Close the panel and stay near this spot"};
+    }
     if(command=="strongeye"){
         if(args.size()==2&&args[1]=="reset"){
             mEyeSurvey={};mEyeThrowQueued=false;
@@ -290,7 +301,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             return {"Stronghold survey requires the Overworld"};
         if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||!mInventoryRequired.empty()||mV12Fight||mV12Slot)
             return {"Stop active tasks before surveying"};
-        if(mEyeSurvey.active()||mEyeThrowQueued||mEyeThrowRelease)return {"An eye observation is already active"};
+        if(mRingSurvey.active()||mEyeSurvey.active()||mEyeThrowQueued||mEyeThrowRelease)return {"An eye observation is already active"};
         if(args.size()==2&&args[1]=="go"){
             const auto estimate=mEyeSurvey.estimate();
             if(!estimate)return {"No stronghold estimate yet; survey two throws first"};
@@ -490,7 +501,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     const auto beginMovementTask=[&]{
-        mStrongholdTravelling=false;mEyeSurvey.cancel();mEyeThrowQueued=false;
+        mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
         mRouteFailures=0;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
         resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
@@ -2225,6 +2236,9 @@ bool Bot::tickNetherPortal(sdk::Player* player){
     if(mEndPhase==2){
         auto eye=eyePosition(player->position());auto rotation=player->rotation();auto hit=v19Ray(world,eye,rotation);
         if(mEndTicks>5&&hit.valid&&hit.pos==base&&hit.face==1){
+            std::string error;
+            if(!refreshV13(player,error)||!v13::holding(mV13Inventory,"flint_and_steel"))
+                return fail("held flint and steel could not be verified");
             if(!core::attack::pressUse())return fail("ignition input failed");mEndPhase=3;mEndTicks=0;return true;
         }
         sdk::Vec3 top{base.x+.5f,base.y+.8f,base.z+.5f};auto visible=v19Ray(world,eye,AimController::angles(eye,top));
@@ -2250,10 +2264,12 @@ bool Bot::tickEndPortal(sdk::Player* player){
     }
     if(!player->dimension()||player->dimension()->id()!=0)return fail("End frame activation requires the Overworld");
     if(!mEndCenter){
-        mEndCenter=endportal::find(world,feetBlock(feetPosition(player->position())));
-        if(!mEndCenter)return fail("no complete 12-frame ring within scan radius; move nearer the stronghold portal");
-        mEndFrames=endportal::frames(*mEndCenter);
         const auto feet=feetBlock(feetPosition(player->position()));
+        if(mSurveyEndCenter&&distSq(feet,*mSurveyEndCenter)<=24.*24.&&endportal::ring(world,*mSurveyEndCenter))
+            mEndCenter=mSurveyEndCenter;
+        else mEndCenter=endportal::find(world,feet);
+        if(!mEndCenter)return fail("no complete 12-frame ring nearby; use endring or move nearer the portal room");
+        mEndFrames=endportal::frames(*mEndCenter);
         std::sort(mEndFrames.begin(),mEndFrames.end(),[&](auto a,auto b){return distSq(a,feet)<distSq(b,feet);});
         mEndPhase=1;mEndTicks=0;
     }
@@ -2288,6 +2304,11 @@ bool Bot::tickEndPortal(sdk::Player* player){
         auto eye=eyePosition(player->position());auto rotation=player->rotation();
         auto hit=v19Ray(world,eye,rotation);
         if(mEndTicks>5&&hit.valid&&hit.pos==frame&&hit.face==1){
+            std::string error;
+            if(!refreshV13(player,error)||!v13::holding(mV13Inventory,"ender_eye"))
+                return fail("held Eye of Ender could not be verified");
+            mEndBefore=v12::quantity(mV13Inventory.stock,"ender_eye");
+            mEndOldBlock=world.getBlock(frame);
             if(!core::attack::pressUse())return fail("eye use input failed");mEndPhase=3;mEndTicks=0;return true;
         }
         sdk::Vec3 top{frame.x+.5f,frame.y+.8f,frame.z+.5f};
@@ -2943,6 +2964,24 @@ void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
     }
 }
 
+void Bot::tickEndRingSurvey(sdk::Player* player,int dimension){
+    if(!mRingSurvey.active()||!player||!core::attack::gameplay())return;
+    const auto feet=playerFeetBlock(player->position());
+    auto& world=World::get();
+    if(!feet||dimension!=0||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||
+       distSq(*feet,mRingSurvey.origin())>9.||!world.refresh(player->dimension()->blockSource())){
+        mRingSurvey.cancel();log("End ring survey cancelled: the player or world changed");return;
+    }
+    const auto state=mRingSurvey.tick(world);
+    if(state==endportal::RingSurvey::State::Found){
+        const auto center=*mRingSurvey.result();mSurveyEndCenter=center;
+        log("Verified End portal ring at "+std::to_string(center.x)+" "+std::to_string(center.y)+" "+
+            std::to_string(center.z)+"; approach its room before using enterend");
+    }else if(state==endportal::RingSurvey::State::Exhausted){
+        log("No complete End ring observed in the surveyed loaded blocks");
+    }
+}
+
 void Bot::tickImpl(sdk::Player *player) {
     if(player)core::attack::tickSlot();else {core::attack::releaseSlot();core::attack::release();resetV21Combat();}
     // Age out HUD messages on every tick.
@@ -2988,6 +3027,7 @@ void Bot::tickImpl(sdk::Player *player) {
         mLastDimensionId=dimension;
         tickEyeSurvey(player,dimension);
         if(mEyeThrowRelease)return; // Let the game observe the press before Idle releases it.
+        tickEndRingSurvey(player,dimension);
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }

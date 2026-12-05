@@ -109,3 +109,8 @@ Validation pending for this block.
 - Added a one-shot, opt-in eye throw on clear sky with verified held item and a twelve-eye portal reserve. It does not retry or consume eyes merely because no flight was observed.
 - Stronghold estimates are retained in the world session. The bot can walk to the approximate area without digging or building. The goal ignores Y and stops within twelve blocks on both horizontal axes.
 - Host checks cover the reserve, the horizontal goal and the retained estimate. On-device input, routing, room discovery, and dragon combat remain unverified.
+
+## Portal room survey
+- Added a bounded, read-only `endring` survey below the current area. It checks 128 candidate centers per gameplay tick and saves a room only after observing all twelve frames.
+- Existing activation can reuse a nearby saved center, but only after rechecking the live frames. Missing or unloaded blocks are not treated as proof that a stronghold is absent.
+- Verify the actual held flint and steel or Eye of Ender immediately before portal use, and refresh the End frame/inventory baseline at that point rather than at the earlier selection.

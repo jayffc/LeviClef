@@ -344,4 +344,18 @@ void hotbarTests(){
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+static void ringSurveyTests(){
+ testworld::reset();auto& world=World::get();
+ const BlockPos from{0,3,0},ring{8,-10,-7};
+ for(const auto& p:endportal::frames(ring))testworld::put(p,"end_portal_frame");
+ endportal::RingSurvey survey;survey.start(from);
+ auto reads=testworld::readCount();
+ CHECK(survey.tick(world,64)==endportal::RingSurvey::State::Searching);
+ CHECK(testworld::readCount()-reads<=64);
+ for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
+ CHECK(survey.result()&&*survey.result()==ring);
+ testworld::put(endportal::frames(ring)[0],"air");survey.start(from);
+ for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
+ CHECK(!survey.result()&&survey.tick(world)==endportal::RingSurvey::State::Exhausted);
+}
+int main(){try{ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

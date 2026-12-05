@@ -123,6 +123,9 @@ private:
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
     EyeSurvey mEyeSurvey;
+    endportal::RingSurvey mRingSurvey;
+    std::optional<BlockPos> mSurveyEndCenter;
+    void tickEndRingSurvey(sdk::Player*,int dimension);
     bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false;
     void tickEyeSurvey(sdk::Player*,int dimension);
 

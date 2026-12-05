@@ -143,7 +143,7 @@ void Bot::queueCommand(std::string command) {
 
 void Bot::stop() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
-    mRingSurvey.cancel();mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
+    mRingSurvey.cancel();mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
@@ -206,7 +206,7 @@ void Bot::cancelV8Break(bool callNative) {
 
 void Bot::onWorldLeft() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
-    mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
+    mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
@@ -340,27 +340,36 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
     if(command=="strongeye"){
         if(args.size()==2&&args[1]=="reset"){
-            mEyeSurvey={};mEyeThrowQueued=false;
+            mEyeSurvey={};mEyeThrowQueued=false;mSurveySide=1;
             if(mEyeThrowRelease)core::attack::releaseUse();
             mEyeThrowRelease=false;
             if(mStrongholdTravelling)stop();
             return {"Stronghold survey cleared"};
         }
-        if(args.size()>2||(args.size()==2&&args[1]!="auto"&&args[1]!="go"))return {"usage: strongeye [auto|go|reset]"};
+        if(args.size()>2||(args.size()==2&&args[1]!="auto"&&args[1]!="go"&&args[1]!="next"))return {"usage: strongeye [auto|go|next|reset]"};
         if(!mV13CommandPlayer||!mV13CommandPlayer->dimension()||mV13CommandPlayer->dimension()->id()!=0)
             return {"Stronghold survey requires the Overworld"};
         if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||!mInventoryRequired.empty()||mV12Fight||mV12Slot)
             return {"Stop active tasks before surveying"};
         if(mRingSurvey.active()||mEyeSurvey.active()||mEyeThrowQueued||mEyeThrowRelease)return {"An eye observation is already active"};
-        if(args.size()==2&&args[1]=="go"){
-            const auto estimate=mEyeSurvey.estimate();
-            if(!estimate)return {"No stronghold estimate yet; survey two throws first"};
+        if(args.size()==2&&(args[1]=="go"||args[1]=="next")){
             if(!Settings::get().getBool("v5MoveEnabled",true))return {"Movement is disabled"};
+            const bool lateral=args[1]=="next";
+            std::optional<StrongholdEstimate> target;
+            if(lateral){
+                const auto bearing=mEyeSurvey.bearing();
+                if(!bearing)return {"Observe a first eye before requesting a second survey spot"};
+                target=sidewaysSurveyPoint(*bearing,mSurveySide);
+                if(!target)target=sidewaysSurveyPoint(*bearing,-mSurveySide);
+                mSurveySide=-mSurveySide;
+            }else target=mEyeSurvey.estimate();
+            if(!target)return {lateral?"No survey spot within the world bounds":"No stronghold estimate yet; survey two throws first"};
             mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=mV16PathDelay=0;
             mExecutor.reset(mV13CommandPlayer);
-            mGoal=Goal{Goal::Type::NearXZ,estimate->x,0,estimate->z,12};
-            mMode=Mode::Goto;mStrongholdTravelling=true;
-            return {"Walking toward the estimated stronghold area; no digging or building"};
+            mGoal=Goal{Goal::Type::NearXZ,target->x,0,target->z,lateral?4:12};
+            mMode=Mode::Goto;mStrongholdTravelling=true;mStrongholdLateral=lateral;
+            return {lateral?"Walking to a spot for the second eye; no digging or building":
+                           "Walking toward the estimated stronghold area; no digging or building"};
         }
         if(!sdk::nearbyAvailable())return {"Native eye observation is unavailable"};
         if(args.size()==2){
@@ -2849,7 +2858,8 @@ void Bot::onPathFinished(sdk::Player *player) {
         mRouteFailures=0;log("Hunt waypoint reached; resuming food search");return;
     }
     if (mMode == Mode::Goto) {
-        log(mStrongholdTravelling?"Estimated stronghold area reached; survey again before excavating":"goal reached");
+        log(mStrongholdTravelling?(mStrongholdLateral?"Second survey area reached; use strongeye again":
+            "Estimated stronghold area reached; survey again before excavating"):"goal reached");
         stop();
         return;
     }

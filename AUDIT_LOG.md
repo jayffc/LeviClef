@@ -135,3 +135,7 @@ Validation pending for this block.
 ## End exit evidence
 - Added `endexit` to detect a locally observed active exit portal signature in the End, without treating an End gateway or an absent dragon as a win. A pre-existing portal does not prove a kill in this run.
 - Added fixtures for the gateway, unsupported portal blocks, and observed adjacent portal/bedrock geometry. Real fountain geometry and the credits transition remain device checks.
+
+## Second survey waypoint
+- Added `strongeye next` to walk roughly 64 blocks sideways from the most recent bearing, using the non-destructive approach policy. Repeated requests alternate sides; candidates beyond world bounds are rejected.
+- Host tests cover perpendicular offsets, alternate sides and invalid/border bearings. The second throw remains a separate explicit action.

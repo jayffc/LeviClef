@@ -242,6 +242,12 @@ static void eyeSurveyTests(){
     const auto first=eyeFlight({0,70,0},{12,74,0});
     const auto second=eyeFlight({100,70,-64},{100,74,-52});
     CHECK(first&&second);
+    const auto side=sidewaysSurveyPoint(*first,1);
+    CHECK(side&&side->x==0&&side->z==64);
+    const auto otherSide=sidewaysSurveyPoint(*first,-1);
+    CHECK(otherSide&&otherSide->x==0&&otherSide->z==-64);
+    CHECK(!sidewaysSurveyPoint(EyeRay{29999960,0,0,-1},1));
+    CHECK(!sidewaysSurveyPoint(EyeRay{0,0,0,0},1));
     const auto fix=triangulateEyes(*first,*second);
     CHECK(fix&&fix->x==100&&fix->z==0);
     const auto parallel=eyeFlight({0,70,64},{16,76,64});

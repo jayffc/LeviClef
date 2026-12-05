@@ -32,6 +32,18 @@ inline std::optional<StrongholdEstimate> triangulateEyes(const EyeRay& a,const E
     return StrongholdEstimate{int(std::lround(tx)),int(std::lround(tz))};
 }
 
+// A second reading directly ahead would yield near-parallel bearings.
+inline std::optional<StrongholdEstimate> sidewaysSurveyPoint(const EyeRay& ray,int side){
+    if(side!=1&&side!=-1)return {};
+    const double directionLength=std::hypot(ray.dx,ray.dz);
+    if(!std::isfinite(directionLength)||directionLength<0.5||directionLength>1.5)return {};
+    constexpr double separation=64.;
+    const double x=ray.x-side*separation*ray.dz/directionLength;
+    const double z=ray.z+side*separation*ray.dx/directionLength;
+    if(!std::isfinite(x)||!std::isfinite(z)||std::abs(x)>29999980||std::abs(z)>29999980)return {};
+    return StrongholdEstimate{int(std::lround(x)),int(std::lround(z))};
+}
+
 class EyeSurvey {
 public:
     bool active()const{return armed;}
@@ -39,6 +51,7 @@ public:
     void cancel(){armed=false;first.reset();last.reset();}
     const std::optional<sdk::Vec3>& lastPosition()const{return last;}
     const std::optional<StrongholdEstimate>& estimate()const{return savedEstimate;}
+    const std::optional<EyeRay>& bearing()const{return previous;}
     struct Result { std::optional<EyeRay> ray; std::optional<StrongholdEstimate> estimate; };
     std::optional<Result> tick(std::optional<sdk::Vec3> position){
         if(!armed)return {};

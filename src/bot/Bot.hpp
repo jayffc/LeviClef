@@ -131,8 +131,9 @@ private:
     endportal::RingSurvey mRingSurvey;
     std::optional<BlockPos> mSurveyEndCenter;
     void tickEndRingSurvey(sdk::Player*,int dimension);
-    bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false;
+    bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false,mStrongholdLateral=false;
     std::chrono::steady_clock::time_point mEyeThrowDeadline{};
+    int mSurveySide=1;
     void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;

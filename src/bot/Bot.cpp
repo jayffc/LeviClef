@@ -9,6 +9,7 @@
 #include "Ray18.hpp"
 #include "SafeInteger.hpp"
 #include "Mcstructure.hpp"
+#include "BuildPlacement.hpp"
 #include "UseSafety.hpp"
 #include <exception>
 
@@ -1123,16 +1124,6 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin) {
     return !mBuildCells.empty();
 }
 
-namespace {
-std::string_view buildBlockId(std::string_view id){
-    if(id.starts_with("minecraft:"))id.remove_prefix(10);
-    return id;
-}
-bool sameBuildBlock(std::string_view actual,std::string_view wanted){
-    return buildBlockId(actual)==buildBlockId(wanted);
-}
-}
-
 void Bot::beginDirectPlace(const PlaceTask &task) {
     mDirectPlaceTarget = task;
     mDirectPlaceTicks = 0;
@@ -1176,6 +1167,15 @@ bool Bot::tickDirectPlace(sdk::Player *player) {
     if (mBuildCooldown > 0) --mBuildCooldown;
     void *mode = core::actions.mode();
     auto startBuild = core::actions.startBuild.load(std::memory_order_acquire);
+    if(mBuildCooldown<=0){
+        std::string error;
+        const auto feet=playerFeetBlock(player->position());
+        if(!feet||buildCellOccupiedByPlayer(task.target,*feet)||!Settings::get().getBool("allowPlace")||
+           !refreshV13(player,error)||!buildMaterialSelected(mV13Inventory,mBuildCells[mBuildCursor].name)){
+            mDirectPlaceTarget.reset();mExecutor.pause(player);
+            return true;
+        }
+    }
     if (mExecutor.lookBlock(player, task.click) && mode && startBuild && mBuildCooldown <= 0) {
         startBuild(mode, &task.click, task.face, 0);
         mBuildCooldown = 4;
@@ -1225,8 +1225,22 @@ void Bot::tickBuild(sdk::Player *player) {
         ++mBuildCursor;
         return;
     }
+    const auto feet=playerFeetBlock(player->position());
+    if(!feet||buildCellOccupiedByPlayer(cell.pos,*feet)){
+        mExecutor.pause(player);
+        if(mBuildCooldown<=0){log("Build paused: step away from the target cell");mBuildCooldown=40;}
+        return;
+    }
+    if(!wantsAir&&Settings::get().getBool("allowPlace")){
+        std::string error;
+        if(!refreshV13(player,error)||!buildMaterialSelected(mV13Inventory,cell.name)){
+            mExecutor.pause(player);
+            if(mBuildCooldown<=0){log("Build paused: select "+cell.name+" in the hotbar");mBuildCooldown=40;}
+            return;
+        }
+    }
     if (world.isBreakable(cell.pos)) {
-        if (Settings::get().getBool("allowBreak")) beginDirectBreak(cell.pos);
+        if (Settings::get().getBool("allowBreak")&&(wantsAir||Settings::get().getBool("allowPlace"))) beginDirectBreak(cell.pos);
         else {++mBuildSkipped;++mBuildCursor;}
         return;
     }
@@ -2774,8 +2788,8 @@ void Bot::onPathFinished(sdk::Player *player) {
         mGoal.reset();
         mFollowRefreshCooldown = 0;
     }
-    if (mMode == Mode::Explore) {
-        mGoal.reset(); // onTick picks the next direction
+    if (mMode == Mode::Explore || mMode == Mode::Build) {
+        mGoal.reset(); // Both modes choose fresh waypoints as they advance.
     }
 }
 
@@ -2951,8 +2965,10 @@ void Bot::tickImpl(sdk::Player *player) {
         }
     }
     if(player&&mMode==Mode::Idle&&mV20Wait){
-        if(core::attack::gameplay()&&World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)&&tickV21Combat(player))return;
-        mExecutor.tick(player);tickV20Wait(player);return;
+        const bool gameplay=core::attack::gameplay();
+        if(gameplay&&World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)&&tickV21Combat(player))return;
+        if(gameplay)mExecutor.tick(player);else mExecutor.pause(player);
+        tickV20Wait(player);return;
     }
     if(player&&(mV12Slot||mV12Fight||mV12FightHeld)){tickV12Input();return;}
     if (mMode == Mode::Idle && !mDebugRequested && !mV18TorchRequested && !mV18TorchPos) {

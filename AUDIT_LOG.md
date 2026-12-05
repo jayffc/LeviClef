@@ -69,3 +69,8 @@ Validation pending for this block.
 - Bot.cpp, SurvivalTasks.hpp: prefer food already in the hotbar; do not evict tools for optional meals, invalidate the selected-tool cache when switching to food, and retain the active task if the optional transfer fails.
 - Bot.cpp: pause movement and direct actions behind menus for every navigation mode, after allowing legitimate crafting/furnace UI handling.
 - progression_test.cpp: cover hotbar preference, hunger thresholds and declining a transfer when no free slot is available.
+
+## Blueprint placement
+- Bot.cpp, BuildPlacement.hpp: verify the actual held material before placing a blueprint cell or removing a block that would need replacement. Pause on the player's own cell instead of trying to place into the player's body.
+- Bot.cpp: clear the reached build goal so the next distant cell can request a new route.
+- progression_test.cpp: cover namespace normalization, wrong/unknown selected item, and a player occupying the target cell.

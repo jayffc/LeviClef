@@ -1,12 +1,27 @@
 #include "bot/Progress21.hpp"
 #include "bot/SupplySession.hpp"
 #include "bot/Smelt22.hpp"
+#include "bot/BuildPlacement.hpp"
 #include "bot/PickupBudget.hpp"
 #include <cassert>
 #include <limits>
 #include <string_view>
 using namespace levibatone::bot;
 int main(){
+ {
+  v13::Snapshot inventory;
+  inventory.slots[0]={"stone",3};
+  inventory.slots[1]={"oak_planks",2};
+  inventory.selectedSlot=0;
+  assert(buildMaterialSelected(inventory,"minecraft:stone"));
+  assert(!buildMaterialSelected(inventory,"minecraft:oak_planks"));
+  inventory.selectedSlot=1;
+  assert(buildMaterialSelected(inventory,"oak_planks"));
+  inventory.selectedSlot=-1;
+  assert(!buildMaterialSelected(inventory,"oak_planks"));
+  assert(buildCellOccupiedByPlayer({2,65,4},{2,64,4}));
+  assert(!buildCellOccupiedByPlayer({3,65,4},{2,64,4}));
+ }
  {
   v12::Hotbar hotbar{};
   hotbar[4]="cooked_porkchop";

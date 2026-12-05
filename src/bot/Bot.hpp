@@ -122,7 +122,7 @@ private:
     void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
-    bool mCrystalAimActive=false;
+    bool mCrystalAimActive=false,mCrystalAimBow=false;
     int mCrystalAimTicks=0;
     AimController mCrystalAim;
     std::optional<sdk::Vec3> mCrystalAimAnchor,mCrystalAimTarget;

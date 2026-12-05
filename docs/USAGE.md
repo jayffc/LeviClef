@@ -165,6 +165,7 @@ Netherite is optional for beating the game.
 | `!enterend;` | Activate if needed, then attempt entry |
 | `!endscout;` | Report nearby loaded dragon and crystal observations once in the End; no combat |
 | `!endaim;` | Turn toward a clear crystal at 8 to 30 blocks; no shooting |
+| `!endaim bow;` | Aim along an approximate full-draw arrow arc; no shots or verified impacts |
 
 Commands require an idle bot and live inventory access. Supply goals use portal
 steps internally and recover portable workstations before leaving. A missing

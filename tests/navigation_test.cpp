@@ -288,6 +288,14 @@ static void endReconTests(){
     CHECK(!crystalAimPoint(world,eye,{2.5f,1.f,.5f}));
     testworld::put({6,1,0},"iron_bars");
     CHECK(!crystalAimPoint(world,eye,{12.5f,1.f,.5f}));
+    testworld::reset();
+    const sdk::Vec3 bowEye{.5f,1.9f,.5f},bowTarget{20.5f,1.9f,.5f};
+    const auto aim=crystalBowAim(world,bowEye,bowTarget);
+    CHECK(aim&&aim->x<0.f&&aim->y==-90.f);
+    testworld::put({10,2,0},"stone");
+    CHECK(huntSight(world,bowEye,bowTarget));
+    CHECK(!crystalBowAim(world,bowEye,bowTarget));
+    CHECK(!crystalBowAim(world,bowEye,{.5f,20.f,.5f}));
 }
 
 int main() {

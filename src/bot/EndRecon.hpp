@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PlayerPosition.hpp"
+#include "AimController.hpp"
 #include "FoodSearch.hpp"
 #include <cmath>
 #include <optional>
@@ -15,6 +16,29 @@ inline std::optional<sdk::Vec3> crystalAimPoint(const World& world,sdk::Vec3 eye
     return crystal;
 }
 
+// Nominal full-draw Bedrock arrow. This model ignores drag and spread;
+// it is an aim aid only, not evidence that a real shot will land.
+inline std::optional<sdk::Vec2> crystalBowAim(const World& world,sdk::Vec3 eye,sdk::Vec3 target){
+    if(!usablePlayerPosition(eye)||!usablePlayerPosition(target))return {};
+    eye.y-=0.1f; // player arrow spawn offset
+    const double dx=double(target.x)-eye.x,dz=double(target.z)-eye.z,dy=double(target.y)-eye.y;
+    const double range=std::hypot(dx,dz);
+    if(range<2.||range>30.||std::abs(dy)>30.)return {};
+    constexpr double speed=3.,gravity=.05,speedSq=speed*speed,degree=180./3.14159265358979323846;
+    const double discriminant=speedSq*speedSq-gravity*(gravity*range*range+2.*dy*speedSq);
+    if(discriminant<0.)return {};
+    const double slope=(speedSq-std::sqrt(discriminant))/(gravity*range);
+    const double curvature=gravity*(1.+slope*slope)/(2.*speedSq);
+    const int steps=static_cast<int>(std::ceil(range*4.));
+    auto prior=eye;
+    for(int step=1;step<=steps;++step){
+        const double fraction=double(step)/steps,x=range*fraction;
+        const sdk::Vec3 point{float(eye.x+dx*fraction),float(eye.y+slope*x-curvature*x*x),float(eye.z+dz*fraction)};
+        if(!huntSight(world,prior,point))return {};
+        prior=point;
+    }
+    return sdk::Vec2{static_cast<float>(-std::atan(slope)*degree),AimController::angles(eye,target).y};
+}
 class EndRecon {
 public:
     explicit EndRecon(sdk::Vec3 origin) : from(origin) {}

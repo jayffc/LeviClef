@@ -126,3 +126,8 @@ Validation pending for this block.
 ## End crystal aim assist
 - Added opt-in camera aim for a nearby unobstructed End crystal while the player stays near the starting spot. Rechecks the target each tick, stops when blocked or lost, and never fires.
 - Host fixtures cover clear targets, a crystal too close, and a crystal behind iron bars. Arrow arc and a complete dragon fight are not implemented or claimed.
+
+## Crystal bow aim model
+- Added `endaim bow` as a non-firing full-draw camera aid. It estimates a low arc from the vanilla Bedrock player-arrow data and rejects blocked candidate arcs. Drag, spread and live impact still need device validation.
+- Host tests distinguish a clear direct line from a blocked arc and ensure vertical/invalid setups do not produce a solution.
+- Reference: https://github.com/Mojang/bedrock-samples/blob/main/behavior_pack/entities/arrow.json

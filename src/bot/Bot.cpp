@@ -281,13 +281,13 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     if(command=="endaim"){
-        if(args.size()!=1)return {"usage: endaim"};
+        if(args.size()>2||(args.size()==2&&args[1]!="bow"))return {"usage: endaim [bow]"};
         auto* player=mV13CommandPlayer;
         if(!player||!player->dimension()||player->dimension()->id()!=2)return {"End crystal aim requires the End"};
         if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||!mInventoryRequired.empty()||
            mV12Fight||mV12Slot||mCrystalAimActive)return {"Stop active tasks before aiming"};
         if(!sdk::nearbyAvailable()||!core::actions.applyTurnDelta)return {"Native crystal tracking or turning unavailable"};
-        mCrystalAimActive=true;mCrystalAimTicks=0;mCrystalAim=AimController{};
+        mCrystalAimActive=true;mCrystalAimBow=args.size()==2;mCrystalAimTicks=0;mCrystalAim=AimController{};
         mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
         return {"Crystal aim queued. Close the panel and stay still. The bot will not shoot"};
     }
@@ -3059,8 +3059,15 @@ bool Bot::tickCrystalAim(sdk::Player* player,int dimension){
     }
     if(!target)return finish("Crystal aim: no clear crystal at 8 to 30 blocks (no shot fired)");
     mCrystalAimTarget=target;
-    const auto aim=mCrystalAim.tick(player->rotation(),AimController::angles(eye,*target),.8f);
-    if(aim.state==AimController::State::Aligned)return finish("Crystal centered; no shot fired. Bow trajectory is not verified");
+    auto desired=AimController::angles(eye,*target);
+    if(mCrystalAimBow){
+        const auto projected=crystalBowAim(world,eye,*target);
+        if(!projected)return finish("Nominal bow arc is blocked or outside the modeled range; no shot fired");
+        desired=*projected;
+    }
+    const auto aim=mCrystalAim.tick(player->rotation(),desired,.8f);
+    if(aim.state==AimController::State::Aligned)return finish(mCrystalAimBow?
+        "Approximate full-draw bow aim set; no shot fired":"Crystal centered; no shot fired. Bow trajectory is not verified");
     if(aim.state==AimController::State::Failed||!core::actions.applyTurnDelta)return finish("Crystal aim unavailable");
     if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);
     return true;

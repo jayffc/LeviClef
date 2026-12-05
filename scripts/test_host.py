@@ -54,7 +54,7 @@ def main():
   subprocess.run(args,check=True,env=env)
   results[name]='passed'
  for name in ('native_bridge','diagnostics'):
-  rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text().splitlines()]
+  rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
   assert rows and all(set(row)=={'time_ms','category','message','request_id','screen_generation'} for row in rows)
   if name=='native_bridge':
    categories={r['category'] for r in rows}
@@ -63,6 +63,7 @@ def main():
    assert rows[0]['message']=='quote " and backslash \\ and newline\n'
    assert rows[0]['request_id']==7 and rows[0]['screen_generation']==9
    assert rows[1]['message'].startswith('aá') and len(rows[1]['message'].encode())<=2048
+   assert rows[2]['message']=='ok:�;���;valid:😀'
   results[name+'_jsonl']='passed'
  subprocess.run([sys.executable,'-m','unittest','discover','-s',str(ROOT/'tests'),'-p','test_*.py','-v'],check=True,cwd=ROOT,env=env)
  results['python']='passed'

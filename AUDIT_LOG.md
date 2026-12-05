@@ -60,3 +60,7 @@ Validation pending for this block.
 ## JNI input release
 - AttackInput.cpp: keep tracking a held key when its release fails; block a replacement key, mouse-use action, pointer move or hotbar selection when the incompatible prior input is still held.
 - input_release_test.cpp: use a fake JNI launcher to verify failed key-up recovery and prevent overlapping input. The host runner builds this test when JDK headers are available.
+
+## Diagnostic files
+- Diagnostics.cpp: validate non-ASCII bytes when escaping JSON; replace malformed sequences and avoid splitting a valid code point at the log truncation limit so the file remains readable.
+- diagnostics_test.cpp, test_host.py: read the actual JSONL as strict UTF-8 and verify both malformed bytes and a valid supplementary character.

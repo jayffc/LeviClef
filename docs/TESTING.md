@@ -327,3 +327,7 @@ steps. That command is read-only: it should neither replace nor restart a goal.
 Record the before/after owned counts and the last HUD line if a step stalls.
 Local fixture tests and the ARM64 build do not establish that a full End
 preparation run succeeds on the device.
+
+For furnace regressions, try one with existing fuel or output; the bot must
+leave those slots unchanged and pause. Then repeat from an empty furnace,
+including an owned furnace stored outside the hotbar.

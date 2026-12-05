@@ -1,6 +1,13 @@
 #pragma once
 #include "InventoryProbe.hpp"
 namespace levibatone::bot::v22 {
+inline constexpr std::array<const char*,3> furnaceSlots{
+ "furnace_ingredient_items","furnace_fuel_items","furnace_output_items"
+};
+inline std::array<std::string,3> expectedLeftovers(const std::string& input,const std::string& result){
+ return {input,"coal",result};
+}
+
 inline std::string ingredient(const std::string& result){
  if(result=="cooked_beef")return "beef";
  if(result=="cooked_porkchop")return "porkchop";

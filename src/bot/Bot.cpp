@@ -1923,8 +1923,10 @@ int Bot::tickV21Place(sdk::Player* player){
     case PlacementProgress::Action::Complete:
         // Opening a workstation, or observing one placed by the player before
         // our use press, does not give the bot permission to recover it.
-        if(mPlaceProgress.requested()&&(mV21PlaceItem=="crafting_table"||mV21PlaceItem=="furnace"))
-            rememberV36Station(t.target,mV21PlaceItem);
+        if(mPlaceProgress.requested()){
+            if(mV21PlaceItem=="crafting_table")rememberV36Station(t.target,mV21PlaceItem);
+            if(mV21PlaceItem=="furnace")mV22FurnacePlaced=true;
+        }
         return finish(1);
     case PlacementProgress::Action::Failed:return finish(-1);
     case PlacementProgress::Action::Press: {
@@ -2136,7 +2138,7 @@ void Bot::resetV22Smelt(){
     mV36DrainTicks=0;
     if(mV22Phase>0)core::attack::release();
     mV22Phase=mV22Ticks=mV22WaitTicks=0;
-    mV22Input=mV22Fuel=mV22Wanted=mV22Baseline=0;
+    mV22Input=mV22Fuel=mV22Wanted=mV22Baseline=0;mV22FurnacePlaced=false;
     mV22Raw.clear();mV22Transfer.clear();mV22Source={};mV22Furnace.reset();mV22Aim.resetTarget();
 }
 bool Bot::tickV22Smelt(sdk::Player* player){
@@ -2172,9 +2174,13 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         mV22Raw=v22::ingredient(step.item);if(mV22Raw.empty())return fail("unknown recipe");
         if(count(mV22Raw)<mV22Wanted||count("coal")<v22::fuelFor(mV22Wanted))return fail("missing raw material or coal");
         if(!w.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return fail("world unavailable");
-        auto feet=feetBlock(feetPosition(player->position()));mV22Furnace.reset();
+        auto feet=feetBlock(feetPosition(player->position()));mV22Furnace.reset();mV22FurnacePlaced=false;
         for(int dx=-3;dx<=3&&!mV22Furnace;++dx)for(int dz=-3;dz<=3&&!mV22Furnace;++dz)for(int dy=-1;dy<=2;++dy){BlockPos p{feet.x+dx,feet.y+dy,feet.z+dz};if(furnaceName(p)&&directBreakInReach(player,p)){mV22Furnace=p;break;}}
         if(!mV22Furnace){
+            if(count("furnace")<1)return fail("no reachable furnace; place an empty furnace or move near one");
+            if(std::find(mV12Hotbar.begin(),mV12Hotbar.end(),"furnace")==mV12Hotbar.end()){
+                mInventoryRequired="furnace";mEquippingArmor=false;mV37HotbarPhase=0;return true;
+            }
             for(const auto& candidate:station::placements(w,feet,mRejectedStationSites)){if(beginV21Place(player,candidate,"furnace")){mV22Furnace=candidate.target;phase(1);return true;}}
             if(approachStation(player)>=0)return true;
             return fail("no reachable safe support for furnace");
@@ -2215,13 +2221,30 @@ bool Bot::tickV22Smelt(sdk::Player* player){
             phase(40);return true;
         }
         if(!ui||mV22Ticks<12||!core::v23::furnaceReady())return true;
-        phase(5);return true;}
+        phase(50);return true;}
+    if(mV22Phase>=50&&mV22Phase<=52){
+        if(!ui||mV22Ticks>100)return fail("could not verify an empty furnace");
+        const int index=mV22Phase-50;
+        int existing=0;const auto inspected=core::v23::inspect(v22::furnaceSlots[index],"*",existing);
+        if(inspected==core::v23::Move::Unavailable)return true;
+        if(inspected==core::v23::Move::Rejected)return fail("furnace slot verification rejected");
+        if(inspected!=core::v23::Move::NoMatch){
+            if(!core::attack::keyDown(27,true))return fail("furnace occupied; close it and use an empty one");
+            phase(53);return true;
+        }
+        phase(index==2?5:mV22Phase+1);return true;
+    }
+    if(mV22Phase==53){
+        core::attack::keyUp();
+        return fail("furnace already contains items; nothing moved. Use an empty furnace and resume");
+    }
     if(mV22Phase==30){ // wait for return to gameplay; never claim a batch from UI clicks alone
         if(mV22Ticks>100)return fail("close screen timeout");if(!hud||mV22Ticks<8)return true;
         if(!read())return fail("final inventory unavailable");int gained=count(step.item)-mV22Baseline;
         if(gained<=0)return fail("no cooked/smelted items received; inspect native slots");
         log("V22 smelt verified: "+step.item+" +"+std::to_string(gained));
         if(count(step.item)<mV20Expected)return fail("partial batch; recover remaining furnace contents");
+        if(mV22FurnacePlaced&&mV22Furnace)rememberV36Station(*mV22Furnace,"furnace");
         resetV22Smelt();return false;
     }
     if(mV22Phase==15){core::attack::keyUp();phase(30);return true;}
@@ -2280,8 +2303,9 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     if(mV22Phase==12||mV22Phase==13||mV22Phase==16){
         if(++mV36DrainTicks>200)return fail("furnace recovery timeout; free inventory space before retrying");
         if(mV22Ticks<8)return true;
-        const char* collection=mV22Phase==12?"furnace_ingredient_items":mV22Phase==13?"furnace_fuel_items":"furnace_output_items";
-        auto action=core::v23::quickMove(collection,"*",64);
+        const int index=mV22Phase==12?0:mV22Phase==13?1:2;
+        const auto expected=v22::expectedLeftovers(mV22Raw,step.item);
+        auto action=core::v23::quickMove(v22::furnaceSlots[index],expected[index],64);
         if(action==core::v23::Move::Sent){mV22Ticks=0;return true;}
         if(action==core::v23::Move::NoMatch){phase(mV22Phase==12?13:mV22Phase==13?16:14);return true;}
         if(action==core::v23::Move::Rejected)return fail("furnace contents changed during recovery");

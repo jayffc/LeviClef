@@ -51,6 +51,15 @@ static bool decodeStack(const void* value,Slot& out,bool preview,std::string& di
 bool readStack(const void* value,Slot& out){
  std::string diagnostic;return decodeStack(value,out,false,diagnostic);
 }
+StackState readStackState(const void* value,Slot& out){
+ if(readStack(value,out))return StackState::Present;
+ if(!value)return StackState::Unknown;
+ const auto stack=reinterpret_cast<uintptr_t>(value);
+ Maps maps;uint8_t count=0,valid=0;
+ if(maps.get(stack+0x22,count)&&maps.get(stack+0x23,valid)&&count==0&&valid<=1)
+    return StackState::Empty;
+ return StackState::Unknown;
+}
 bool readRecipeStack(const void* value,Slot& out,std::string& diagnostic){
  return decodeStack(value,out,true,diagnostic);
 }

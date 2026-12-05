@@ -287,6 +287,7 @@ private:
     std::string mV22Raw,mV22Transfer;
     v22::TransferSource mV22Source;
     std::optional<BlockPos> mV22Furnace;
+    bool mV22FurnacePlaced=false;
     AimController mV22Aim;
     bool tickV21Combat(sdk::Player*);
     void resetV21Combat();

@@ -46,6 +46,9 @@ int main(){
   assert(v12::chooseMeal(stocked,hotbar,15,true).item.empty());
  }
  {
+  const auto leftovers=v22::expectedLeftovers("raw_iron","iron_ingot");
+  assert(leftovers[0]=="raw_iron"&&leftovers[1]=="coal"&&leftovers[2]=="iron_ingot");
+  assert(std::string_view(v22::furnaceSlots[2])=="furnace_output_items");
   v22::TransferSource source;
   source.start(0);assert(std::string_view(source.collection())=="hotbar_items");
   assert(source.tryOther()&&std::string_view(source.collection())=="inventory_items");

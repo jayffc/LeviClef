@@ -71,6 +71,9 @@ inline bool conserved(const v12::Stock& before,const v12::Stock& after){
  return true;
 }
 bool readStack(const void* stack,Slot& out);
+enum class StackState { Unknown, Empty, Present };
+// Only used for furnace emptiness checks. Unknown is not evidence of no item.
+StackState readStackState(const void* stack,Slot& out);
 // Recipe previews identify a result and do not represent owned inventory stock.
 bool readRecipeStack(const void* stack,Slot& out,std::string& diagnostic);
 // Call on the game thread only. Never writes into the game inventory.

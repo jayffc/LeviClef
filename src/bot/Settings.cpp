@@ -58,7 +58,15 @@ const std::unordered_map<std::string, std::string> kDefaults{
     {"allowDiagonalDescend", "false"},
 };
 
+std::string_view trim(std::string_view value) {
+    const auto begin=value.find_first_not_of(" \t\r\n");
+    if(begin==std::string_view::npos)return {};
+    const auto end=value.find_last_not_of(" \t\r\n");
+    return value.substr(begin,end-begin+1);
+}
+
 bool parseBool(std::string_view value) {
+    value=trim(value);
     return value == "true" || value == "1" || value == "on" || value == "yes";
 }
 
@@ -100,7 +108,8 @@ bool Settings::has(std::string_view key) const {
 }
 
 std::vector<std::string> Settings::set(std::string_view key, std::string_view value) {
-    std::string keyText(key);
+    std::string keyText(trim(key));
+    value=trim(value);
     const auto it = mValues.find(keyText);
     if (it == mValues.end()) {
         return {std::string("unknown setting: ") + keyText};
@@ -131,8 +140,8 @@ void Settings::loadStore(const std::filesystem::path &path) {
     while (std::getline(file, line)) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
-        std::string key = line.substr(0, eq);
-        std::string value = line.substr(eq + 1);
+        std::string key(trim(std::string_view(line).substr(0, eq)));
+        std::string value(trim(std::string_view(line).substr(eq + 1)));
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(value.begin());
         const auto it = mValues.find(key);

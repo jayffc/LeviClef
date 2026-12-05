@@ -20,3 +20,7 @@ Validation pending for this block.
 - Invalid regions previously produced silent partial builds. Reject the complete file if any region fails validation.
 - Empty decoded results are rejected before dereferencing the first cell.
 - Regression coverage reuses an existing output vector and verifies a truncated input clears it.
+
+## Fourth pass
+- Settings.cpp: CRLF configuration files retained a carriage return, silently disabling true boolean options and invalidating numeric values. Trim surrounding whitespace consistently for loaded settings, command keys/values and boolean reads.
+- Android compilation from preceding parser audit remains to be checked.

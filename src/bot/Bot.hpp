@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "Smelt22.hpp"
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Executor.hpp"
@@ -20,7 +21,9 @@
 #include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
 #include "EndPortal.hpp"
+#include "StrongholdSurvey.hpp"
 #include "NetherPortal.hpp"
+#include "InventoryPressure.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "PlacementProgress.hpp"
@@ -99,6 +102,7 @@ private:
     double mV36BestRouteDistance=0;
     std::vector<std::pair<BlockPos,BlockPos>> mV36BlockedEdges;
     std::vector<std::pair<BlockPos,std::string>> mV36Stations;
+    bool mRecoveringPortableStation=false;
     void retryV16Route(sdk::Player* player, const std::string& reason, std::optional<Executor::BlockedEdge> blocked = {});
     bool mV16Explore=false;
     int mV16PathDelay=0;
@@ -114,11 +118,28 @@ private:
         BlockPos pos;
         std::string name; // full name incl. namespace, or "minecraft:air"
     };
-    bool loadBuild(const std::string &file, const BlockPos &origin);
+    bool loadBuild(const std::string &file, const BlockPos &origin, std::vector<BuildCell>& cellsOut);
     void tickBuild(sdk::Player *player);
     bool tickDirectPlace(sdk::Player *player);
     void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
+
+    bool mCrystalAimActive=false,mCrystalAimBow=false;
+    int mCrystalAimTicks=0;
+    AimController mCrystalAim;
+    std::optional<sdk::Vec3> mCrystalAimAnchor,mCrystalAimTarget;
+    bool tickCrystalAim(sdk::Player*,int dimension);
+    EyeSurvey mEyeSurvey;
+    endportal::RingSurvey mRingSurvey;
+    std::optional<BlockPos> mSurveyEndCenter;
+    void tickEndRingSurvey(sdk::Player*,int dimension);
+    bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false,mStrongholdLateral=false;
+    std::chrono::steady_clock::time_point mEyeThrowDeadline{};
+    int mSurveySide=1;
+    AimController mEyeThrowAim;
+    std::optional<sdk::Vec2> mEyeThrowLook;
+    std::optional<BlockPos> mEyeThrowStand;
+    void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;
     std::vector<std::string> mCommands;
@@ -126,14 +147,14 @@ private:
     int mRouteFailures = 0;
     Mode mMode = Mode::Idle;
     std::optional<Goal> mGoal;
-    std::string mMineTarget;
+    std::string mMineTarget,mFarmCrop;
     int mMineRemaining = 0;
     int mMinedCount = 0;
     int mMineScanCooldown = 0;
     int mFollowRefreshCooldown = 0;
     void *mFollowTarget = nullptr;
     std::string mFollowName;
-    sdk::Vec3 mLastTickPosition{0, 0, 0};
+    std::optional<sdk::Vec3> mLastTickPosition;
     int mExploreTries = 0;
     std::vector<BlockPos> mBlacklist;
     std::optional<BlockPos> mDirectBreakTarget;
@@ -173,11 +194,16 @@ private:
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
     bool mPlaceReselected=false;
+    bool tickInventoryPressure(sdk::Player*,const std::string&,bool hotbarOnly);
+    inventorypressure::Discard mDiscard;
+    int mPressurePoll=0,mDiscardDebrisTicks=0;
+    std::optional<BlockPos> mDiscardDebris;
+    bool nearDiscardedStone(const BlockPos&) const;
     bool tickEating(sdk::Player*);
     bool mEatHeld=false;
     AimController mEatAim;
     int mEatCooldown=20,mEatTicks=0,mEatBefore=0;
-    std::string mEatItem;
+    std::string mEatItem,mEatTransfer;
     bool recoverHuntRoute(sdk::Player*,const std::string&);
     std::vector<BlockPos> mHuntRejected;
     int mHuntRecoveries=0;
@@ -185,7 +211,7 @@ private:
     bool mHuntTravelling=false,mHuntSurfaceReady=false,mHuntRequiresSurface=true;
     FoodRegions mFoodRegions;
     bool mHuntWeaponReady=false;
-    int mHuntEquipWait=0;
+    int mHuntEquipWait=0,mHuntEquipRetries=0;
     int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
     bool tickPortalConstruction(sdk::Player*);
     bool approachPortalCell(sdk::Player*,const netherportal::Cell&);
@@ -198,19 +224,22 @@ private:
     int mPortalWantedDimension=-1,mLastDimensionId=-1;
     std::optional<netherportal::Frame> mNetherFrame;
     bool tickEndPortal(sdk::Player*);
+    bool tickEndExit(sdk::Player*);
     bool approachEndFrame(sdk::Player*,const BlockPos&);
     std::optional<BlockPos> mEndCenter;
     std::array<BlockPos,12> mEndFrames{};
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
-    const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
+    int mPortalDeparture=-1;const void* mEndOldBlock=nullptr;
+    int mPortalArrivalTicks=0,mPortalApproachAttempts=0;
     AimController mEndAim;
-    int mToolWatchTicks=0,mActiveToolSlot=0;
+    int mToolWatchTicks=0,mActiveToolSlot=0,mToolSelectRetries=0;
     std::string mArmorToStore;
     std::string mInventoryRequired;
     v12::Stock mVerifiedArmor;
     bool mEquippingArmor=false;
-    bool mPreparingPickupRoom=false, mPickupRoomAttempted=false;
+    bool mPreparingPickupRoom=false;
+    std::string mMiningLogDrop;
     int mFurnaceContextRetries=0;
     SupplySession mSupplySession;
     std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;
@@ -245,7 +274,6 @@ private:
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
     int mV37HotbarPhase=0,mV37HotbarTicks=0;
-    int mDiscardSlot=-1,mDiscardRemaining=0;
     std::string mV37HotbarItem,mV39EvictItem;
     bool mV39Evicting=false;
     v12::Stock mV39HotbarBefore;
@@ -255,18 +283,19 @@ private:
     bool tickV21Craft(sdk::Player*);
     bool tickV22Smelt(sdk::Player*);
     bool tickV28Hunt(sdk::Player*);
+    bool fallBackEndPearls(sdk::Player*);
     int mV28HuntTicks=0,mV28HuntLost=0;
     void* mV28Target=nullptr; // identity comparison only; never dereferenced across ticks
     std::optional<BlockPos> mV28LastAnimal;
     AimController mV28HuntAim;
     void resetV22Smelt();
     int mV36DrainTicks=0;
-    int mV22Phase=0,mV22Ticks=0,mV22Next=0,mV22WaitTicks=0,mV22Before=0;
+    int mV22Phase=0,mV22Ticks=0,mV22WaitTicks=0;
     int mV22Input=0,mV22Fuel=0,mV22Wanted=0,mV22Baseline=0;
-    bool mV22Shift=false;
     std::string mV22Raw,mV22Transfer;
-    v12::Stock mV22StockBefore;
+    v22::TransferSource mV22Source;
     std::optional<BlockPos> mV22Furnace;
+    bool mV22FurnacePlaced=false;
     AimController mV22Aim;
     bool tickV21Combat(sdk::Player*);
     void resetV21Combat();

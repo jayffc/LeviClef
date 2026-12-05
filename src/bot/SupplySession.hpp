@@ -2,7 +2,7 @@
 #include <string>
 namespace levibatone::bot {
 struct SupplySession {
- std::string goal,waitingItem;int waitingBaseline=-1;int count=0,steps=0,retries=0,delay=0;bool paused=false;
+ std::string goal,waitingItem;int waitingBaseline=-1;int count=0,steps=0,retries=0,delay=0;bool paused=false,endPearlsOverworld=false;
  void clear(){*this={};}
  void start(std::string id,int n,int budget){clear();goal=std::move(id);count=n;steps=budget;}
  void progress(int remaining){waitingItem.clear();waitingBaseline=-1;steps=remaining;retries=0;delay=10;paused=false;}

@@ -121,9 +121,12 @@ void Executor::clearInput(sdk::Player *player) {
     mInputOwner = nullptr;
 }
 
-void Executor::lookAt(sdk::Player *player, const sdk::Vec3 &target, float maxStepYaw, float maxStepPitch) {
-    if (!core::actions.applyTurnDelta) return;
-    const auto eye = eyePosition(player->position());
+bool Executor::lookAt(sdk::Player *player, const sdk::Vec3 &target, float maxStepYaw, float maxStepPitch) {
+    if (!player || !core::actions.applyTurnDelta) return false;
+    const auto raw = player->position();
+    const auto current = player->rotation();
+    if (!usablePlayerPosition(raw) || !AimController::finite(current)) return false;
+    const auto eye = eyePosition(raw);
     const float dx = target.x - eye.x;
     const float dy = target.y - eye.y;
     const float dz = target.z - eye.z;
@@ -131,17 +134,17 @@ void Executor::lookAt(sdk::Player *player, const sdk::Vec3 &target, float maxSte
     const float desiredYaw = std::atan2(-dx, dz) * (180.0f / 3.14159265f);
     const float desiredPitch = -std::atan2(dy, horizontal) * (180.0f / 3.14159265f);
 
-    const sdk::Vec2 current = player->rotation();
     const float deltaYaw = std::clamp(wrapDegrees(desiredYaw - current.y), -maxStepYaw, maxStepYaw);
     const float deltaPitch =
         std::clamp(wrapDegrees(desiredPitch - current.x), -maxStepPitch, maxStepPitch);
     core::actions.applyTurnDelta(player, sdk::Vec2{deltaPitch, deltaYaw});
+    return true;
 }
 
 bool Executor::lookBlock(sdk::Player *player, const BlockPos &pos) {
     if (!core::actions.applyTurnDelta) return false;
     const sdk::Vec3 center = sdk::blockCenter(pos);
-    lookAt(player, center, 45.0f, 40.0f);
+    if (!lookAt(player, center, 45.0f, 40.0f)) return false;
     const auto eye = eyePosition(player->position());
     return distance(eye, center) <= kBlockReach;
 }
@@ -175,7 +178,7 @@ bool Executor::placeBlock(sdk::Player *player, const PlaceTask &task) {
     return true;
 }
 
-bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos) {
+bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation) {
     const World &world = World::get();
     if (mPlaceCooldown > 0) --mPlaceCooldown;
 
@@ -289,14 +292,14 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     if(Settings::get().getBool("v14LookWalk",true)&&core::actions.applyTurnDelta&&!mV14WalkAimFailed&&horizontal>.15f){
         const auto eye=eyePosition(player->position());
         auto desired=AimController::angles(eye,{center.x,eye.y,center.z});
-        auto turn=mV14WalkAim.tick(player->rotation(),desired);
+        auto turn=mV14WalkAim.tick(rotation,desired);
         if(turn.state==AimController::State::Failed)mV14WalkAimFailed=true;
         else if(turn.delta.x!=0||turn.delta.y!=0)core::actions.applyTurnDelta(player,turn.delta);
     }
     // V4: walk in camera-relative coordinates.
     // Minecraft yaw zero faces +Z; positive local X means left (+X at yaw zero).
     if (edge.kind != PathEdge::Kind::Pillar) {
-        const float yaw = player->rotation().y * (3.14159265f / 180.f);
+        const float yaw = rotation.y * (3.14159265f / 180.f);
         const float scale = horizontal > 0.0001f ? std::min(1.f, horizontal * 2.f) / horizontal : 0.f;
         const float f = (-dx * std::sin(yaw) + dz * std::cos(yaw)) * scale;
         const float l = ( dx * std::cos(yaw) + dz * std::sin(yaw)) * scale;
@@ -316,7 +319,13 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
         return {};
     }
 
-    const sdk::Vec3 pos = feetPosition(player->position());
+    const auto raw=player->position();
+    const auto rotation=player->rotation();
+    if (!usablePlayerPosition(raw) || !AimController::finite(rotation)) {
+        clearInput(player);
+        return {}; // No movement or stuck budget spent on a bad frame.
+    }
+    const sdk::Vec3 pos = feetPosition(raw);
     const World &world = World::get();
 
     if (mEdgeIndex >= mPath->edges.size()) {
@@ -373,7 +382,7 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
     if ((!onTrack || feet.y < std::min(origin.y, edge.dest.y)-1 ||
          feet.y > std::max(origin.y, edge.dest.y)+2) && mEdgeTicks > 5) return blocked();
 
-    if (!executeEdge(player, origin, edge, pos)) return blocked();
+    if (!executeEdge(player, origin, edge, pos, rotation)) return blocked();
     return {};
 }
 

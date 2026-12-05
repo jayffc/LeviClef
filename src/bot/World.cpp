@@ -64,7 +64,7 @@ World::Class classifyName(std::string_view name) {
                        "redstone_torch", "redstone_wire", "repeater", "comparator", "lever",
                        "tripwire", "tripwire_hook", "string", "snow_layer", "rail",
                        "powered_rail", "detector_rail", "activator_rail", "wheat", "carrots",
-                       "potatoes", "beetroots", "nether_wart", "cobweb", "scaffolding", "sculk_vein",
+                       "potatoes", "beetroot", "beetroots", "nether_wart", "cobweb", "scaffolding", "sculk_vein",
                        "moss_carpet", "pale_moss_carpet", "big_dripleaf", "small_dripleaf",
                        "hanging_roots", "spore_blossom", "azalea", "flowering_azalea", "lily_pad",
                        "pitcher_plant", "pitcher_crop", "torchflower_crop", "frogspawn",
@@ -174,7 +174,7 @@ bool World::isCropName(const std::string &fullName) {
     std::string_view view(fullName);
     const auto colon = view.rfind(':');
     if (colon != std::string_view::npos) view = view.substr(colon + 1);
-    return isOneOf(view, {"wheat", "carrots", "potatoes", "beetroots", "nether_wart",
+    return isOneOf(view, {"wheat", "carrots", "potatoes", "beetroot", "beetroots", "nether_wart",
                           "sugar_cane", "cocoa", "sweet_berry_bush"});
 }
 

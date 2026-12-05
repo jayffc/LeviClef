@@ -18,6 +18,37 @@ inline std::optional<BlockPos> find(const World& w,const BlockPos& feet){
  for(int y=-3;y<=1;++y)for(int x=-6;x<=6;++x)for(int z=-6;z<=6;++z){BlockPos c{feet.x+x,feet.y+y,feet.z+z};if(ring(w,c))return c;}
  return {};
 }
+// Read-only survey around the current stronghold area. Keep world reads spread
+// across ticks and never turn a candidate into a portal until all 12 frames match.
+class RingSurvey {
+public:
+ static constexpr int radius=12, below=24, above=6;
+ enum class State { Idle, Searching, Found, Exhausted };
+ void start(const BlockPos& feet){anchor=feet;index=0;state=State::Searching;center.reset();}
+ void cancel(){state=State::Idle;center.reset();}
+ bool active()const{return state==State::Searching;}
+ const BlockPos& origin()const{return anchor;}
+ const std::optional<BlockPos>& result()const{return center;}
+ State tick(const World& world,int candidates=128){
+  if(!active())return state;
+  constexpr int width=radius*2+1, plane=width*width, levels=below+above+1;
+  for(int checked=0;checked<candidates&&index<plane*levels;++checked,++index){
+   const int layer=index/plane, horizontal=index%plane;
+   const int dy=layer==0?0:layer<=above*2?(layer%2?-((layer+1)/2):layer/2):-(layer-above);
+   const BlockPos candidate{anchor.x+horizontal/width-radius,anchor.y+dy,anchor.z+horizontal%width-radius};
+   if(candidate.y>=-64&&candidate.y<=319&&ring(world,candidate)){
+    center=candidate;state=State::Found;return state;
+   }
+  }
+  if(index>=plane*levels)state=State::Exhausted;
+  return state;
+ }
+private:
+ BlockPos anchor{};
+ int index=0;
+ State state=State::Idle;
+ std::optional<BlockPos> center;
+};
 inline bool stand(const World& w,const BlockPos& p){
  const auto foot=w.classify(p),head=w.classify({p.x,p.y+1,p.z});
  return (foot==World::Class::Air||foot==World::Class::Passable)&&(head==World::Class::Air||head==World::Class::Passable)&&w.canWalkOn({p.x,p.y-1,p.z})&&!terrain14::hazard(w,{p.x,p.y-1,p.z});

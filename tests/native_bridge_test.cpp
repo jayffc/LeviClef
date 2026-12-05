@@ -23,7 +23,7 @@ struct Stack { std::string item; int count=0; };
 struct View {
  std::map<std::pair<std::string,int>,Stack> slots;
  int crafts=0,transfers=0,reads=0,frames=0,lastCraftIndex=-1;
- bool stale=false,reenter=false;
+ bool stale=false,reenter=false,unknownFurnace=false;
 };
 std::array<std::uintptr_t,memory::SignatureCount> symbols{};
 std::map<std::uintptr_t,void*> detours;
@@ -50,6 +50,7 @@ void* visualOriginal(void* self,const std::string& c,int i){
  CHECK(std::this_thread::get_id()==uiThread);auto& v=*static_cast<View*>(self);++v.reads;
  auto it=v.slots.find({c,i});
  if(v.stale&&v.reads==2)return &empty;
+ if(v.unknownFurnace&&c.starts_with("furnace_"))return nullptr;
  return it==v.slots.end()?&empty:&it->second;
 }
 NativeSlotData resolveOriginal(const void*,const NativeSlotData& input){
@@ -110,6 +111,12 @@ void testQueriesAndPassiveGetters(){
  CHECK(inspect("furnace_fuel_items","*",count)==Move::Sent&&count==1&&v.transfers==1);
  CHECK(quickMove("furnace_fuel_items","*",64)==Move::Unavailable);select(v);
  CHECK(quickMove("furnace_fuel_items","*",64)==Move::Sent&&v.transfers==2);
+ CHECK(inspect("furnace_fuel_items","*",count)==Move::Unavailable);select(v);
+ CHECK(inspect("furnace_fuel_items","*",count)==Move::NoMatch);
+ v.unknownFurnace=true;
+ CHECK(inspect("furnace_fuel_items","*",count)==Move::Unavailable);select(v);
+ CHECK(inspect("furnace_fuel_items","*",count)==Move::Rejected);CHECK(v.transfers==2);
+ v.unknownFurnace=false;
  CHECK(quickMove("inventory_items","*",64)==Move::Unavailable);pump(v);
  CHECK(quickMove("inventory_items","*",64)==Move::NoMatch&&v.transfers==2);
 }
@@ -190,6 +197,10 @@ bool v8GameSegment(std::uintptr_t p,std::size_t,unsigned){return p!=0;}
 namespace levibatone::core::v23::detail {std::uint64_t nowMs(){return clockMs;}}
 namespace levibatone::bot::v13 {
 bool readStack(const void* p,Slot& out){if(!p)return false;auto& s=*static_cast<const Stack*>(p);if(s.count<=0)return false;out={s.item,s.count};return true;}
+StackState readStackState(const void* p,Slot& out){
+ if(!p)return StackState::Unknown;
+ return readStack(p,out)?StackState::Present:StackState::Empty;
+}
 bool readRecipeStack(const void* p,Slot& out,std::string& reason){reason="test engine preview";return readStack(p,out);}
 }
 int main(int argc,char** argv){

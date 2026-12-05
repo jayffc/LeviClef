@@ -165,7 +165,7 @@ and validate open-sky clearance before every committed movement edge. Empty
 regions select unattempted chunk centers with X/Z goals, allowing natural terrain
 height changes instead of repeating a four-direction loop at one fixed height.
 
-Food travel alone opts into shallow-water wading: a water cell needs solid floor
+Surface food travel and the stronghold approach can opt into shallow-water wading: a water cell needs solid floor
 immediately below, breathable space above and no adjacent unknown/lava hazard.
 Deep water, bubble columns, flowing-water identifiers and drops exceeding one
 block into water remain rejected. This is not deep-water swimming support.
@@ -192,7 +192,7 @@ Device validation is still required: frame construction on ordinary flat ground,
 portal ignition and return travel, recipe/furnace regression, mob type filtering,
 food consumption, full inventory recovery and End frame insertion. These tests
 and the Android build do not prove a complete successful Minecraft playthrough.
-No stronghold locator or dragon combat routine is included.
+This historical progression baseline did not include stronghold location or dragon combat. See the current stronghold/End checks below.
 
 
 ## 1.6.8-dev workstation and manual recovery
@@ -283,3 +283,61 @@ the close-range hunt goal and the 64-chunk exploration limit. A wall one cell
 from the hunter rejects an animal after two terrain reads in the fixed fixture.
 The structure tests cover a missing palette, oversized dimensions and the cell order of standard and legacy index arrays. The Android build checks integration of the farm and builder dispatch changes.
 Harvesting and blueprint construction still require validation in a game world.
+
+## Stronghold and End smoke test (Android)
+
+Use a copied single-player world in the supported Bedrock/LeviLauncher version.
+Import only one LeviClef build at a time. Record the package commit; the HUD
+version may be shared by several builds. The test is segmented so a failure in
+the Nether does not prevent checking a later feature in a separate world copy.
+
+| Stage | Setup and command | Evidence to look for |
+| --- | --- | --- |
+| Eye reserve and launch | Hold an Eye of Ender outside. First try with exactly 12 eyes, then with 13 or more. Use `!strongeye auto;` and close the panel. | First run does not consume an eye; second attempts at most one throw after finding clear sky. Flight and inventory are observed separately. |
+| Two bearings | After the first usable reading, use `!strongeye next;`, then launch again at the second spot. | The route stops in a lateral area. The two measured flights can yield approximate X/Z. A poor intersection should not be reported as a confirmed room. |
+| Approach and room | Use `!strongeye go;`, then `!endring;` near the estimated room. | The bot does not excavate or bridge on the approach. The ring report requires all 12 loaded portal frames. Empty/unloaded results are not proof of absence. |
+| Entry | Near a complete ring, run `!enterend;` with eyes available. | Observe a transition to the End. An input press or changed item count alone does not prove entry. |
+| Arena | In the End, run `!endscout;`, then `!endaim bow;` near an unobstructed crystal. | The first reads local positions; the second only turns the camera. The arrow count is unchanged and no shot is sent. Zero loaded dragons is not a win. |
+| Return | After defeating the dragon manually, use `!endexit;` near the active fountain. From an adjacent supported square, use `!endexit enter;`. | It takes at most one verified entry step. Handle the credits manually if shown; only an observed Overworld transition counts as success. |
+
+If a step fails, save the final HUD caption and the matching timestamp from
+`data/diagnostics/events.jsonl`. These checks do not certify an unattended
+new-world run. Fortress navigation, the actual dragon fight, and end-to-end
+device validation remain open.
+
+## End-prep progression smoke test (Android)
+
+Run these on copied single-player worlds and read `!endprep status;` between
+steps. That command is read-only: it should neither replace nor restart a goal.
+
+| Starting state | Expected next evidence |
+| --- | --- |
+| Full final kit with iron gear and mixed suitable blocks, no bucket, gold boots or diamond pickaxe | Reports ready from the Overworld without requesting a Nether trip. |
+| 14 eyes, six pearls and three blaze rods; other kit items already owned | Crafts powder then only the six missing eyes and finishes. |
+| Missing rods, an existing nearby Nether frame and an iron pickaxe | Can reuse the frame instead of gathering diamonds for portal construction; if there is no frame, the obsidian dependency remains. |
+| Arrive in the Nether before the destination chunks load | Does not start hunting before finding an active return portal. A missing bookmark pauses with a clear resume instruction. |
+| Rods covered, no suitable Nether pearl target found within the bounded search | Attempts to return by the recorded portal and continue the pearl hunt in the Overworld. |
+| Early Overworld with a wooden sword and little food | Can hunt passive animals before upgrading to iron. A hostile hunt does not accept the wooden sword. |
+| Hunting sword breaks mid-step | Retains End prep and replans gear before trying combat again. |
+| Start `!endprep` from the panel, then close it near a working station or portal | Queues without selecting a recipe or mining until gameplay is active. |
+| Use a crafting table or furnace you placed manually | The bot reuses the station, but leaves it in place after the checkpoint. |
+| Approach one blocked side of an active Nether portal | Uses another reachable adjacent opening without digging or bridging; pauses when no checked route remains. |
+| Step manually through a portal with the goal paused | Releases the previous route and leaves the goal paused until `!resume;`. |
+
+Record the before/after owned counts and the last HUD line if a step stalls.
+Local fixture tests and the ARM64 build do not establish that a full End
+preparation run succeeds on the device.
+
+For furnace regressions, try one with existing fuel or output; the bot must
+leave those slots unchanged and pause. Then repeat from an empty furnace,
+including an owned furnace stored outside the hotbar.
+
+## Full inventory smoke test (Android)
+
+Use a copied survival world and the default **Q** drop binding. `!discardstone off;` disables automatic disposal.
+
+1. Fill all 36 slots, including all stacks of the target ore, with one small hotbar stack of plain stone. Start `!mine iron_ore 1;`. The bot should verify that stack, free space, and collect the ore without dropping a tool.
+2. Repeat with a non-full raw iron stack. It should not throw anything before collecting into that stack.
+3. Repeat with only protected items or without expendable stone in the hotbar. It should pause, then continue when you free a slot. Moving available surplus stone to the hotbar also lets it retry.
+4. Repeat during `!endprep;` near the 128-block stock threshold. Do not discard a stack that would consume the reserve; retain 24 cobblestone if available for scaffolding.
+5. Remap Q or interrupt selection by opening the inventory. The bot must not repeat a failed drop indefinitely. Restore your binding and free space, or disable disposal.

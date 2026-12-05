@@ -12,14 +12,32 @@ namespace {
 std::mutex traceMutex;
 std::filesystem::path tracePath;
 constexpr std::uintmax_t maxBytes=1024*1024;
+std::size_t utf8Width(std::string_view value,std::size_t at){
+ const auto byte=[&](std::size_t i){return static_cast<unsigned char>(value[i]);};
+ const auto lead=byte(at);
+ const std::size_t width=lead>=0xc2&&lead<=0xdf?2:lead>=0xe0&&lead<=0xef?3:lead>=0xf0&&lead<=0xf4?4:0;
+ if(!width||width>value.size()-at)return 0;
+ for(std::size_t j=1;j<width;++j)if((byte(at+j)&0xc0)!=0x80)return 0;
+ const auto second=byte(at+1);
+ if((lead==0xe0&&second<0xa0)||(lead==0xed&&second>=0xa0)||
+    (lead==0xf0&&second<0x90)||(lead==0xf4&&second>=0x90))return 0;
+ return width;
+}
 std::string escaped(std::string_view value){
  std::string result;constexpr char hex[]="0123456789abcdef";
- auto length=std::min<std::size_t>(value.size(),2048);
- if(length<value.size())while(length&&((static_cast<unsigned char>(value[length])&0xc0)==0x80))--length;
- for(unsigned char c:value.substr(0,length)){
+ const auto length=std::min<std::size_t>(value.size(),2048);
+ for(std::size_t i=0;i<length;){
+  const auto c=static_cast<unsigned char>(value[i]);
+  if(c>=0x80){
+   const auto width=utf8Width(value,i);
+   if(!width){result+="\\ufffd";++i;continue;}
+   if(width>length-i)break;
+   result.append(value.substr(i,width));i+=width;continue;
+  }
   if(c=='"'||c=='\\'){result+='\\';result+=static_cast<char>(c);}
   else if(c<32){result+="\\u00";result+=hex[c>>4];result+=hex[c&15];}
   else result+=static_cast<char>(c);
+  ++i;
  }
  return result;
 }

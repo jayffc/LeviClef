@@ -37,7 +37,14 @@ void releaseSlotLocked(JNIEnv* e){
     e->CallStaticVoidMethod(controls,key,jint(heldKey),jboolean(JNI_FALSE));
     if(!clear(e)){heldKey=0;keyTicks=0;}
 }
-void extraUp(JNIEnv* e){if(extraKey&&e&&key&&controls){e->CallStaticVoidMethod(controls,key,jint(extraKey),jboolean(JNI_FALSE));clear(e);extraKey=0;}}
+bool extraUp(JNIEnv* e){
+    if(!extraKey)return true;
+    if(!e||!key||!controls)return false;
+    e->CallStaticVoidMethod(controls,key,jint(extraKey),jboolean(JNI_FALSE));
+    if(clear(e))return false;
+    extraKey=0;
+    return true;
+}
 bool ready(){return vm&&controls&&screen&&init&&send&&hud&&menu&&pause;}
 bool uiActive(JNIEnv* e){
     if(!ready()||!e)return false;
@@ -106,6 +113,7 @@ bool uiPointer(int x,int y) try {
     if(!pointer||!uiActive(e))return false;
     if(!initialized){auto r=e->CallStaticBooleanMethod(controls,init);if(clear(e)||!r)return false;initialized=true;}
     releaseLocked(e);releaseUseLocked(e);
+    if(held||useHeld)return false;
     e->CallStaticVoidMethod(controls,pointer,jfloat(x),jfloat(y));return !clear(e);
 }catch(...){return false;}
 bool uiPress() try {
@@ -117,15 +125,17 @@ bool keyDown(int code,bool inUi) try {
     std::lock_guard guard(lock);Env env(vm);auto e=env.e;
     if(!key||!(inUi?uiActive(e):active(e)))return false;
     if(!initialized){auto r=e->CallStaticBooleanMethod(controls,init);if(clear(e)||!r)return false;initialized=true;}
-    if(extraKey==code)return true;extraUp(e);
+    if(extraKey==code)return true;
+    if(!extraUp(e))return false;
     e->CallStaticVoidMethod(controls,key,jint(code),jboolean(JNI_TRUE));if(clear(e))return false;extraKey=code;return true;
 }catch(...){return false;}
-void keyUp() try {std::lock_guard guard(lock);Env env(vm);extraUp(env.e);}catch(...){}
+bool keyUp() try {std::lock_guard guard(lock);Env env(vm);return extraUp(env.e);}catch(...){return false;}
 bool pressUse() try {
     std::lock_guard guard(lock); Env env(vm); auto e=env.e;
     if(!active(e)){releaseUseLocked(e);return false;}
     if(!initialized){auto r=e->CallStaticBooleanMethod(controls,init);if(clear(e)||!r)return false;initialized=true;}
     releaseLocked(e);
+    if(held)return false;
     if(useHeld)return true;
     e->CallStaticVoidMethod(controls,send,jint(2),jboolean(JNI_TRUE));
     if(clear(e))return false;useHeld=true;return true;
@@ -136,6 +146,7 @@ bool selectSlot(int slot) try {
     if(slot<1||slot>9||!key||!active(e))return false;
     if(!initialized){auto r=e->CallStaticBooleanMethod(controls,init);if(clear(e)||!r)return false;initialized=true;}
     releaseLocked(e);
+    if(held)return false;
     // Pojav uses Bedrock key codes, not Android KeyEvent constants.
     releaseSlotLocked(e);if(heldKey)return false;
     const jint code=static_cast<jint>('0'+slot);
@@ -150,6 +161,6 @@ void releaseSlot() try {std::lock_guard guard(lock);Env env(vm);releaseSlotLocke
 void release() try {std::lock_guard guard(lock);Env env(vm);releaseLocked(env.e);releaseUseLocked(env.e);extraUp(env.e);} catch (...) {}
 void unbind(){std::lock_guard guard(lock);Env env(vm);auto e=env.e;releaseLocked(e);releaseUseLocked(e);releaseSlotLocked(e);extraUp(e);
     if(e){if(controls)e->DeleteGlobalRef(controls);if(screen)e->DeleteGlobalRef(screen);}
-    controls=screen=nullptr;init=send=hud=menu=pause=key=pointer=nullptr;initialized=held=useHeld=false;heldKey=keyTicks=0;vm=nullptr;
+    controls=screen=nullptr;init=send=hud=menu=pause=key=pointer=nullptr;initialized=held=useHeld=false;heldKey=keyTicks=extraKey=0;vm=nullptr;
 }
 }

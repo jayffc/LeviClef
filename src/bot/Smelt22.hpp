@@ -1,6 +1,13 @@
 #pragma once
 #include "InventoryProbe.hpp"
 namespace levibatone::bot::v22 {
+inline constexpr std::array<const char*,3> furnaceSlots{
+ "furnace_ingredient_items","furnace_fuel_items","furnace_output_items"
+};
+inline std::array<std::string,3> expectedLeftovers(const std::string& input,const std::string& result){
+ return {input,"coal",result};
+}
+
 inline std::string ingredient(const std::string& result){
  if(result=="cooked_beef")return "beef";
  if(result=="cooked_porkchop")return "porkchop";
@@ -16,7 +23,18 @@ inline int slot(const v13::Snapshot& snap,const std::string& item){
  for(int i=0;i<snap.size&&i<36;++i)if(snap.slots[i].item==item&&snap.slots[i].count>0)return i;
  return -1;
 }
-inline int fuelFor(int n){return (std::max(0,n)+7)/8;}
+inline int fuelFor(int n){n=std::max(0,n);return n/8+(n%8!=0);}
+struct TransferSource {
+ bool hotbar=true, triedOther=false;
+ void start(int inventorySlot){hotbar=inventorySlot<9;triedOther=false;}
+ const char* collection()const{return hotbar?"hotbar_items":"inventory_items";}
+ bool tryOther(){
+  if(triedOther)return false;
+  triedOther=true;hotbar=!hotbar;return true;
+ }
+};
+// Send one coal per operation: the native bridge handles a single stack at a time.
+inline int fuelRequest(int wanted,int sent){return sent<fuelFor(wanted)?1:0;}
 inline int budget(int n){return std::clamp(n,1,64)*200+800;}
 // Pocket GUI profile, in screenshot units. Grid parameters are adjustable.
 inline std::pair<int,int> slotPoint(int i,int x,int y,int dx,int cols,int hy){

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,7 @@ TARGETS = {
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
  'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
  'navigation': ['tests/navigation_test.cpp', 'tests/world_fixture.cpp', 'src/bot/Executor.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/World.cpp', 'src/bot/Settings.cpp'],
+ 'settings': ['tests/settings_test.cpp', 'src/bot/Settings.cpp'],
  'diagnostics': ['tests/diagnostics_test.cpp', 'src/core/Diagnostics.cpp'],
  'nbt': ['src/bot/test_nbt.cpp', 'src/bot/Nbt.cpp'],
  'litematic': ['src/bot/test_litematic.cpp', 'src/bot/Nbt.cpp', 'src/bot/Litematic.cpp', 'src/bot/Gzip.cpp'],
@@ -30,9 +32,19 @@ def main():
  if not a.no_sanitize:flags+=['-fsanitize=address,undefined']
  compiler=shlex.split(env.get('CXX','c++'))
  results={}
- for name,sources in TARGETS.items():
+ targets=dict(TARGETS)
+ javac=shutil.which('javac')
+ java_home=env.get('JAVA_HOME') or (str(Path(javac).resolve().parents[1]) if javac else '')
+ jni=Path(java_home)/'include' if java_home else None
+ system_jni=next((jni/d for d in ('linux','darwin','win32') if (jni/d/'jni_md.h').is_file()),None) if jni else None
+ if jni and (jni/'jni.h').is_file() and system_jni:
+  targets['input_release']=['tests/input_release_test.cpp','src/core/AttackInput.cpp']
+ else:
+  print('Skipping JNI input test: JDK headers unavailable',flush=True)
+ for name,sources in targets.items():
   binary=directory/name
   target_includes=['-I'+str(ROOT/'tests/navigation_fakes')] if name=='navigation' else []
+  if name=='input_release':target_includes+=['-I'+str(jni),'-I'+str(system_jni)]
   command=compiler+flags+target_includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
   command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
   print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)
@@ -42,7 +54,7 @@ def main():
   subprocess.run(args,check=True,env=env)
   results[name]='passed'
  for name in ('native_bridge','diagnostics'):
-  rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text().splitlines()]
+  rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
   assert rows and all(set(row)=={'time_ms','category','message','request_id','screen_generation'} for row in rows)
   if name=='native_bridge':
    categories={r['category'] for r in rows}
@@ -51,6 +63,7 @@ def main():
    assert rows[0]['message']=='quote " and backslash \\ and newline\n'
    assert rows[0]['request_id']==7 and rows[0]['screen_generation']==9
    assert rows[1]['message'].startswith('aá') and len(rows[1]['message'].encode())<=2048
+   assert rows[2]['message']=='ok:�;���;valid:😀'
   results[name+'_jsonl']='passed'
  subprocess.run([sys.executable,'-m','unittest','discover','-s',str(ROOT/'tests'),'-p','test_*.py','-v'],check=True,cwd=ROOT,env=env)
  results['python']='passed'

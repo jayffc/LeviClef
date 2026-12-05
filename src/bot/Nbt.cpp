@@ -18,6 +18,8 @@ constexpr std::uint8_t kTagList = 9;
 constexpr std::uint8_t kTagCompound = 10;
 constexpr std::uint8_t kTagIntArray = 11;
 constexpr std::uint8_t kTagLongArray = 12;
+// The smallest encoded payload for a list element of each supported tag.
+constexpr std::size_t kMinPayload[]={0,1,2,4,8,4,8,4,2,5,1,4,4};
 } // namespace
 
 bool Reader::u8(std::uint8_t &out) {
@@ -82,10 +84,9 @@ bool Reader::f64(double &out) {
     return true;
 }
 
-bool Reader::bytes(std::vector<std::uint8_t> &out, std::size_t count) {
-    if (count > mSize - mPos) return false;
-    out.assign(mData + mPos, mData + mPos + count);
-    mPos += count;
+bool Reader::consumeValues(std::size_t count) {
+    if (count>mRemainingValues) return false;
+    mRemainingValues-=count;
     return true;
 }
 
@@ -99,7 +100,7 @@ bool Reader::string(std::string &out) {
 }
 
 bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
-    if (depth > 128) return false;
+    if (depth > 128 || !consumeValues(1)) return false;
     switch (type) {
     case kTagByte: {
         std::uint8_t v = 0;
@@ -146,11 +147,11 @@ bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
     case kTagByteArray: {
         std::int32_t count = 0;
         if (!i32(count) || count < 0) return false;
-        std::vector<std::uint8_t> v;
-        if (!bytes(v, static_cast<std::size_t>(count))) return false;
+        const auto size=static_cast<std::size_t>(count);
+        if (size>mSize-mPos || !consumeValues(size)) return false;
         List list;
-        list.reserve(v.size());
-        for (std::uint8_t b : v) list.push_back(Value{static_cast<std::int8_t>(b)});
+        list.reserve(size);
+        for (std::size_t i=0;i<size;++i) list.push_back(Value{static_cast<std::int8_t>(mData[mPos++])});
         out.data = std::move(list);
         return true;
     }
@@ -159,7 +160,8 @@ bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
         std::int32_t count = 0;
         if (!i32(count) || count < 0) return false;
         const std::size_t width = type == kTagIntArray ? 4 : 8;
-        if (static_cast<std::size_t>(count) > (mSize - mPos) / width) return false;
+        const auto size=static_cast<std::size_t>(count);
+        if (size>(mSize-mPos)/width || !consumeValues(size)) return false;
         List list;
         list.reserve(static_cast<std::size_t>(count));
         for (std::int32_t i = 0; i < count; ++i) {
@@ -182,8 +184,9 @@ bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
         std::uint8_t elementType = 0;
         std::int32_t count = 0;
         if (!u8(elementType) || !i32(count) || count < 0) return false;
-        if (count && (elementType == kTagEnd || elementType > kTagLongArray)) return false;
-        if (static_cast<std::size_t>(count) > mSize - mPos) return false;
+        if (elementType>kTagLongArray || (count && elementType==kTagEnd)) return false;
+        const auto size=static_cast<std::size_t>(count);
+        if (size>mRemainingValues || (size && size>(mSize-mPos)/kMinPayload[elementType])) return false;
         List list;
         list.reserve(static_cast<std::size_t>(count));
         for (std::int32_t i = 0; i < count; ++i) {
@@ -201,7 +204,7 @@ bool Reader::readPayload(std::uint8_t type, Value &out, unsigned depth) {
             if (!u8(childType)) return false;
             if (childType == kTagEnd) break;
             std::string name;
-            if (!string(name)) return false;
+            if (!string(name) || compound.contains(name)) return false;
             Value child;
             if (!readPayload(childType, child, depth + 1)) return false;
             compound.emplace(std::move(name), std::move(child));
@@ -220,10 +223,14 @@ bool Reader::readTag(std::uint8_t type, Value &out) {
 
 bool Reader::readRoot(Value &out) {
     std::uint8_t type = 0;
-    if (!u8(type) || type != kTagCompound) return false;
     std::string name;
-    if (!string(name)) return false;
-    return readPayload(kTagCompound, out);
+    Value staged;
+    if (!u8(type) || type!=kTagCompound || !string(name) || !readPayload(kTagCompound,staged)) {
+        out={};
+        return false;
+    }
+    out=std::move(staged);
+    return true;
 }
 
 bool parseMcstructure(const std::uint8_t *data, std::size_t size, Value &root) {

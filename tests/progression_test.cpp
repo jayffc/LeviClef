@@ -1,10 +1,114 @@
 #include "bot/Progress21.hpp"
+#include "bot/InventoryPressure.hpp"
 #include "bot/SupplySession.hpp"
 #include "bot/Smelt22.hpp"
+#include "bot/BuildPlacement.hpp"
 #include "bot/PickupBudget.hpp"
 #include <cassert>
+#include <limits>
+#include <string_view>
 using namespace levibatone::bot;
 int main(){
+ {
+  using namespace inventorypressure;
+  v13::Snapshot bag;bag.size=36;
+  for(auto& slot:bag.slots)slot={"raw_iron",64};
+  bag.stock={{"raw_iron",36*64}};
+  const auto put=[&](int slot,std::string item,int count){
+   const auto old=bag.slots[slot];bag.stock[old.item]-=old.count;
+   if(count)bag.stock[item]+=count;
+   bag.slots[slot]={std::move(item),count};
+  };
+  assert(!hasRoom(bag,"raw_iron",false)&&!choose(bag,"raw_iron",0,0));
+  put(15,"spruce_log",63);assert(hasRoom(bag,"spruce_log",false)&&!hasRoom(bag,"oak_log",false));
+  put(15,"ancient_debris",63);assert(hasRoom(bag,"ancient_debris",false));
+  put(15,"raw_iron",63);
+  assert(hasRoom(bag,"raw_iron",false)&&!hasRoom(bag,"raw_iron",true));
+  assert(!hasRoom(bag,"raw_gold",false)&&!hasRoom(bag,"raw_food",false));
+  put(16,"ender_pearl",16);
+  assert(!hasRoom(bag,"ender_pearl",false));
+  put(16,"ender_pearl",15);
+  assert(hasRoom(bag,"ender_pearl",false));
+  put(0,"diamond",1);put(1,"cobblestone",19);put(2,"stone",7);put(3,"cobbled_deepslate",7);
+  put(22,"cobblestone",64);put(23,"cobblestone",64);
+  put(4,"iron_pickaxe",1);put(5,"ender_eye",1);
+  auto plan=choose(bag,"raw_copper",128,24);
+  assert(plan&&plan->slot==2&&plan->count==7);
+  assert(!choose(bag,"raw_copper",162,24)); // Does not dip below reserve.
+  assert(!choose(bag,"raw_copper",200,24));
+  assert(choose(bag,"stone",128,24)->slot==3); // Never drop the item being collected.
+  assert(!permits(bag,{0,"diamond",1},"raw_copper",0,0));
+  assert(!permits(bag,{4,"iron_pickaxe",1},"raw_copper",0,0));
+  assert(!permits(bag,{5,"ender_eye",1},"raw_copper",0,0));
+  assert(!permits(bag,{1,"cobblestone",19},"raw_copper",128,129));
+  const auto full=bag;
+  Discard discard;discard.candidate=*plan;discard.before=bag.stock;
+  assert(discard.verify(bag)==Discard::Outcome::Pending);
+  put(2,"stone",6);
+  assert(discard.verify(bag)==Discard::Outcome::Progress);
+  bag=full;put(2,"",0);
+  assert(discard.verify(bag)==Discard::Outcome::Progress&&hasRoom(bag,"raw_copper",false));
+  bag=full;put(2,"sand",7);
+  assert(discard.verify(bag)==Discard::Outcome::Changed);
+  bag=full;put(4,"",0);
+  assert(discard.verify(bag)==Discard::Outcome::Changed);
+  // Only reserve-backed stacks in the hotbar may be touched.
+  bag=full;put(1,"iron_ingot",64);put(2,"ender_pearl",16);put(3,"stone_axe",1);
+  assert(!choose(bag,"raw_copper",0,0));
+ }
+
+ {
+  v13::Snapshot inventory;
+  inventory.slots[0]={"stone",3};
+  inventory.slots[1]={"oak_planks",2};
+  inventory.selectedSlot=0;
+  assert(buildMaterialSelected(inventory,"minecraft:stone"));
+  assert(!buildMaterialSelected(inventory,"minecraft:oak_planks"));
+  inventory.selectedSlot=1;
+  assert(buildMaterialSelected(inventory,"oak_planks"));
+  inventory.selectedSlot=-1;
+  assert(!buildMaterialSelected(inventory,"oak_planks"));
+  inventory.slots[0]={"iron_pickaxe",1};
+  const auto ironRequired=v12::requirement("diamond_ore");
+  assert(v13::suitableHeldTool(inventory,1,ironRequired));
+  inventory.selectedSlot=1;
+  assert(!v13::suitableHeldTool(inventory,1,ironRequired));
+  inventory.selectedSlot=0;
+  assert(v13::suitableHeldTool(inventory,1,ironRequired));
+  inventory.slots[0].count=0;
+  assert(!v13::suitableHeldTool(inventory,1,ironRequired));
+  inventory.slots[0]={"wooden_sword",1};
+  assert(v13::suitableHeldTool(inventory,1,{"sword",huntSwordTier(huntTarget("feather"))}));
+  assert(!v13::suitableHeldTool(inventory,1,{"sword",huntSwordTier(huntTarget("ender_pearl"))}));
+  assert(buildCellOccupiedByPlayer({2,65,4},{2,64,4}));
+  assert(!buildCellOccupiedByPlayer({3,65,4},{2,64,4}));
+ }
+ {
+  v12::Hotbar hotbar{};
+  hotbar[4]="cooked_porkchop";
+  const v12::Stock stocked{{"cooked_chicken",4},{"cooked_porkchop",2}};
+  const auto ready=v12::chooseMeal(stocked,hotbar,12,true);
+  assert(ready.item=="cooked_porkchop"&&ready.slot==5);
+  assert(v12::chooseMeal(stocked,hotbar,14,false).item.empty());
+  const auto backup=v12::chooseMeal(stocked,hotbar,14,true);
+  assert(backup.item=="cooked_chicken"&&backup.slot==0);
+  assert(v12::chooseMeal(stocked,hotbar,15,true).item.empty());
+ }
+ {
+  const auto leftovers=v22::expectedLeftovers("raw_iron","iron_ingot");
+  assert(leftovers[0]=="raw_iron"&&leftovers[1]=="coal"&&leftovers[2]=="iron_ingot");
+  assert(std::string_view(v22::furnaceSlots[2])=="furnace_output_items");
+  v22::TransferSource source;
+  source.start(0);assert(std::string_view(source.collection())=="hotbar_items");
+  assert(source.tryOther()&&std::string_view(source.collection())=="inventory_items");
+  assert(!source.tryOther());
+  source.start(17);assert(std::string_view(source.collection())=="inventory_items");
+  assert(source.tryOther()&&std::string_view(source.collection())=="hotbar_items");
+  int sent=0;while(auto request=v22::fuelRequest(17,sent)){assert(request==1);sent+=request;}
+  assert(sent==3);
+  assert(v22::fuelFor(0)==0&&v22::fuelFor(64)==8);
+  assert(v22::fuelFor(std::numeric_limits<int>::max())==268435456);
+ }
  {
   PickupBudget budget;budget.attempts=8;budget.cuts=3;
   int inventoryReads=0;
@@ -101,6 +205,12 @@ int main(){
  s.clear();s["iron_sword"]=1;
  auto need=v21::next(s,h,"food",16);
  assert(need.action=="hunt"&&need.count==16&&need.item=="raw_food");
+ const v12::Stock early{{"wooden_sword",1},{"oak_planks",8}};
+ assert(v21::next(early,h,"food",16).action=="hunt");
+ assert(v21::next(early,h,"nether_prep",1).item=="raw_food");
+ assert(v12::next(early,h,"feather",4).action=="hunt");
+ assert(v21::next(early,h,"hunt_feather",4).action=="hunt");
+ assert(v21::next(early,h,"hunt_ender_pearl",4).action!="hunt");
  s["beef"]=7;s["furnace"]=1;s["coal"]=1;
  need=v21::next(s,h,"food",16);
  assert(need.action=="smelt"&&need.item=="cooked_beef"&&need.count==7);
@@ -130,13 +240,69 @@ int main(){
  assert(v21::next(s,h,"end_prep",1).action=="have");
  auto dimensional=s;dimensional.erase("ender_eye");
  auto stage=v21::next(dimensional,h,"end_prep",1,0);assert(stage.action=="portal"&&stage.item=="nether");
+ auto frameReady=dimensional;frameReady.erase("diamond_pickaxe");frameReady["iron_pickaxe"]=1;
+ frameReady.erase("cobblestone");frameReady["cobbled_deepslate"]=64;
+ const auto reuseFrame=v21::next(frameReady,h,"end_prep",1,0,false,true);
+ assert(reuseFrame.action=="portal"&&reuseFrame.item=="nether");
+ assert(v21::next(frameReady,h,"end_prep",1,0).action!="portal");
  stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="blaze_rod");
  dimensional["blaze_rod"]=10;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="ender_pearl");
+ const auto fallback=v21::next(dimensional,h,"end_prep",1,1,true);
+ assert(fallback.action=="portal"&&fallback.item=="overworld");
+ auto stillRods=dimensional;stillRods["blaze_rod"]=9;
+ assert(v21::next(stillRods,h,"end_prep",1,1,true).item=="blaze_rod");
  dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
  stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");
+ // A complete End kit does not need gold boots, a bucket, or a diamond tool.
+ v12::Stock lean{{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
+  {"ender_eye",20},{"bow",1},{"arrow",64},{"cooked_beef",16},{"cobbled_deepslate",96},{"cobblestone",32}};
+ assert(v21::next(lean,{},"end_prep",1).action=="have");
+ // Replay partial inventory checkpoints: three rods buy exactly six new eyes.
+ // No portal or duplicate batch is allowed after verified resource gains.
+ auto replay=lean;
+ replay["ender_eye"]=14;replay["ender_pearl"]=6;replay["blaze_rod"]=3;
+ auto replayStep=v21::next(replay,h,"end_prep",1,0);
+ assert(replayStep.action=="craft"&&replayStep.item=="blaze_powder"&&replayStep.count==6);
+ replay.erase("blaze_rod");replay["blaze_powder"]=6;
+ replayStep=v21::next(replay,h,"end_prep",1,0);
+ assert(replayStep.action=="craft"&&replayStep.item=="ender_eye"&&replayStep.count==6);
+ replay.erase("blaze_powder");replay.erase("ender_pearl");replay["ender_eye"]=20;
+ assert(v21::next(replay,h,"end_prep",1,0).action=="have");
+ assert(!v21::preferGoldBoots("end_prep",0,lean));
+ assert(v21::preferGoldBoots("end_prep",1,lean));
+ assert(v21::preferGoldBoots("end_prep",0,dimensional)==false); // Rods are owned here.
+ auto missingRodKit=dimensional;missingRodKit.erase("blaze_rod");
+ assert(v21::preferGoldBoots("end_prep",0,missingRodKit));
+ assert(v13::preferArmorForRoute("iron_boots","golden_boots",false));
+ assert(!v13::preferArmorForRoute("iron_boots","golden_boots",true));
+ assert(v21::relevantEndPrepTool({"hunt","ender_pearl",2,""},"sword"));
+ assert(!v21::relevantEndPrepTool({"hunt","ender_pearl",2,""},"pickaxe"));
+ assert(v21::relevantEndPrepTool({"mine","stone",16,""},"pickaxe"));
+ assert(!v21::relevantEndPrepTool({"have","end_prep",1,""},"axe"));
+ auto readyPowder=lean;readyPowder["ender_eye"]=12;readyPowder["blaze_rod"]=2;
+ readyPowder["blaze_powder"]=4;readyPowder["ender_pearl"]=8;
+ auto powderCraft=v21::next(readyPowder,{},"end_prep",1,0);
+ assert(powderCraft.action=="craft"&&powderCraft.item=="blaze_powder"&&powderCraft.count==4);
+ readyPowder["ender_pearl"]=0;
+ auto localPearls=v21::next(readyPowder,{},"end_prep",1,0);
+ assert(localPearls.action=="hunt"&&localPearls.item=="ender_pearl"&&localPearls.count==8);
+ readyPowder["cooked_beef"]=0;
+ assert(v21::next(readyPowder,{},"end_prep",1,0).item=="raw_food");
+ auto noStringSafety=lean;noStringSafety.erase("bow");noStringSafety.erase("cooked_beef");noStringSafety["stick"]=3;
+ assert(v21::next(noStringSafety,{},"end_prep",1,0).item=="raw_food");
+ v12::Stock netherFood{{"beef",16},{"coal",1}};
+ assert(v21::next(netherFood,{},"food",16,1).item=="overworld");
+ netherFood["furnace"]=1;
+ auto batch=v21::next(netherFood,{},"food",16,1);
+ assert(batch.action=="smelt"&&batch.item=="cooked_beef"&&batch.count==8);
+ netherFood["coal"]=0;
+ assert(v21::next(netherFood,{},"food",16,1).item=="overworld");
+ readyPowder["ender_pearl"]=8;readyPowder["cooked_beef"]=0;readyPowder.erase("iron_sword");
+ auto secureReturn=v21::next(readyPowder,{},"end_prep",1,1);
+ assert(secureReturn.action=="portal"&&secureReturn.item=="overworld");
  s["cooked_mutton"]=15;
- assert(v21::next(s,h,"end_prep",1).action=="have");
+ assert(v21::next(s,h,"end_prep",1).action=="hunt");
  s["cooked_mutton"]=3;
  assert(v21::next(s,h,"end_prep",1).action=="hunt");
 }

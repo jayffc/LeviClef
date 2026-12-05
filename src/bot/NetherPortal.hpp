@@ -3,8 +3,18 @@
 #include <array>
 #include <string>
 #include <vector>
+#include "MovementClearance.hpp"
 #include "Terrain14.hpp"
 namespace levibatone::bot::netherportal {
+enum class Transition { Waiting, Arrived, Unexpected };
+inline Transition transition(int departure,int current,int expected){
+ if(current<0||current==departure)return Transition::Waiting;
+ return departure>=0&&current<=2&&current==expected?Transition::Arrived:Transition::Unexpected;
+}
+inline bool hasDimensionChanged(int lastKnown,int observed){
+ return observed>=0&&lastKnown>=0&&lastKnown!=observed;
+}
+
 struct Frame{BlockPos origin{};bool alongX=true;BlockPos at(int x,int y)const{return {origin.x+(alongX?x:0),origin.y+y,origin.z+(alongX?0:x)};}};
 inline bool portalBlock(std::string_view name){return name=="portal"||name=="nether_portal";}
 inline bool ring(const World& w,const Frame& f){
@@ -20,11 +30,43 @@ inline bool active(const World& w,const Frame& f){
  for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)if(!portalBlock(terrain14::name(w,f.at(x,y))))return false;
  return true;
 }
+struct Entry {BlockPos stand;PathEdge step;};
+inline std::vector<Entry> entryOptions(const World& world,const Frame& frame){
+ std::vector<Entry> result;
+ if(!active(world,frame))return result;
+ for(int x=1;x<=2;++x)for(int side:{-1,1})for(int rise:{0,1}){
+  const auto opening=frame.at(x,1);
+  auto stand=opening;stand.y-=rise;
+  if(frame.alongX)stand.z+=side;else stand.x+=side;
+  if(!bodyCellOpen(world,stand,false)||!bodyCellOpen(world,{stand.x,stand.y+1,stand.z},false)||
+     !terrain14::fullSupport26(world,{stand.x,stand.y-1,stand.z}))continue;
+  PathEdge step;step.dest=opening;step.kind=rise?PathEdge::Kind::Ascend:PathEdge::Kind::Walk;
+  step.cost=8;step.jump=rise!=0;step.enterPortal=true;
+  if(!movementClear(world,stand,step,false))continue;
+  if(rise&&!jumpHeadroom(world,{stand.x+.5f,static_cast<float>(stand.y),stand.z+.5f},true))continue;
+  result.push_back({stand,std::move(step)});
+ }
+ return result;
+}
 inline std::optional<Frame> find(const World& w,const BlockPos& feet){
  for(int y=-2;y<=1;++y)for(int x=-6;x<=6;++x)for(int z=-6;z<=6;++z)for(bool alongX:{true,false}){
   Frame f{{feet.x+x,feet.y+y,feet.z+z},alongX};if(ring(w,f))return f;
  }
  return {};
+}
+inline std::optional<Frame> findActive(const World& w,const BlockPos& feet){
+ std::optional<Frame> best;
+ int score=1000;
+ for(int y=-2;y<=1;++y)for(int x=-6;x<=6;++x)for(int z=-6;z<=6;++z)for(bool alongX:{true,false}){
+  const Frame frame{{feet.x+x,feet.y+y,feet.z+z},alongX};
+  const auto opening=frame.at(1,1);
+  const int dx=opening.x-feet.x,dy=opening.y-feet.y,dz=opening.z-feet.z;
+  const int distance=dx*dx+dy*dy+dz*dz;
+  if(distance<score&&portalBlock(terrain14::name(w,opening))&&active(w,frame)){
+   best=frame;score=distance;
+  }
+ }
+ return best;
 }
 struct Cell{BlockPos position;std::string item;};
 inline std::array<Cell,14> construction(const Frame& f){

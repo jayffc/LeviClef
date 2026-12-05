@@ -77,6 +77,7 @@ world. It is not a complete worn-equipment report.
 | `!netherprep;` / `!nether;` | Supported Nether supply preparation |
 | `!nethermineprep;` | Nether preparation with an obsidian supply target |
 | `!endprep;` | Supported End supply preparation |
+| `!endprep status;` | Report live End kit counts and the next step without replacing the active task |
 | `!netheriteprep;` | Netherite upgrade material preparation |
 | `!torches on;` / `!torches off;` | Compatibility command: automatic lighting remains disabled |
 | `!torch;` | Queue a single torch placement test while idle |
@@ -134,12 +135,17 @@ quantity. Owned raw meat can be cooked before acquiring a hunting sword.
 
 ### End and netherite
 
-`!endprep;` prepares Nether equipment and food, enters the Nether when needed,
-hunts supported blaze/pearl drops, returns to the Overworld, and requests a total
-of 20 eyes of ender, a diamond sword, bow, 64 arrows and 128 building blocks.
-Hunting is restricted to nearby loaded actors and bounded exploration; fortress
-and warped-forest discovery are not implemented. It can pause without finding
-these resources. Hostile mobs must be enabled to obtain the relevant drops.
+`!endprep;` checks existing eyes, blaze powder and rods before planning a Nether
+trip. It prepares Nether equipment only when more rods are needed. If only pearls
+are missing and you are in the Overworld, it can search there without opening a
+portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow,
+64 arrows, 16 cooked meat portions and 128 suitable blocks (mixed stacks count).
+A diamond sword and gold boots are not required when all Nether ingredients are
+already covered. Hunting still depends on nearby loaded actors; fortress
+navigation is not implemented. Hostile mobs must be enabled for relevant drops.
+The bot verifies a return portal before a Nether hunt. If a bounded pearl search
+runs out after securing blaze supplies, it can return and search in the Overworld.
+`!endprep status;` reports the kit and current/forecast step without restarting it.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;
@@ -157,8 +163,18 @@ Netherite is optional for beating the game.
 | `!lightnether;` | Ignite a nearby complete ten-obsidian frame using owned flint and steel |
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Attempt to return through a nearby Nether portal |
+| `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
+| `!strongeye auto;` | Turn toward clear sky and throw once from dry ground while holding an eye; keep twelve eyes in reserve |
+| `!strongeye go;` | Walk toward the saved estimated area without digging or building |
+| `!strongeye next;` | Walk sideways to a second survey spot after one usable bearing |
+| `!endring;` | Survey loaded blocks for a complete End portal ring, without moving or digging |
 | `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
 | `!enterend;` | Activate if needed, then attempt entry |
+| `!endscout;` | Report nearby loaded dragon and crystal observations once in the End; no combat |
+| `!endaim;` | Turn toward a clear crystal at 8 to 30 blocks; no shooting |
+| `!endaim bow;` | Aim along an approximate full-draw arrow arc; no shots or verified impacts |
+| `!endexit;` | Look for a nearby active exit portal; does not enter or infer a kill |
+| `!endexit enter;` | Take one safe adjacent step into an observed exit and check for the Overworld; never dismiss credits |
 
 Commands require an idle bot and live inventory access. Supply goals use portal
 steps internally and recover portable workstations before leaving. A missing
@@ -172,7 +188,7 @@ expected destination. End activation requires a complete twelve-frame ring and
 nine actual portal blocks; issued input alone is not completion. Portal locations
 are retained in memory during the current world session, not across restarts.
 Arriving in the Nether without a known or nearby portal may need manual travel.
-The bot does not locate strongholds or fight the dragon yet.
+The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command queues one throw for up to 20 seconds and does not retry. It will not throw if an eye is already nearby. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room. The bot does not yet excavate the portal room or fight the dragon autonomously.
 
 ## 6. Inventory, equipment and workstations
 
@@ -186,14 +202,14 @@ For example, `!mine diamond 1;` searches for regular or deepslate diamond ore
 and tracks diamonds collected. A generic `wood_log` search includes Nether wood
 and stripped logs. A specific `spruce_log` request searches for that exact log.
 
-Before mining a tracked drop, automatic tool mode checks the 36 inventory slots
-for an empty slot or a partial stack of that item. With a full inventory it first
-tries to merge common blocks from the hotbar into existing stacks. If that is
-insufficient, it can discard the smallest eligible hotbar stack of cobblestone,
-cobbled deepslate, stone, dirt or netherrack. Each drop requires a verified slot
-and at least 128 identical blocks elsewhere. When neither option works, mining
-pauses before breaking the target. Replacing worn armor still requires space
-for the old piece.
+The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
+With a full bag it first tries to merge common blocks from the hotbar. If that
+cannot free a slot, it can drop surplus stone, cobblestone or cobbled deepslate
+from the hotbar. It verifies the selected stack and keeps at least 128 building
+blocks in total. Supply goals also protect the cobblestone scaffold reserve.
+When it cannot free space, it waits and checks again after you free a slot.
+Use `!discardstone off;` to disable automatic disposal. Merging remains available.
+Replacing worn armor still requires space for the old piece.
 
 Crafting tables and furnaces are reused and recovered where supported. Furnace
 recovery drains its contents before mining it; breaking a furnace needs a suitable

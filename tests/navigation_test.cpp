@@ -1,11 +1,15 @@
 #include "bot/Executor.hpp"
 #include "bot/MovementClearance.hpp"
+#include "bot/PlayerPosition.hpp"
 #include "bot/Settings.hpp"
+#include "bot/StrongholdSurvey.hpp"
+#include "bot/EndRecon.hpp"
 #include "core/GameActions.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 #include "world_fixture.hpp"
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace levibatone::core { GameActions actions; }
@@ -215,9 +219,110 @@ static void intentionalVerticalMovement() {
     Settings::get().set("allowParkour","false");
 }
 
+static void transientTelemetryTests() {
+    Walker w;
+    auto path=route({0,0,0},{2,0,0},budget());
+    CHECK(path&&path->complete);
+    w.executor.setPath(path);
+    CHECK(!w.tick()&&!w.neutral());
+    w.player.facing.y=std::numeric_limits<float>::quiet_NaN();
+    CHECK(!w.tick()&&w.neutral()&&w.executor.hasPath());
+    w.player.facing.y=0.f;
+    CHECK(!w.tick()&&!w.neutral());
+    w.player.location.x=std::numeric_limits<float>::infinity();
+    CHECK(!w.tick()&&w.neutral()&&w.executor.hasPath());
+    CHECK(!playerFeetBlock(w.player.location));
+    w.at(-.2f,64.f,12.6f);
+    CHECK(playerFeetBlock(w.player.location)==BlockPos{-1,64,12});
+    w.at(.5f,0,.5f);
+    CHECK(!w.tick()&&!w.neutral());
+}
+
+static void eyeSurveyTests(){
+    const auto first=eyeFlight({0,70,0},{12,74,0});
+    const auto second=eyeFlight({100,70,-64},{100,74,-52});
+    CHECK(first&&second);
+    const auto side=sidewaysSurveyPoint(*first,1);
+    CHECK(side&&side->x==0&&side->z==64);
+    const auto otherSide=sidewaysSurveyPoint(*first,-1);
+    CHECK(otherSide&&otherSide->x==0&&otherSide->z==-64);
+    CHECK(!sidewaysSurveyPoint(EyeRay{29999960,0,0,-1},1));
+    CHECK(!sidewaysSurveyPoint(EyeRay{0,0,0,0},1));
+    const auto fix=triangulateEyes(*first,*second);
+    CHECK(fix&&fix->x==100&&fix->z==0);
+    const auto parallel=eyeFlight({0,70,64},{16,76,64});
+    CHECK(parallel&&!triangulateEyes(*first,*parallel));
+    const auto backward=eyeFlight({100,70,-64},{100,74,-76});
+    CHECK(backward&&!triangulateEyes(*first,*backward));
+    CHECK(!eyeFlight({0,70,0},{0,66,0}));
+
+    CHECK(!canSpendSurveyEye(12)&&canSpendSurveyEye(13));
+    const Goal surveyArea{Goal::Type::NearXZ,100,0,-50,12};
+    CHECK(surveyArea.isInGoal({88,300,-38}));
+    CHECK(!surveyArea.isInGoal({87,0,-38}));
+    CHECK(surveyArea.heuristic({88,300,-38})==0.);
+    EyeSurvey survey;
+    auto capture=[&](sdk::Vec3 start,sdk::Vec3 end){
+        survey.arm();CHECK(!survey.tick(start));CHECK(!survey.tick(end));
+        for(int n=0;n<4;++n)CHECK(!survey.tick({}));
+        return survey.tick({});
+    };
+    auto a=capture({0,70,0},{12,74,0});
+    CHECK(a&&a->ray&&!a->estimate&&!survey.active());
+    auto b=capture({100,70,-64},{100,74,-52});
+    CHECK(b&&b->estimate&&b->estimate->x==100&&b->estimate->z==0);
+    CHECK(survey.estimate()&&survey.estimate()->x==100);
+    survey.arm();
+    for(int n=0;n<239;++n)CHECK(!survey.tick({}));
+    const auto timedOut=survey.tick({});
+    CHECK(timedOut&&!timedOut->ray&&!survey.active());
+}
+
+static void endReconTests(){
+    EndRecon observations({0,64,0});
+    CHECK(observations.count()==0&&!observations.nearest());
+    CHECK(!observations.observe({97,64,0}));
+    CHECK(!observations.observe({std::numeric_limits<float>::quiet_NaN(),64,0}));
+    CHECK(observations.observe({40,65,0}));
+    CHECK(observations.observe({3,68,0}));
+    CHECK(observations.count()==2&&observations.nearest()->x==3);
+    CHECK(observations.nearestDistance()==5.);
+    testworld::reset();
+    auto& world=World::get();
+    const sdk::Vec3 eye{.5f,1.5f,.5f};
+    CHECK(crystalAimPoint(world,eye,{12.5f,1.f,.5f}));
+    CHECK(!crystalAimPoint(world,eye,{2.5f,1.f,.5f}));
+    testworld::put({6,1,0},"iron_bars");
+    CHECK(!crystalAimPoint(world,eye,{12.5f,1.f,.5f}));
+    testworld::reset();
+    const sdk::Vec3 bowEye{.5f,1.9f,.5f},bowTarget{20.5f,1.9f,.5f};
+    const auto aim=crystalBowAim(world,bowEye,bowTarget);
+    CHECK(aim&&aim->x<0.f&&aim->y==-90.f);
+    testworld::put({10,2,0},"stone");
+    CHECK(huntSight(world,bowEye,bowTarget));
+    CHECK(!crystalBowAim(world,bowEye,bowTarget));
+    CHECK(!crystalBowAim(world,bowEye,{.5f,20.f,.5f}));
+    testworld::reset();
+    const BlockPos fountain{3,0,3};
+    testworld::put(fountain,"end_gateway");
+    CHECK(!nearbyEndExit(world,{0,0,0}));
+    testworld::put(fountain,"end_portal");
+    testworld::put({4,0,3},"end_portal");
+    CHECK(!nearbyEndExit(world,{0,0,0}));
+    testworld::put({3,0,2},"bedrock");
+    CHECK(nearbyEndExit(world,{0,0,0})==fountain);
+    CHECK(!endExitStep(world,{0,0,0}));
+    const auto exit=endExitStep(world,{2,0,3});
+    CHECK(exit&&exit->dest==fountain&&exit->enterPortal);
+    testworld::put({3,1,3},"stone");
+    CHECK(!endExitStep(world,{2,0,3}));
+
+
+}
+
 int main() {
     try {
-        budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

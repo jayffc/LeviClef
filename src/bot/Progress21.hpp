@@ -9,14 +9,41 @@ inline bool satisfied(const v12::Stock& s,const v12::Hotbar& h,const std::string
  }
  return false;
 }
-inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0){
+inline bool buildingBlock(const std::string& i){return i=="cobblestone"||i=="cobbled_deepslate"||i=="stone"||i=="dirt"||i=="netherrack"||i=="blackstone"||v12::woodPlanks(i);}
+inline constexpr int endEyeTarget=20,endArrowTarget=64,endFoodTarget=16,endBlockTarget=128;
+inline int buildingStock(const v12::Stock& s,int cap=endBlockTarget){
+ int count=0;
+ for(const auto& [id,n]:s)if(n>0&&buildingBlock(id))count+=std::min(n,cap-count);
+ return count;
+}
+struct EndIngredients {
+ int eyesMissing,powderMissing,rodsNeeded,pearlsMissing;
+};
+inline EndIngredients endIngredients(const v12::Stock& s){
+ const int eyes=std::max(0,endEyeTarget-v12::quantity(s,"ender_eye"));
+ const int powder=std::max(0,eyes-v12::quantity(s,"blaze_powder"));
+ return {eyes,powder,(powder+1)/2,std::max(0,eyes-v12::quantity(s,"ender_pearl"))};
+}
+inline bool preferGoldBoots(const std::string& goal,int dimension,const v12::Stock& stock){
+ if(goal=="nether_prep"||goal=="nether_mine_prep")return true;
+ return goal=="end_prep"&&(dimension==1||(dimension==0&&
+        v12::quantity(stock,"blaze_rod")<endIngredients(stock).rodsNeeded));
+}
+inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
+ if(step.action=="hunt")return kind=="sword";
+ if(step.action=="mine")return v12::requirement(step.item).kind==kind;
+ return false;
+}
+inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false,bool existingNetherFrame=false){
  using P=std::pair<std::string,int>;
  if(dimension<0||dimension>2)return {"unsupported","unknown_dimension",1,""};
  if(goal.starts_with("hunt_")){
   const auto drop=goal.substr(5);const int missing=std::max(0,n-v12::quantity(s,drop));
   if(!missing)return {"have",goal,n,""};
-  if(huntTarget(drop).types.empty())return {"unsupported",drop,missing,""};
-  if(v12::availableTier(h,s,"sword")<3)return v12::next(s,h,"iron_sword",1);
+  const auto profile=huntTarget(drop);
+  if(profile.types.empty())return {"unsupported",drop,missing,""};
+  if(v12::availableTier(h,s,"sword")<huntSwordTier(profile))
+   return v12::next(s,h,profile.hostile?"iron_sword":"wooden_sword",1);
   return {"hunt",drop,missing,""};
  }
  if(goal=="food"){
@@ -26,11 +53,16 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
       {"beef","cooked_beef"},{"porkchop","cooked_porkchop"},
       {"mutton","cooked_mutton"},{"chicken","cooked_chicken"}}){
    int available=v12::quantity(s,raw);
-   if(available>0&&dimension==1&&v12::quantity(s,"coal")<1)return {"portal","overworld",1,"nether_portal"};
+   if(available>0&&dimension==1){
+    // Never plan mining Overworld fuel or furnace materials in the Nether.
+    const int coal=std::min(v12::quantity(s,"coal"),(missing+7)/8);
+    if(coal<1||v12::quantity(s,"furnace")<1)return {"portal","overworld",1,"nether_portal"};
+    available=std::min(available,coal*8);
+   }
    if(available>0)return v12::next(s,h,cooked,v12::quantity(s,cooked)+std::min(missing,available));
   }
   if(dimension==1)return {"portal","overworld",1,"nether_portal"};
-  if(v12::availableTier(h,s,"sword")<3)return v12::next(s,h,"iron_sword",1);
+  if(v12::availableTier(h,s,"sword")<1)return v12::next(s,h,"wooden_sword",1);
   return {"hunt","raw_food",missing,""};
  }
  if(dimension==1&&(goal=="nether_prep"||goal=="nether_mine_prep"||goal=="diamond_route")){
@@ -53,23 +85,43 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
   return {"have",goal,1,""};
  }
  if(goal=="end_prep"){
-  const int missingEyes=std::max(0,20-v12::quantity(s,"ender_eye"));
-  const int rodsNeeded=(std::max(0,missingEyes-v12::quantity(s,"blaze_powder"))+1)/2;
-  const bool lootReady=v12::quantity(s,"blaze_rod")>=rodsNeeded&&v12::quantity(s,"ender_pearl")>=missingEyes;
   if(dimension==2)return {"unsupported","prepare_before_entering_end",1,""};
+  const auto ingredients=endIngredients(s);
+  const bool stillNeedRods=v12::quantity(s,"blaze_rod")<ingredients.rodsNeeded;
+  const v12::Need returnHome{"portal","overworld",1,"nether_portal"};
   if(dimension==1){
-   if(v12::availableTier(h,s,"sword")<3)return {"portal","overworld",1,"nether_portal"};
+   // Once Nether loot is in hand, prioritize leaving instead of stopping to regear.
+   if(!stillNeedRods&&(!ingredients.pearlsMissing||endPearlsOverworld))return returnHome;
+   if(v12::availableTier(h,s,"sword")<3)return returnHome;
    if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
-   if(v12::quantity(s,"blaze_rod")<rodsNeeded)return v12::next(s,h,"blaze_rod",rodsNeeded);
-   if(v12::quantity(s,"ender_pearl")<missingEyes)return v12::next(s,h,"ender_pearl",missingEyes);
-   return {"portal","overworld",1,"nether_portal"};
+   if(stillNeedRods)return v12::next(s,h,"blaze_rod",ingredients.rodsNeeded);
+   return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
-  auto nether=next(s,h,"nether_prep",1,dimension);
-  if(nether.action!="have")return nether;
-  if(!lootReady)return {"portal","nether",1,"nether_portal"};
-  for(const auto& [id,q]:std::vector<P>{{"diamond_sword",1},{"ender_eye",20},
-      {"bow",1},{"arrow",64},{"cobblestone",128}})
-   if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);
+  if(stillNeedRods){
+   const auto nether=next(s,h,"nether_prep",1,dimension,false,existingNetherFrame);
+   if(nether.action!="have")return nether;
+   return {"portal","nether",1,"nether_portal"};
+  }
+
+  // Pearls are available in the Overworld. Don't plan another Nether trip
+  // once the blaze powder, owned rods and already crafted eyes cover the goal.
+  if(ingredients.pearlsMissing){
+   if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
+   return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
+  }
+  if(ingredients.eyesMissing)return v12::next(s,h,"ender_eye",endEyeTarget);
+  const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
+       {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};
+  for(const auto& [id,count]:kit)
+   if(!satisfied(s,h,id,count)){
+   auto step=v12::next(s,h,id,count);
+   if(step.action=="hunt"&&huntTarget(step.item).hostile&&v12::quantity(s,"cooked_food")<4)
+    return next(s,h,"food",8,dimension);
+   return step;
+  }
+  if(v12::quantity(s,"cooked_food")<endFoodTarget)return next(s,h,"food",endFoodTarget,dimension);
+  const int missingBlocks=endBlockTarget-buildingStock(s);
+  if(missingBlocks>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missingBlocks);
   return {"have",goal,1,""};
  }
  if(goal!="diamond_route"&&goal!="nether_prep"&&goal!="nether_mine_prep")return v12::next(s,h,goal,n);
@@ -77,17 +129,19 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  // Count planks as log equivalents; mixed wood species are interchangeable here.
  const int wood=v12::quantity(s,"wood_log")*4+v12::quantity(s,"wood_planks");
  if(wood<8)return v12::next(s,h,"wood_log",std::max(1,(64-v12::quantity(s,"wood_planks")+3)/4));
+ if(goal!="diamond_route"&&v12::quantity(s,"cooked_food")<4)return next(s,h,"food",16,dimension);
  std::vector<P> needs={{"wooden_pickaxe",1},{"stone_pickaxe",1},{"iron_pickaxe",1}};
  // Existing higher-tier pickaxes satisfy earlier milestones, avoiding waste.
  for(auto& [id,q]:needs){int tier=v12::tier(id,"pickaxe");if(tier&&v12::availableTier(h,s)>=tier)continue;
   if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);}
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
- std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"diamond_pickaxe",1},{"bucket",1},{"flint_and_steel",1}};
- if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",16,dimension);
- prep.push_back({"golden_boots",1});
- prep.push_back({"cobblestone",64});
+ std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1}};
+ if(!existingNetherFrame||goal=="nether_mine_prep")prep.push_back({"diamond_pickaxe",1});
+ prep.insert(prep.end(),{{"bucket",1},{"flint_and_steel",1},{"golden_boots",1}});
  if(goal=="nether_mine_prep")prep.push_back({"obsidian",10});
  for(auto& [id,q]:prep)if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);
+ const int missing=64-buildingStock(s,64);
+ if(missing>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missing);
  return {"have",goal,1,""};
 }
 inline std::string query(const std::string& i){
@@ -108,5 +162,4 @@ inline std::string query(const std::string& i){
   if(i==prefix+"pickaxe")return "PICARETA DE "+pt;if(i==prefix+"sword")return "ESPADA DE "+pt;}
  return {};
 }
-inline bool buildingBlock(const std::string& i){return i=="cobblestone"||i=="cobbled_deepslate"||i=="stone"||i=="dirt"||i=="netherrack"||i=="blackstone"||v12::woodPlanks(i);}
 }

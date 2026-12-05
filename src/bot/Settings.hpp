@@ -24,7 +24,7 @@ public:
 
     // "key = value" text file under the mod config dir; every set() persists.
     void loadStore(const std::filesystem::path &path);
-    void persist() const;
+    bool persist() const;
 
 private:
     Settings();

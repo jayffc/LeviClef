@@ -8,15 +8,24 @@ inline bool holding(const Snapshot& inventory, std::string_view item) {
  const int slot = inventory.selectedSlot;
  return slot >= 0 && slot < 9 && inventory.slots[slot].count > 0 && inventory.slots[slot].item == item;
 }
+inline bool suitableHeldTool(const Snapshot& inventory,int requestedSlot,const v12::Requirement& required){
+ if(required.minimum<=0)return true;
+ // 1.26.60 RC3 exposes the selected slot. For older snapshots, keep the
+ // weaker pre-existing check that the requested hotbar slot contains the tool.
+ if(inventory.selectedSlot<0&&(requestedSlot<1||requestedSlot>9))return false;
+ const int slot=inventory.selectedSlot>=0?inventory.selectedSlot:requestedSlot-1;
+ if(slot<0||slot>=9)return false;
+ const auto& item=inventory.slots[slot];
+ return item.count>0&&v12::tier(item.item,required.kind)>=required.minimum;
+}
 inline std::string armorKind(std::string_view item){
  for(auto kind:{"helmet","chestplate","leggings","boots"})if(item.ends_with(std::string("_")+kind))return kind;
  return {};
 }
-inline bool preferArmor(const std::string& candidate,const std::string& current,const std::string& goal){
+inline bool preferArmorForRoute(const std::string& candidate,const std::string& current,bool goldBoots){
  if(current.empty())return true;
  if(armorKind(candidate)!=armorKind(current))return false;
- const bool nether=goal=="nether_prep"||goal=="nether_mine_prep"||goal=="end_prep";
- if(nether&&armorKind(candidate)=="boots"){
+ if(goldBoots&&armorKind(candidate)=="boots"){
   if(candidate=="golden_boots")return current!=candidate;
   if(current=="golden_boots")return false;
  }
@@ -36,31 +45,6 @@ inline bool inventoryRoom(const Snapshot& s){
  if(s.size<36)return false;
  for(int i=9;i<36;++i)if(s.slots[i].count<=0||s.slots[i].item.empty())return true;
  return false;
-}
-// All drops tracked by the mining preflight are stackable to 64.
-inline bool miningDropFits(const Snapshot& s, std::string_view drop) {
- if(s.size!=36 || drop.empty())return false;
- for(const auto& stack:s.slots){
-  if(stack.count==0 || (stack.item==drop && stack.count>0 && stack.count<64))return true;
- }
- return false;
-}
-inline bool reservableSurplus(const Snapshot& s, int slot, std::string_view item, int expected){
- if(s.size!=36 || slot<0 || slot>=9 || expected<1 || expected>64)return false;
- if(item!="cobblestone" && item!="cobbled_deepslate" && item!="stone" &&
-    item!="dirt" && item!="netherrack")return false;
- if(s.slots[slot].item!=item || s.slots[slot].count!=expected)return false;
- int elsewhere=0;
- for(int j=0;j<36;++j)if(j!=slot && s.slots[j].item==item)elsewhere+=s.slots[j].count;
- return elsewhere>=128;
-}
-inline int excessBlockSlot(const Snapshot& s){
- int best=-1;
- for(int i=0;i<9;++i){
-  const auto& stack=s.slots[i];
-  if((best<0 || stack.count<s.slots[best].count) && reservableSurplus(s,i,stack.item,stack.count))best=i;
- }
- return best;
 }
 inline std::string mergeableHotbarStack(const Snapshot& s){
  if(s.size!=36)return {};
@@ -102,6 +86,9 @@ inline bool conserved(const v12::Stock& before,const v12::Stock& after){
  return true;
 }
 bool readStack(const void* stack,Slot& out);
+enum class StackState { Unknown, Empty, Present };
+// Only used for furnace emptiness checks. Unknown is not evidence of no item.
+StackState readStackState(const void* stack,Slot& out);
 // Recipe previews identify a result and do not represent owned inventory stock.
 bool readRecipeStack(const void* stack,Slot& out,std::string& diagnostic);
 // Call on the game thread only. Never writes into the game inventory.

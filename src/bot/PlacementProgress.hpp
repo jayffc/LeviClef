@@ -11,6 +11,7 @@ public:
   bool hazard=false, aligned=false;
  };
  void reset(){stage=Stage::Warmup;ticks=total=0;failure={};}
+ bool requested() const{return stage==Stage::Held||stage==Stage::Verify;}
  void abort(std::string_view reason){failure=reason;}
  std::string_view reason() const{return failure;}
  Action tick(const Observation& o){

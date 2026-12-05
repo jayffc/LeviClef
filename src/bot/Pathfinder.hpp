@@ -16,7 +16,7 @@ using sdk::Vec3;
 
 // Goal types matching Baritone's GoalBlock / GoalXZ / GoalNear.
 struct Goal {
-    enum class Type { Block, XZ, Near };
+    enum class Type { Block, XZ, Near, NearXZ };
 
     Type type = Type::Block;
     int x = 0;

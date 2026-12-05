@@ -84,7 +84,7 @@ struct Scope {
  Scope(){inside=true;}
  ~Scope(){inside=false;}
 };
-bool readSlot(const std::string& collection,int index,bot::v13::Slot& value){
+bool readSlot(const std::string& collection,int index,bot::v13::Slot& value,bool confirmEmpty=false){
  if(request.cursor<=1)trace("ui.read","collection="+collection+" index="+std::to_string(index));
  ++reads;
  // ItemStack getter supplies owned stock. The visual getter dispatches to
@@ -93,7 +93,14 @@ bool readSlot(const std::string& collection,int index,bot::v13::Slot& value){
  auto* stack=getter(controller,collection,index);
  bool ok;
  if(collection=="recipe_book")ok=bot::v13::readRecipeStack(stack,value,request.readReason);
- else {
+ else if(confirmEmpty){
+  const auto state=bot::v13::readStackState(stack,value);
+  if(state==bot::v13::StackState::Unknown){
+   request.result=Move::Rejected;request.complete=true;last="furnace slot could not be read safely";return false;
+  }
+  ok=state==bot::v13::StackState::Present;
+  request.readReason=ok?"stock stack":"confirmed empty furnace slot";
+ }else {
   ok=bot::v13::readStack(stack,value);
   request.readReason=ok?"stock stack":"empty/invalid stock stack";
  }
@@ -124,7 +131,9 @@ void service(){
  for(int index=request.cursor;index<limit&&examined<8;++index,++examined){
   request.cursor=index+1;
   bot::v13::Slot value;
-  if(!readSlot(request.collection,index,value)||value.count<=0){
+  const bool confirmEmpty=request.query&&request.item=="*"&&request.collection.starts_with("furnace_");
+  if(!readSlot(request.collection,index,value,confirmEmpty)||value.count<=0){
+   if(request.complete)return;
    // Empty entries can precede populated recipe groups. Resume at the
    // next index on the next callback when this frame's budget is used.
    continue;

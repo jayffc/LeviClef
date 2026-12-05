@@ -1,4 +1,6 @@
 #include "levibatone/sdk/world/NearbyActors.hpp"
+#include "bot/FollowTarget.hpp"
+#include <limits>
 #include <cassert>
 #include <new>
 #include <cstdint>
@@ -27,5 +29,22 @@ int main(){
  available=false;{NearbyActors actors(reinterpret_cast<void*>(1),{},256);assert(!actors.begin);}assert(queries==2&&releases==2);
  available=true;bad=false;
  for(int i=0;i<1000;++i)earlyReturn();assert(queries==releases);
+ int local=0,mob=0,invalid=0,player=0;
+ DistanceSortedActor choices[]={{&local,0,0},{&mob,1,0},{&invalid,2,0},{&player,3,0}};
+ int reads=0;
+ const auto matches=[&](void*){++reads;return true;};
+ const auto position=[&](void* a)->Vec3{
+  return a==&invalid?Vec3{std::numeric_limits<float>::quiet_NaN(),70.f,0.f}:Vec3{-0.25f,70.f,5.f};
+ };
+ using levibatone::bot::selectFollowTarget;
+ assert(!selectFollowTarget(choices,choices+4,&local,nullptr,matches,position));
+ assert(reads==0);
+ static void* verified[2];
+ verified[0]=&invalid;verified[1]=&player;
+ const auto classify=[](void* p){return p==verified[0]||p==verified[1];};
+ const auto follow=selectFollowTarget(choices,choices+4,&local,classify,matches,position);
+ assert(follow&&follow->actor==&player&&follow->feet==BlockPos({-1,70,5}));
+ assert(reads==2); // Neither the local player nor the mob reached the name lookup.
+ assert(!selectFollowTarget(choices,choices+2,&local,classify,matches,position));
  std::cout<<"native actor query ownership: passed\n";
 }

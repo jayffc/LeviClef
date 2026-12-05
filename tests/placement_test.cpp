@@ -5,6 +5,7 @@
 #include "bot/EndPortal.hpp"
 #include "bot/NetherPortal.hpp"
 #include "bot/UseSafety.hpp"
+#include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
@@ -21,12 +22,14 @@ void progressTests(){
  bag.slots[8].count=0;CHECK(!v13::holding(bag,"crafting_table"));
 
  PlacementProgress progress;PlacementProgress::Observation o;
+ o.placed=true;CHECK(progress.tick(o)==Action::Complete&&!progress.requested());
+ progress.reset();o={};
  for(int i=0;i<4;++i)CHECK(progress.tick(o)==Action::Wait);
  CHECK(progress.tick(o)==Action::Aim);o.aligned=true;CHECK(progress.tick(o)==Action::Press);
  CHECK(progress.tick(o)==Action::Wait);CHECK(progress.tick(o)==Action::Release);
  // The old timeout was only 20 ticks. A delayed world update is still accepted.
  for(int i=0;i<40;++i)CHECK(progress.tick(o)==Action::Wait);
- o.placed=true;CHECK(progress.tick(o)==Action::Complete);
+ o.placed=true;CHECK(progress.tick(o)==Action::Complete&&progress.requested());
  progress.reset();o={};o.hazard=true;CHECK(progress.tick(o)==Action::Failed);
  progress.reset();o={};o.targetEmpty=false;CHECK(progress.tick(o)==Action::Failed);
  progress.reset();o={};o.supportSafe=false;CHECK(progress.tick(o)==Action::Failed);
@@ -136,9 +139,18 @@ void returnTests(){
 }
 void stationApproachTests(){
  testworld::reset();testworld::put({1,1,0},"jungle_leaves");
- CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
- testworld::reset();testworld::put({1,1,0},"stone");
+ CHECK(surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.5f,.5f},{2.5f,1.f,.5f}));
+ CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
  CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+ // Walking around the leaves restores a strike line without breaking the cover.
+ const Goal animal{Goal::Type::Block,2,0,0,0};
+ Pathfinder::Budget approach;approach.maxNodes=1024;approach.timeoutMs=approach.failureTimeoutMs=200;
+ const auto route=Pathfinder::calculate({0,0,0},animal,approach);
+ CHECK(route&&route->complete&&!route->edges.empty());
+ CHECK(std::all_of(route->edges.begin(),route->edges.end(),[](const PathEdge& e){return e.toBreak.empty();}));
+ CHECK(huntSight(World::get(),{2.5f,1.62f,.5f},{2.5f,1.5f,.5f}));
+ testworld::reset();testworld::put({1,1,0},"stone");
+ CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
 
  testworld::reset();
  for(auto d:std::vector<BlockPos>{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
@@ -146,6 +158,24 @@ void stationApproachTests(){
  CHECK(openToSky(World::get(),{0,0,0}));
  CHECK(!surfaceExit(World::get(),{0,0,0}));
  testworld::reset();CHECK(surfaceExit(World::get(),{0,0,0}));
+
+ // A one-block step down onto an open, dry landing is an exit too.
+ auto ledge=[]{
+  testworld::reset();
+  for(const auto d:std::vector<BlockPos>{{-1,0,0},{0,0,1},{0,0,-1}})
+   for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
+  testworld::put({1,-1,0},"air");
+ };
+ ledge();CHECK(surfaceExit(World::get(),{0,0,0}));
+ const Goal below{Goal::Type::Block,1,-1,0,0};
+ Pathfinder::Budget dryBudget;dryBudget.maxNodes=2048;dryBudget.timeoutMs=dryBudget.failureTimeoutMs=200;
+ const auto stepDown=Pathfinder::calculate({0,0,0},below,dryBudget);
+ CHECK(stepDown&&stepDown->complete&&!stepDown->edges.empty());
+ CHECK(stepDown->edges.front().kind==PathEdge::Kind::Descend);
+ testworld::put({1,-1,0},"water");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,-2,0},"air");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,1,0},"stone");
+ testworld::put({1,2,0},"stone");CHECK(!surfaceExit(World::get(),{0,0,0}));
 
  testworld::reset();auto& coverWorld=World::get();
  testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");
@@ -251,6 +281,17 @@ void foodSearchTests(){
  testworld::put({1,-1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
+
+ // A wider, dry-bottomed stream must not turn a verified surface hunt into cave recovery.
+ testworld::reset();
+ for(int x=1;x<=3;++x)for(int z=-2;z<=2;++z)testworld::put({x,0,z},"water");
+ const BlockPos middle{2,0,0};
+ CHECK(!surfaceExit(world,middle));
+ CHECK(keepFoodSurface(world,middle,true)&&!keepFoodSurface(world,middle,false));
+ testworld::put({2,-1,0},"water");CHECK(!keepFoodSurface(world,middle,true));
+ testworld::put({2,-1,0},"stone");testworld::put({2,3,0},"stone");
+ CHECK(!keepFoodSurface(world,middle,true));
+
 }
 void netherPortalTests(){
  testworld::reset();auto& world=World::get();netherportal::Frame frame{{0,0,0},true};
@@ -267,7 +308,18 @@ void netherPortalTests(){
  testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
  auto site=netherportal::site(world,{0,0,-2});CHECK(site);
  testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
- CHECK(opensInterface("crafting_table")&&opensInterface("red_shulker_box")&&!opensInterface("stone"));
+ const auto wheat=replantRule("minecraft:wheat"),wart=replantRule("nether_wart");
+ CHECK(wheat.item=="wheat_seeds"&&wheat.support=="farmland");
+ CHECK(wart.item=="nether_wart"&&wart.support=="soul_sand");
+ CHECK(World::isCropName("minecraft:beetroot")&&replantRule("beetroot").item=="beetroot_seeds");
+ CHECK(replantRule("cocoa").item.empty()&&replantRule("stone").item.empty());
+ CHECK(interceptsFoodUse("crafting_table")&&interceptsFoodUse("red_shulker_box")&&!interceptsFoodUse("stone"));
+ CHECK(interceptsFoodUse("minecraft:oak_trapdoor")&&interceptsFoodUse("fence_gate")&&interceptsFoodUse("stone_button"));
+ CHECK(!permitsFoodUse(false,true,{})&&!permitsFoodUse(true,false,{})&&permitsFoodUse(false,false,{}));
+ const auto corner=v18::ray({.5f,1.5f,.5f},{0.f,45.f},[](BlockPos){return true;});
+ CHECK(!corner.valid&&corner.uncertain);
+ const auto clear=v18::ray({.5f,1.5f,.5f},{0.f,0.f},[](BlockPos){return true;});
+ CHECK(!clear.valid&&!clear.uncertain);
 }
 void endPortalTests(){
  testworld::reset();auto& world=World::get();BlockPos center{0,0,0};
@@ -295,10 +347,10 @@ void jumpTests(){
 }
 void hotbarTests(){
  CHECK(v13::armorItem("iron_chestplate")&&!v13::armorItem("iron_pickaxe"));
- CHECK(v13::preferArmor("diamond_helmet","iron_helmet","nether_prep"));
- CHECK(v13::preferArmor("golden_boots","iron_boots","nether_prep"));
- CHECK(!v13::preferArmor("iron_boots","golden_boots","nether_prep"));
- CHECK(!v13::preferArmor("iron_helmet","diamond_helmet","nether_prep"));
+ CHECK(v13::preferArmorForRoute("diamond_helmet","iron_helmet",true));
+ CHECK(v13::preferArmorForRoute("golden_boots","iron_boots",true));
+ CHECK(!v13::preferArmorForRoute("iron_boots","golden_boots",true));
+ CHECK(!v13::preferArmorForRoute("iron_helmet","diamond_helmet",true));
 
  v13::Snapshot inventory;inventory.size=36;
  for(int i=0;i<9;++i)inventory.slots[i]={"iron_pickaxe",1};inventory.slots[8]={"dirt",32};inventory.slots[9]={"furnace",1};
@@ -309,16 +361,58 @@ void hotbarTests(){
  full.slots[9]={"stone",47};full.slots[10]={"stone",64};full.slots[11]={"stone",64};
  CHECK(v13::mergeableHotbarStack(full)=="stone");
  full.slots[9].count=48;CHECK(v13::mergeableHotbarStack(full).empty());
- CHECK(v13::excessBlockSlot(full)==1);
- CHECK(!v13::miningDropFits(full,"diamond"));
- full.slots[35]={"diamond",63};CHECK(v13::miningDropFits(full,"diamond"));
- full.slots[35].count=64;CHECK(!v13::miningDropFits(full,"diamond"));
- CHECK(!v13::reservableSurplus(full,1,"stone",5));
- full.slots[10]={};CHECK(v13::miningDropFits(full,"diamond"));
- full.slots[11].count=62;CHECK(!v13::reservableSurplus(full,1,"stone",4));
- full.slots[11].count=63;CHECK(v13::reservableSurplus(full,1,"stone",4));
- CHECK(!v13::reservableSurplus(full,36,"stone",4));
- full.slots.fill({"diamond",64});CHECK(v13::excessBlockSlot(full)==-1);
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
-int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+static void activeNetherPortalTests(){
+ using netherportal::Transition;
+ CHECK(netherportal::transition(0,-1,1)==Transition::Waiting);
+ CHECK(netherportal::transition(0,0,1)==Transition::Waiting);
+ CHECK(netherportal::transition(0,1,1)==Transition::Arrived);
+ CHECK(netherportal::transition(0,2,1)==Transition::Unexpected);
+ CHECK(netherportal::transition(1,0,0)==Transition::Arrived);
+ CHECK(netherportal::transition(0,2,2)==Transition::Arrived);
+ CHECK(!netherportal::hasDimensionChanged(0,-1));
+ CHECK(!netherportal::hasDimensionChanged(-1,1));
+ CHECK(netherportal::hasDimensionChanged(0,1));
+ testworld::reset();auto& world=World::get();
+ const netherportal::Frame unlit{{-4,0,-1},true},lit{{2,0,1},true};
+ auto build=[&](const auto& frame){
+  for(const auto& cell:netherportal::construction(frame))testworld::put(cell.position,cell.item);
+ };
+ build(unlit);build(lit);
+ CHECK(netherportal::find(world,{0,1,0})&&!netherportal::findActive(world,{0,1,0}));
+ for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)testworld::put(lit.at(x,y),"portal");
+ const auto active=netherportal::findActive(world,{0,1,0});
+ CHECK(active&&active->origin==lit.origin&&active->alongX);
+ auto entries=netherportal::entryOptions(world,lit);
+ CHECK(entries.size()==4); // all four lower, cardinal entries
+ for(const auto& entry:entries){
+  CHECK(entry.step.jump&&entry.step.enterPortal&&entry.step.dest.y==entry.stand.y+1);
+  CHECK(entry.stand.x==entry.step.dest.x&&std::abs(entry.stand.z-entry.step.dest.z)==1);
+ }
+ const auto opening=lit.at(1,1);
+ testworld::put({opening.x,opening.y+1,opening.z-1},"stone"); // takeoff overhang
+ testworld::put({opening.x,opening.y-1,opening.z+1},"stone"); // one higher safe side
+ entries=netherportal::entryOptions(world,lit);
+ CHECK(std::none_of(entries.begin(),entries.end(),[&](const auto& e){return e.step.dest==opening&&e.stand.z<opening.z;}));
+ CHECK(std::any_of(entries.begin(),entries.end(),[&](const auto& e){return e.step.dest==opening&&e.stand.z>opening.z&&!e.step.jump;}));
+ testworld::put(lit.at(2,3),"air");
+ CHECK(!netherportal::findActive(world,{0,1,0}));
+ CHECK(netherportal::entryOptions(world,lit).empty());
+}
+
+static void ringSurveyTests(){
+ testworld::reset();auto& world=World::get();
+ const BlockPos from{0,3,0},ring{8,-10,-7};
+ for(const auto& p:endportal::frames(ring))testworld::put(p,"end_portal_frame");
+ endportal::RingSurvey survey;survey.start(from);
+ auto reads=testworld::readCount();
+ CHECK(survey.tick(world,64)==endportal::RingSurvey::State::Searching);
+ CHECK(testworld::readCount()-reads<=64);
+ for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
+ CHECK(survey.result()&&*survey.result()==ring);
+ testworld::put(endportal::frames(ring)[0],"air");survey.start(from);
+ for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
+ CHECK(!survey.result()&&survey.tick(world)==endportal::RingSurvey::State::Exhausted);
+}
+int main(){try{activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

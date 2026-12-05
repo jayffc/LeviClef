@@ -64,6 +64,22 @@ inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
 }
 using Stock=std::map<std::string,int>;
+inline bool usableCookedFood(std::string_view id,int hunger){
+    return cookedMeat(id)&&hunger>=0&&hunger<=(id=="cooked_chicken"||id=="cooked_mutton"?14:12);
+}
+struct MealChoice { std::string item; int slot=0; };
+inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer){
+    for(int i=0;i<static_cast<int>(hotbar.size());++i){
+        const auto& id=hotbar[i];
+        const auto it=stock.find(id);
+        if(usableCookedFood(id,hunger)&&it!=stock.end()&&it->second>0)return {id,i+1};
+    }
+    if(mayTransfer)for(const auto& [id,count]:stock){
+        if(count>0&&usableCookedFood(id,hunger))return {id,0};
+    }
+    return {};
+}
+
 // A recipe preview is not proof that its ingredients are owned. Resolve the
 // generic plank goal to the exact result supported by a real owned wood stack.
 inline std::string plankRecipeFor(const Stock& stock){
@@ -171,8 +187,12 @@ inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need&
     int missing=n-have;auto recipe=recipes().find(item);
     if(recipe==recipes().end()){
         auto block=mineBlock(item);if(block.empty()){
-            const bool hunt=!huntTarget(item).types.empty();
-            if(hunt&&availableTier(h,s,"sword")<3){Stock copy=s;if(!resolve(copy,h,"iron_sword",1,out,depth+1))return false;}
+            const auto profile=huntTarget(item);
+            const bool hunt=!profile.types.empty();
+            const int required=huntSwordTier(profile);
+            if(hunt&&availableTier(h,s,"sword")<required){
+                Stock copy=s;if(!resolve(copy,h,profile.hostile?"iron_sword":"wooden_sword",1,out,depth+1))return false;
+            }
             out={hunt?"hunt":"obtain",item,missing,""};return false;
         }
         auto req=requirement(block);int t=availableTier(h,s);

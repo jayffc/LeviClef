@@ -14,6 +14,7 @@ TARGETS = {
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
  'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
  'navigation': ['tests/navigation_test.cpp', 'tests/world_fixture.cpp', 'src/bot/Executor.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/World.cpp', 'src/bot/Settings.cpp'],
+ 'settings': ['tests/settings_test.cpp', 'src/bot/Settings.cpp'],
  'diagnostics': ['tests/diagnostics_test.cpp', 'src/core/Diagnostics.cpp'],
  'nbt': ['src/bot/test_nbt.cpp', 'src/bot/Nbt.cpp'],
  'litematic': ['src/bot/test_litematic.cpp', 'src/bot/Nbt.cpp', 'src/bot/Litematic.cpp', 'src/bot/Gzip.cpp'],

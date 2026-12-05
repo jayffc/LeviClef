@@ -24,3 +24,15 @@ Validation pending for this block.
 ## Fourth pass
 - Settings.cpp: CRLF configuration files retained a carriage return, silently disabling true boolean options and invalidating numeric values. Trim surrounding whitespace consistently for loaded settings, command keys/values and boolean reads.
 - Android compilation from preceding parser audit remains to be checked.
+
+## Navigation and settings pass
+- FoodSearch.hpp, placement_test.cpp: ported the previously tested one-block dry descent fix onto the latest audit baseline so the next package does not regress cave exits.
+- Bot.cpp, FoodSearch.hpp, placement_test.cpp: separate leaf-tolerant hunt target detection from the clear line required to strike. Reposition instead of indefinitely attempting to hit through cover.
+- Settings.cpp, Settings.hpp, settings_test.cpp: validate values according to their setting type, trim Windows line endings, and ignore invalid entries rather than silently applying or saving them.
+- Settings.cpp, settings_test.cpp: save through a temporary file and rename after writing; failed persistence leaves the previous setting in effect.
+- Scope still open: runtime behavior on the S20 FE and remaining native input/survival call paths.
+
+## Follow pass
+- Bot.cpp, FollowTarget.hpp: require native player classification before using player-only accessors; ignore unusable positions before coordinate conversion.
+- Bot.cpp: drop stale waypoints when a player disappears or the route has no moves, keep the follow session active for reacquisition, and honor the no-target polling delay.
+- nearby_actors_test.cpp: cover absent classifiers, non-player filtering and invalid coordinates.

@@ -6,6 +6,7 @@
 #include "Terrain14.hpp"
 #include "ReturnRoute.hpp"
 #include "Pathfinder.hpp"
+#include "Settings.hpp"
 #include <cmath>
 #include <limits>
 namespace levibatone::bot {
@@ -25,9 +26,12 @@ inline bool surfaceExit(const World& world,const BlockPos& feet){
  if(!openToSky(world,feet))return false;
  static constexpr BlockPos directions[]={{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};
  for(auto d:directions){
-  for(int rise=0;rise<=1;++rise){
+  for(int rise:{0,1,-1}){
    const BlockPos next{feet.x+d.x,feet.y+rise,feet.z+d.z};
-   if(rise && !world.canWalkThrough({feet.x,feet.y+2,feet.z}))continue;
+   if(rise>0 && !world.canWalkThrough({feet.x,feet.y+2,feet.z}))continue;
+   // On a step down, the player enters the adjacent column before falling.
+   if(rise<0 && (Settings::get().getInt("maxFallHeightNoWater",3)<1 ||
+      !world.canWalkThrough({next.x,feet.y+1,next.z})))continue;
    if(world.canWalkThrough(next) && world.canWalkThrough({next.x,next.y+1,next.z}) &&
       terrain14::fullSupport26(world,{next.x,next.y-1,next.z}) &&
       !terrain14::hazard(world,next) && openToSky(world,next))return true;
@@ -36,8 +40,8 @@ inline bool surfaceExit(const World& world,const BlockPos& feet){
  return false;
 }
 
-// Both target selection and the final approach use the same body-height sight line.
-inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body) {
+// Leaves may hide a candidate, but only a clear sight line permits a strike.
+inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body, bool allowLeaves=false) {
  if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||
      std::abs(eye.x)>30000001.f || std::abs(eye.z)>30000001.f || eye.y< -66.f || eye.y>322.f) return false;
  const double dx=double(body.x)-eye.x, dy=double(body.y)-eye.y, dz=double(body.z)-eye.z;
@@ -58,7 +62,7 @@ inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3&
                                      (boundary-start[axis])/delta[axis];
  }
  while(world.canWalkThrough({cell[0],cell[1],cell[2]}) ||
-       terrain14::leaves(terrain14::name(world,{cell[0],cell[1],cell[2]}))){
+       (allowLeaves && terrain14::leaves(terrain14::name(world,{cell[0],cell[1],cell[2]})))){
   if(cell[0]==end[0] && cell[1]==end[1] && cell[2]==end[2])return true;
   const double crossing=std::min({next[0],next[1],next[2]});
   for(int axis=0;axis<3;++axis){
@@ -81,7 +85,7 @@ inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const s
     std::abs(position.x)>30000000.f||std::abs(position.z)>30000000.f||position.y< -64.f||position.y>=319.f)return false;
  const BlockPos target{int(std::floor(position.x)),int(std::floor(position.y)),int(std::floor(position.z))};
  return std::abs(target.y-feet.y)<=3 &&
-        huntSight(world,eye,{position.x,position.y+.5f,position.z}) && openToSky(world,target);
+        huntSight(world,eye,{position.x,position.y+.5f,position.z},true) && openToSky(world,target);
 }
 inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position){
  return surfaceHuntCandidate(world,feet,eye,position,openToSky(world,feet));

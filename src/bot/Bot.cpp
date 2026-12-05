@@ -4,6 +4,7 @@
 #include "Progress21.hpp"
 #include "Smelt22.hpp"
 #include "PlayerPosition.hpp"
+#include "FollowTarget.hpp"
 #include "MiningHit.hpp"
 #include "Ray18.hpp"
 #include "SafeInteger.hpp"
@@ -842,6 +843,9 @@ void Bot::requestPath(sdk::Player *player) {
             if (++mRouteFailures >= 8) {
                 if(!beginV16Explore(player)){log("V3: too many unreachable targets");stop();}
             }
+        } else if(mMode==Mode::Follow) {
+            mGoal.reset();mExecutor.reset(player);
+            mFollowRefreshCooldown=std::max(mFollowRefreshCooldown,20);
         } else { stop(); }
         return;
     }
@@ -1017,67 +1021,38 @@ void Bot::pickScanGoal(const std::vector<BlockPos> &matches, const BlockPos &fee
 }
 
 void Bot::updateFollowGoal(sdk::Player *player) {
-    if (!sdk::nearbyAvailable() || !player) return;
-
-    const int radius = std::clamp(Settings::get().getInt("followRadius", 3), 0, 16);
-    const sdk::Vec3 extent{static_cast<float>(Settings::get().getInt("followRange", 30)),
-                           static_cast<float>(Settings::get().getInt("followRange", 30)),
-                           static_cast<float>(Settings::get().getInt("followRange", 30))};
-    const sdk::NearbyActors actors(player,extent,sdk::kMobActorTypeFilter);
-    if (!actors.begin || !actors.end) {
-        if (!mGoal && mFollowTarget == nullptr) {
-            log("no matching player nearby to follow");
-            mFollowRefreshCooldown = 40;
-        }
+    if(!player)return;
+    const auto isPlayer=sdk::actorIsPlayer();
+    if(!sdk::nearbyAvailable()||!isPlayer){
+        stop();log("Follow unavailable: nearby player classification is not supported");
         return;
     }
-
-    auto isPlayer = sdk::actorIsPlayer();
-    void *chosen = nullptr;
-    for (auto it = actors.begin; it < actors.end; ++it) {
-        if (!it->mActor || it->mActor == player) continue;
-        if (isPlayer && !isPlayer(it->mActor)) continue;
-        if (!mFollowName.empty()) {
-            const std::string &raw =
-                reinterpret_cast<sdk::Player *>(it->mActor)->name();
-            const std::string name = toLower(stripColorCodes(raw));
-            if (name.find(mFollowName) == std::string::npos) continue;
+    const int radius=std::clamp(Settings::get().getInt("followRadius",3),0,16);
+    const auto range=static_cast<float>(std::clamp(Settings::get().getInt("followRange",30),1,64));
+    const sdk::NearbyActors actors(player,{range,range,range},sdk::kMobActorTypeFilter);
+    const auto chosen=selectFollowTarget(actors.begin,actors.end,player,isPlayer,[&](void* actor){
+        if(mFollowName.empty())return true;
+        const auto name=toLower(stripColorCodes(static_cast<sdk::Player*>(actor)->name()));
+        return name.find(mFollowName)!=std::string::npos;
+    },[](void* actor){return static_cast<sdk::Actor*>(actor)->position();});
+    if(!chosen){
+        if(mGoal||mFollowTarget){
+            mGoal.reset();mFollowTarget=nullptr;mExecutor.reset(player);
+            log("Follow target lost; waiting to reacquire");
         }
-        chosen = it->mActor;
-        break; // already distance-sorted: nearest match first
-    }
-    if (!chosen) {
-        if (!mGoal && mFollowTarget == nullptr) {
-            log(mFollowName.empty() ? "no matching player nearby to follow"
-                                    : "player '" + mFollowName + "' not in range");
-            mFollowRefreshCooldown = 40;
-        }
+        mFollowRefreshCooldown=40;
         return;
     }
-
-    if (chosen != mFollowTarget || !mGoal) {
-        mFollowTarget = chosen;
-        const BlockPos targetPos = feetBlock(reinterpret_cast<sdk::Actor *>(chosen)->position());
-        Goal goal;
-        goal.type = Goal::Type::Near;
-        goal.x = targetPos.x;
-        goal.y = targetPos.y;
-        goal.z = targetPos.z;
-        goal.radius = radius;
-        mGoal = goal;
-        mExecutor.reset();
-        log("following player at " + std::to_string(targetPos.x) + " " + std::to_string(targetPos.y) +
-            " " + std::to_string(targetPos.z));
-    } else {
-        // Keep the goal box around the moving target.
-        const BlockPos targetPos = feetBlock(reinterpret_cast<sdk::Actor *>(chosen)->position());
-        if (mGoal && (std::abs(targetPos.x - mGoal->x) > radius || std::abs(targetPos.z - mGoal->z) > radius ||
-                      std::abs(targetPos.y - mGoal->y) > radius)) {
-            mGoal->x = targetPos.x;
-            mGoal->y = targetPos.y;
-            mGoal->z = targetPos.z;
-            mExecutor.reset();
-        }
+    const auto target=chosen->feet;
+    if(chosen->actor!=mFollowTarget||!mGoal){
+        mFollowTarget=chosen->actor;
+        mGoal=Goal{Goal::Type::Near,target.x,target.y,target.z,radius};
+        mExecutor.reset(player);
+        log("following player at "+std::to_string(target.x)+" "+std::to_string(target.y)+" "+std::to_string(target.z));
+    }else if(std::abs(target.x-mGoal->x)>radius||std::abs(target.y-mGoal->y)>radius||
+             std::abs(target.z-mGoal->z)>radius){
+        mGoal->x=target.x;mGoal->y=target.y;mGoal->z=target.z;
+        mExecutor.reset(player);
     }
 }
 
@@ -2431,10 +2406,16 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         // The corner of a radius-one goal can still be outside attack range.
         walk(*mV28LastAnimal,huntApproachRadius(feet,*mV28LastAnimal));return true;
     }
-    mExecutor.reset(player);
-    if(!profile.surface && !huntSight(world,eye,*target)){
-        core::attack::release();walk(*mV28LastAnimal,0);return true;
+    if(!huntSight(world,eye,*target)){
+        core::attack::release();
+        // Being in sword range is not enough when leaves or terrain block the strike.
+        if(feet!=*mV28LastAnimal){walk(*mV28LastAnimal,0);return true;}
+        // An exact goal in our own block would silently do nothing.
+        if(mHuntRejected.size()<32)mHuntRejected.push_back(*mV28LastAnimal);
+        mV28Target=nullptr;mV28LastAnimal.reset();mExecutor.reset(player);
+        return true;
     }
+    mExecutor.reset(player);
     auto rotation=player->rotation();auto desired=AimController::angles(eye,*target);
     auto aim=mV28HuntAim.tick(rotation,desired);
     if(aim.state==AimController::State::Failed){mV28HuntAim.resetTarget();core::attack::release();return true;}
@@ -3036,8 +3017,8 @@ void Bot::tickImpl(sdk::Player *player) {
         if (mFollowRefreshCooldown > 0) {
             --mFollowRefreshCooldown;
         } else {
+            mFollowRefreshCooldown=std::clamp(Settings::get().getInt("followUpdateInterval",10),1,200);
             updateFollowGoal(player);
-            mFollowRefreshCooldown = Settings::get().getInt("followUpdateInterval", 10);
         }
     }
 

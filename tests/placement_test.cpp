@@ -124,9 +124,18 @@ void returnTests(){
 }
 void stationApproachTests(){
  testworld::reset();testworld::put({1,1,0},"jungle_leaves");
- CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
- testworld::reset();testworld::put({1,1,0},"stone");
+ CHECK(surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.5f,.5f},{2.5f,1.f,.5f}));
+ CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
  CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+ // Walking around the leaves restores a strike line without breaking the cover.
+ const Goal animal{Goal::Type::Block,2,0,0,0};
+ Pathfinder::Budget approach;approach.maxNodes=1024;approach.timeoutMs=approach.failureTimeoutMs=200;
+ const auto route=Pathfinder::calculate({0,0,0},animal,approach);
+ CHECK(route&&route->complete&&!route->edges.empty());
+ CHECK(std::all_of(route->edges.begin(),route->edges.end(),[](const PathEdge& e){return e.toBreak.empty();}));
+ CHECK(huntSight(World::get(),{2.5f,1.62f,.5f},{2.5f,1.5f,.5f}));
+ testworld::reset();testworld::put({1,1,0},"stone");
+ CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
 
  testworld::reset();
  for(auto d:std::vector<BlockPos>{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
@@ -134,6 +143,24 @@ void stationApproachTests(){
  CHECK(openToSky(World::get(),{0,0,0}));
  CHECK(!surfaceExit(World::get(),{0,0,0}));
  testworld::reset();CHECK(surfaceExit(World::get(),{0,0,0}));
+
+ // A one-block step down onto an open, dry landing is an exit too.
+ auto ledge=[]{
+  testworld::reset();
+  for(const auto d:std::vector<BlockPos>{{-1,0,0},{0,0,1},{0,0,-1}})
+   for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
+  testworld::put({1,-1,0},"air");
+ };
+ ledge();CHECK(surfaceExit(World::get(),{0,0,0}));
+ const Goal below{Goal::Type::Block,1,-1,0,0};
+ Pathfinder::Budget dryBudget;dryBudget.maxNodes=2048;dryBudget.timeoutMs=dryBudget.failureTimeoutMs=200;
+ const auto stepDown=Pathfinder::calculate({0,0,0},below,dryBudget);
+ CHECK(stepDown&&stepDown->complete&&!stepDown->edges.empty());
+ CHECK(stepDown->edges.front().kind==PathEdge::Kind::Descend);
+ testworld::put({1,-1,0},"water");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,-2,0},"air");CHECK(!surfaceExit(World::get(),{0,0,0}));
+ ledge();testworld::put({1,1,0},"stone");
+ testworld::put({1,2,0},"stone");CHECK(!surfaceExit(World::get(),{0,0,0}));
 
  testworld::reset();auto& coverWorld=World::get();
  testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");

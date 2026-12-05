@@ -23,7 +23,13 @@ inline int tier(const std::string& s,const std::string& kind) {
 }
 struct Requirement {std::string kind;int minimum;};
 inline Requirement requirement(std::string block){
-    block=normalize(block);if(block.rfind("deepslate_",0)==0)block.erase(0,10);
+    block=normalize(block);
+    // Commands name drops; tool requirements apply to their source blocks.
+    if(block=="diamond")block="diamond_ore";
+    if(block=="raw_iron")block="iron_ore";
+    if(block=="raw_gold")block="gold_ore";
+    if(block=="raw_copper")block="copper_ore";
+    if(block.rfind("deepslate_",0)==0)block.erase(0,10);
     if(block=="ancient_debris"||block=="obsidian"||block=="crying_obsidian")return {"pickaxe",4};
     if(block=="diamond_ore"||block=="gold_ore"||block=="redstone_ore"||block=="emerald_ore")return {"pickaxe",3};
     if(block=="iron_ore"||block=="copper_ore"||block=="lapis_ore")return {"pickaxe",2};

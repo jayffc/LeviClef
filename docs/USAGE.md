@@ -158,6 +158,8 @@ Netherite is optional for beating the game.
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Attempt to return through a nearby Nether portal |
 | `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
+| `!strongeye auto;` | Throw once from dry ground while holding an eye and aiming at clear sky; keep twelve eyes in reserve |
+| `!strongeye go;` | Walk toward the saved estimated area without digging or building |
 | `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
 | `!enterend;` | Activate if needed, then attempt entry |
 
@@ -173,7 +175,7 @@ expected destination. End activation requires a complete twelve-frame ring and
 nine actual portal blocks; issued input alone is not completion. Portal locations
 are retained in memory during the current world session, not across restarts.
 Arriving in the Nether without a known or nearby portal may need manual travel.
-The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The bot does not yet throw eyes, dig out the portal room or fight the dragon autonomously.
+The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command submits one verified throw only; it does not retry. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room. The bot does not yet excavate the portal room or fight the dragon autonomously.
 
 ## 6. Inventory, equipment and workstations
 

@@ -7,6 +7,8 @@
 namespace levibatone::bot {
 struct EyeRay { double x,z,dx,dz; };
 struct StrongholdEstimate { int x,z; };
+inline constexpr int kPortalEyeReserve=12;
+inline bool canSpendSurveyEye(int owned){return owned>kPortalEyeReserve;}
 
 inline std::optional<EyeRay> eyeFlight(sdk::Vec3 first,sdk::Vec3 last){
     if(!usablePlayerPosition(first)||!usablePlayerPosition(last))return {};
@@ -36,6 +38,7 @@ public:
     void arm(){armed=true;age=missed=0;first.reset();last.reset();}
     void cancel(){armed=false;first.reset();last.reset();}
     const std::optional<sdk::Vec3>& lastPosition()const{return last;}
+    const std::optional<StrongholdEstimate>& estimate()const{return savedEstimate;}
     struct Result { std::optional<EyeRay> ray; std::optional<StrongholdEstimate> estimate; };
     std::optional<Result> tick(std::optional<sdk::Vec3> position){
         if(!armed)return {};
@@ -49,6 +52,7 @@ public:
         if(first&&last)result.ray=eyeFlight(*first,*last);
         if(result.ray){
             if(previous)result.estimate=triangulateEyes(*previous,*result.ray);
+            if(result.estimate)savedEstimate=result.estimate;
             // Keep the old baseline rather than replacing it with a nearby repeat.
             if(!previous||std::hypot(previous->x-result.ray->x,previous->z-result.ray->z)>=32.0)
                 previous=result.ray;
@@ -61,5 +65,6 @@ private:
     int age=0,missed=0;
     std::optional<sdk::Vec3> first,last;
     std::optional<EyeRay> previous;
+    std::optional<StrongholdEstimate> savedEstimate;
 };
 }

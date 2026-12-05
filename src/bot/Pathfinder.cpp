@@ -451,11 +451,11 @@ double heuristicWeight() {
 }
 
 double goalHeuristic(const Goal& goal, const BlockPos& pos, double weight) {
-    const double radius = goal.type == Goal::Type::Near ? goal.radius : 0;
+    const double radius = (goal.type==Goal::Type::Near||goal.type==Goal::Type::NearXZ) ? std::max(0,goal.radius) : 0;
     const double dx = std::max(0.0, std::abs(double(pos.x) - goal.x) - radius);
     const double dz = std::max(0.0, std::abs(double(pos.z) - goal.z) - radius);
     const double horizontal = weight * (std::max(dx, dz) + (std::sqrt(2.0) - 1) * std::min(dx, dz));
-    if (goal.type == Goal::Type::XZ) return horizontal;
+    if (goal.type==Goal::Type::XZ||goal.type==Goal::Type::NearXZ)return horizontal;
     // Steps and falls cover horizontal and vertical distance simultaneously.
     const double above = double(pos.y) - goal.y;
     const double dy = std::max(0.0, std::abs(above) - radius);
@@ -470,8 +470,9 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
     case Goal::Type::XZ:
         return pos.x == goal.x && pos.z == goal.z;
     case Goal::Type::Near:
-        return std::abs(pos.x - goal.x) <= goal.radius && std::abs(pos.z - goal.z) <= goal.radius &&
-               std::abs(pos.y - goal.y) <= goal.radius;
+    case Goal::Type::NearXZ:
+        return std::abs(double(pos.x)-goal.x)<=goal.radius && std::abs(double(pos.z)-goal.z)<=goal.radius &&
+               (goal.type==Goal::Type::NearXZ||std::abs(double(pos.y)-goal.y)<=goal.radius);
     }
     return false;
 }

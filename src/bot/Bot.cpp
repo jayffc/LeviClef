@@ -141,7 +141,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
-    mEyeSurvey.cancel();
+    mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
@@ -203,7 +203,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
-    mEyeSurvey={};
+    mEyeSurvey={};mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
@@ -272,18 +272,40 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     std::vector<std::string> feedback;
 
     if (command == "stop" || command == "cancel") {
-        const bool wasActive = mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
+        const bool wasActive = mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
         mSupplySession.clear();stop();
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
     if(command=="strongeye"){
-        if(args.size()==2&&args[1]=="reset"){mEyeSurvey={};return {"Stronghold bearings cleared"};}
-        if(args.size()!=1)return {"usage: strongeye [reset]"};
+        if(args.size()==2&&args[1]=="reset"){
+            mEyeSurvey={};mEyeThrowQueued=false;
+            if(mEyeThrowRelease)core::attack::releaseUse();
+            mEyeThrowRelease=false;
+            if(mStrongholdTravelling)stop();
+            return {"Stronghold survey cleared"};
+        }
+        if(args.size()>2||(args.size()==2&&args[1]!="auto"&&args[1]!="go"))return {"usage: strongeye [auto|go|reset]"};
         if(!mV13CommandPlayer||!mV13CommandPlayer->dimension()||mV13CommandPlayer->dimension()->id()!=0)
             return {"Stronghold survey requires the Overworld"};
-        if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty())return {"Stop active tasks before surveying"};
+        if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||!mInventoryRequired.empty()||mV12Fight||mV12Slot)
+            return {"Stop active tasks before surveying"};
+        if(mEyeSurvey.active()||mEyeThrowQueued||mEyeThrowRelease)return {"An eye observation is already active"};
+        if(args.size()==2&&args[1]=="go"){
+            const auto estimate=mEyeSurvey.estimate();
+            if(!estimate)return {"No stronghold estimate yet; survey two throws first"};
+            if(!Settings::get().getBool("v5MoveEnabled",true))return {"Movement is disabled"};
+            mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=mV16PathDelay=0;
+            mExecutor.reset(mV13CommandPlayer);
+            mGoal=Goal{Goal::Type::NearXZ,estimate->x,0,estimate->z,12};
+            mMode=Mode::Goto;mStrongholdTravelling=true;
+            return {"Walking toward the estimated stronghold area; no digging or building"};
+        }
         if(!sdk::nearbyAvailable())return {"Native eye observation is unavailable"};
+        if(args.size()==2){
+            mEyeThrowQueued=true;
+            return {"One eye throw queued: hold an Eye of Ender, aim at open sky and close the panel"};
+        }
         mEyeSurvey.arm();
         return {"Eye survey armed: close the panel, stand still, and throw one Eye of Ender manually"};
     }
@@ -468,6 +490,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     const auto beginMovementTask=[&]{
+        mStrongholdTravelling=false;mEyeSurvey.cancel();mEyeThrowQueued=false;
         mRouteFailures=0;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
         resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
@@ -838,13 +861,13 @@ void Bot::requestPath(sdk::Player *player) {
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
     budget.allowShallowWater=mHuntTravelling&&mHuntSurfaceReady&&mHuntRequiresSurface;
     if(mHuntTravelling&&mHuntSurfaceReady)budget.digTerrain=false;
-    if(mEndTravelling||mPortalBuildTravelling)budget.digTerrain=false;
+    if(mEndTravelling||mPortalBuildTravelling||mStrongholdTravelling)budget.digTerrain=false;
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
     if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
     if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.leavesOnly=true;
     std::string bridgeMaterial;
     bool bridgeMaterialOnHotbar = false;
-    if ((budget.digTerrain || mStationTerrainTravelling || mHuntTravelling || mPortalBuildTravelling) &&
+    if (!mStrongholdTravelling && (budget.digTerrain || mStationTerrainTravelling || mHuntTravelling || mPortalBuildTravelling) &&
         Settings::get().getBool("v21Bridge",true) && Settings::get().getBool("allowPlace",true) && mV13Live) {
         std::string error;
         if (refreshV13(player, error)) {
@@ -2754,7 +2777,7 @@ void Bot::onPathFinished(sdk::Player *player) {
         mRouteFailures=0;log("Hunt waypoint reached; resuming food search");return;
     }
     if (mMode == Mode::Goto) {
-        log("goal reached");
+        log(mStrongholdTravelling?"Estimated stronghold area reached; survey again before excavating":"goal reached");
         stop();
         return;
     }
@@ -2865,9 +2888,32 @@ void Bot::tickV12Input(){
     if(mV12Fight>0){if(!core::attack::press()){stop();log("V12 attack unavailable");return;}mV12FightHeld=true;}
 }
 void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
-    if(!mEyeSurvey.active()||!player||!core::attack::gameplay())return;
+    if(mEyeThrowRelease){core::attack::releaseUse();mEyeThrowRelease=false;}
+    if((!mEyeSurvey.active()&&!mEyeThrowQueued)||!player||!core::attack::gameplay())return;
     if(dimension!=0||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()){
-        mEyeSurvey.cancel();
+        mEyeSurvey.cancel();mEyeThrowQueued=false;
+        return;
+    }
+    if(mEyeThrowQueued){
+        mEyeThrowQueued=false;
+        const auto feet=playerFeetBlock(player->position());
+        auto& world=World::get();
+        if(!feet||!world.refresh(player->dimension()->blockSource())||
+           !openToSky(world,*feet)||!terrain14::fullSupport26(world,{feet->x,feet->y-1,feet->z})){
+            log("Eye throw cancelled: stand on dry, supported ground with open sky");return;
+        }
+        const auto rotation=player->rotation();
+        const auto hit=v19Ray(world,eyePosition(player->position()),rotation);
+        if(rotation.x>-15.f||hit.valid||hit.uncertain){
+            log("Eye throw cancelled: aim up at clear sky; no eye consumed by the bot");return;
+        }
+        std::string error;
+        if(!refreshV13(player,error)||!v13::holding(mV13Inventory,"ender_eye")||
+           !canSpendSurveyEye(v12::quantity(mV13Inventory.stock,"ender_eye"))){
+            log("Eye throw cancelled: hold an Eye of Ender and keep at least 13 total");return;
+        }
+        if(!core::attack::pressUse()){log("Eye throw input unavailable");return;}
+        mEyeThrowRelease=true;mEyeSurvey.arm();
         return;
     }
     // Bedrock 1.26.60 ActorType::EyeOfEnder = 70. Consume positions only.
@@ -2941,6 +2987,7 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         mLastDimensionId=dimension;
         tickEyeSurvey(player,dimension);
+        if(mEyeThrowRelease)return; // Let the game observe the press before Idle releases it.
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }

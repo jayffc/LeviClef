@@ -123,6 +123,7 @@ private:
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
     EyeSurvey mEyeSurvey;
+    bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false;
     void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;

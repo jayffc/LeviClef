@@ -249,6 +249,11 @@ static void eyeSurveyTests(){
     CHECK(backward&&!triangulateEyes(*first,*backward));
     CHECK(!eyeFlight({0,70,0},{0,66,0}));
 
+    CHECK(!canSpendSurveyEye(12)&&canSpendSurveyEye(13));
+    const Goal surveyArea{Goal::Type::NearXZ,100,0,-50,12};
+    CHECK(surveyArea.isInGoal({88,300,-38}));
+    CHECK(!surveyArea.isInGoal({87,0,-38}));
+    CHECK(surveyArea.heuristic({88,300,-38})==0.);
     EyeSurvey survey;
     auto capture=[&](sdk::Vec3 start,sdk::Vec3 end){
         survey.arm();CHECK(!survey.tick(start));CHECK(!survey.tick(end));
@@ -259,6 +264,7 @@ static void eyeSurveyTests(){
     CHECK(a&&a->ray&&!a->estimate&&!survey.active());
     auto b=capture({100,70,-64},{100,74,-52});
     CHECK(b&&b->estimate&&b->estimate->x==100&&b->estimate->z==0);
+    CHECK(survey.estimate()&&survey.estimate()->x==100);
     survey.arm();
     for(int n=0;n<239;++n)CHECK(!survey.tick({}));
     const auto timedOut=survey.tick({});

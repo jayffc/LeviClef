@@ -104,3 +104,8 @@ Validation pending for this block.
 ## Progression goal: beat Minecraft
 - Added a passive Eye of Ender survey milestone, inspired by AltoClef's stronghold locator. It samples manually thrown eyes in the Overworld and estimates X/Z only when two separated, forward bearings intersect reliably enough.
 - Added host tests for observation timeout, good bearings, parallel bearings and backward intersections. Live Bedrock eye visibility and the entire stronghold-to-dragon route are not yet device-verified or autonomous.
+
+## Controlled Eye of Ender launch and approach
+- Added a one-shot, opt-in eye throw on clear sky with verified held item and a twelve-eye portal reserve. It does not retry or consume eyes merely because no flight was observed.
+- Stronghold estimates are retained in the world session. The bot can walk to the approximate area without digging or building. The goal ignores Y and stops within twelve blocks on both horizontal axes.
+- Host checks cover the reserve, the horizontal goal and the retained estimate. On-device input, routing, room discovery, and dragon combat remain unverified.

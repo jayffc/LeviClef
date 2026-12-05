@@ -173,3 +173,8 @@ Validation pending for this block.
 - Nether prep now addresses a low food reserve after gathering initial wood, before the full pickaxe/iron sequence. Basic passive hunting can use a wooden sword; hostile hunts still require at least iron.
 - Arrow feather collection uses the same passive-hunt weapon rule. Added progression tests for food on a fresh kit, feather gathering, and rejection of a wooden sword for hostile pearl hunts.
 - Verify the actual held sword after the slot switch and periodically while hunting. If the required sword is lost during End prep, keep the original goal and replan gear rather than assuming the old selection still works.
+
+## Reusing a portal and mixed Nether blocks
+- End prep can skip making a diamond pickaxe when a nearby Overworld Nether frame is verified. If no frame is available, the obsidian route still requires the proper pickaxe.
+- Nether travel counts mixed building stacks. The construction stage still checks its specific scaffold materials before building.
+- Host tests compare the same inventory with and without a verified frame.

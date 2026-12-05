@@ -89,6 +89,17 @@ double distSq(const BlockPos &a, const BlockPos &b) {
     return dx * dx + dy * dy + dz * dz;
 }
 
+bool reusableOverworldFrame(sdk::Player* player,const v12::Stock& stock,const std::optional<netherportal::Frame>& bookmark){
+    if(!player||!player->dimension()||player->dimension()->id()!=0||
+       v12::quantity(stock,"blaze_rod")>=v21::endIngredients(stock).rodsNeeded)return false;
+    auto& world=World::get();
+    if(!world.refresh(player->dimension()->blockSource()))return false;
+    const auto feet=feetBlock(feetPosition(player->position()));
+    if(bookmark&&distSq(feet,bookmark->origin)<=64&&netherportal::ring(world,*bookmark))return true;
+    return netherportal::find(world,feet).has_value();
+}
+
+
 } // namespace
 
 Bot &Bot::get() {
@@ -463,7 +474,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
                 std::to_string(v12::quantity(stock,"cooked_food"))+"/16; building blocks "+std::to_string(v21::buildingStock(stock))+"/128"
         };
         if(active.goal=="end_prep"&&active.paused)result.push_back("End prep paused; use resume after checking the last HUD message");
-        const auto next=v21::next(stock,mV13Inventory.hotbar,"end_prep",1,dimension,active.endPearlsOverworld);
+        const auto next=v21::next(stock,mV13Inventory.hotbar,"end_prep",1,dimension,active.endPearlsOverworld,
+                                  reusableOverworldFrame(player,stock,mPortalBookmarks[0]));
         result.push_back(next.action=="have"?"End kit ready":"Inventory forecast: "+next.action+" "+std::to_string(next.count)+" "+next.item);
         if(active.goal=="end_prep"&&mV20Wait){
             auto label="Active step: "+mV20Wait->action+" "+mV20Wait->item;
@@ -1609,7 +1621,8 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     // Nearby stations are reusable but do not count as an acquired final item.
     if(item=="crafting_table"||item=="furnace")stock[item]=v12::quantity(mV13Inventory.stock,item);
     const int dimension=player&&player->dimension()?player->dimension()->id():-1;
-    auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld);
+    const bool existingFrame=item=="end_prep"&&reusableOverworldFrame(player,stock,mPortalBookmarks[0]);
+    auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld,existingFrame);
     if(player&&item=="end_prep"&&dimension==1&&step.action=="hunt"){
         auto& world=World::get();
         if(!world.refresh(player->dimension()->blockSource())){

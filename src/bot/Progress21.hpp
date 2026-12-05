@@ -34,7 +34,7 @@ inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
  if(step.action=="mine")return v12::requirement(step.item).kind==kind;
  return false;
 }
-inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false){
+inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false,bool existingNetherFrame=false){
  using P=std::pair<std::string,int>;
  if(dimension<0||dimension>2)return {"unsupported","unknown_dimension",1,""};
  if(goal.starts_with("hunt_")){
@@ -93,7 +93,7 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
   if(stillNeedRods){
-   const auto nether=next(s,h,"nether_prep",1,dimension);
+   const auto nether=next(s,h,"nether_prep",1,dimension,false,existingNetherFrame);
    if(nether.action!="have")return nether;
    return {"portal","nether",1,"nether_portal"};
   }
@@ -122,11 +122,13 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  for(auto& [id,q]:needs){int tier=v12::tier(id,"pickaxe");if(tier&&v12::availableTier(h,s)>=tier)continue;
   if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);}
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
- std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"diamond_pickaxe",1},{"bucket",1},{"flint_and_steel",1}};
- prep.push_back({"golden_boots",1});
- prep.push_back({"cobblestone",64});
+ std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1}};
+ if(!existingNetherFrame||goal=="nether_mine_prep")prep.push_back({"diamond_pickaxe",1});
+ prep.insert(prep.end(),{{"bucket",1},{"flint_and_steel",1},{"golden_boots",1}});
  if(goal=="nether_mine_prep")prep.push_back({"obsidian",10});
  for(auto& [id,q]:prep)if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);
+ const int missing=64-buildingStock(s,64);
+ if(missing>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missing);
  return {"have",goal,1,""};
 }
 inline std::string query(const std::string& i){

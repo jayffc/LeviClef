@@ -183,6 +183,11 @@ int main(){
  assert(v21::next(s,h,"end_prep",1).action=="have");
  auto dimensional=s;dimensional.erase("ender_eye");
  auto stage=v21::next(dimensional,h,"end_prep",1,0);assert(stage.action=="portal"&&stage.item=="nether");
+ auto frameReady=dimensional;frameReady.erase("diamond_pickaxe");frameReady["iron_pickaxe"]=1;
+ frameReady.erase("cobblestone");frameReady["cobbled_deepslate"]=64;
+ const auto reuseFrame=v21::next(frameReady,h,"end_prep",1,0,false,true);
+ assert(reuseFrame.action=="portal"&&reuseFrame.item=="nether");
+ assert(v21::next(frameReady,h,"end_prep",1,0).action!="portal");
  stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="blaze_rod");
  dimensional["blaze_rod"]=10;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="ender_pearl");
  const auto fallback=v21::next(dimensional,h,"end_prep",1,1,true);

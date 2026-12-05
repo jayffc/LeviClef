@@ -26,6 +26,20 @@ inline std::optional<Frame> find(const World& w,const BlockPos& feet){
  }
  return {};
 }
+inline std::optional<Frame> findActive(const World& w,const BlockPos& feet){
+ std::optional<Frame> best;
+ int score=1000;
+ for(int y=-2;y<=1;++y)for(int x=-6;x<=6;++x)for(int z=-6;z<=6;++z)for(bool alongX:{true,false}){
+  const Frame frame{{feet.x+x,feet.y+y,feet.z+z},alongX};
+  const auto opening=frame.at(1,1);
+  const int dx=opening.x-feet.x,dy=opening.y-feet.y,dz=opening.z-feet.z;
+  const int distance=dx*dx+dy*dy+dz*dz;
+  if(distance<score&&portalBlock(terrain14::name(w,opening))&&active(w,frame)){
+   best=frame;score=distance;
+  }
+ }
+ return best;
+}
 struct Cell{BlockPos position;std::string item;};
 inline std::array<Cell,14> construction(const Frame& f){
  std::array<Cell,14> result{};int n=0;

@@ -1574,7 +1574,7 @@ bool Bot::nextV18Pickup(sdk::Player* player){
 void Bot::resetV20Wait(){
     mPortalBuildTravelling=false;mPortalBuildMoves=mPortalBuildTicks=0;
     mNetherFrame.reset();mEndCenter.reset();mEndIndex=mEndPhase=mEndTicks=mEndTotal=mEndBefore=mEndMoves=0;
-    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=-1;mEndDimension=mEndOldBlock=nullptr;
+    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=-1;mEndDimension=mEndOldBlock=nullptr;mPortalArrivalTicks=0;
     mHuntSurfaceReady=false;mHuntRequiresSurface=true;mFoodRegions.clear();mHuntWeaponReady=false;mHuntEquipWait=0;
     mHuntRejected.clear();mHuntRecoveries=mHuntEscapeAttempts=0;
     resetStationRecovery();
@@ -1604,11 +1604,30 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     if(item=="crafting_table"||item=="furnace")stock[item]=v12::quantity(mV13Inventory.stock,item);
     const int dimension=player&&player->dimension()?player->dimension()->id():-1;
     auto step=v21::next(stock,mV12Hotbar,item,n,dimension);
+    if(player&&item=="end_prep"&&dimension==1&&step.action=="hunt"){
+        auto& world=World::get();
+        if(!world.refresh(player->dimension()->blockSource())){
+            mSupplySession.paused=true;
+            return {"End prep paused: Nether terrain unavailable; wait for chunks and use resume."};
+        }
+        auto& bookmark=mPortalBookmarks[1];
+        const auto feet=feetBlock(feetPosition(player->position()));
+        if(bookmark&&distSq(bookmark->origin,feet)<=64&&!netherportal::active(world,*bookmark))bookmark.reset();
+        if(!bookmark)bookmark=netherportal::findActive(world,feet);
+        if(!bookmark){
+            mSupplySession.paused=true;
+            return {"End prep paused: move near an active Nether return portal and use resume."};
+        }
+    }
     if(step.action=="portal"&&player&&dimension>=0&&dimension<=1){
         auto& world=World::get();const auto feet=feetBlock(feetPosition(player->position()));
         if(mPortalBookmarks[dimension]&&distSq(mPortalBookmarks[dimension]->origin,feet)<=64&&!netherportal::ring(world,*mPortalBookmarks[dimension]))mPortalBookmarks[dimension].reset();
         const bool known=mPortalBookmarks[dimension].has_value();
         if(!known&&!netherportal::find(world,feet)){
+            if(item=="end_prep"&&dimension==1&&step.item=="overworld"){
+                mSupplySession.paused=true;
+                return {"End prep paused: no known return portal. Move near the arrival portal and use resume."};
+            }
             if(mPortalBuildDimension!=dimension||!mPortalBuildFrame||distSq(mPortalBuildFrame->origin,feet)>64||!netherportal::buildable(world,*mPortalBuildFrame)){
                 mPortalBuildFrame=netherportal::site(world,feet);mPortalBuildDimension=dimension;
             }
@@ -1652,6 +1671,8 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
                 for(const auto& [id,count]:mV13Inventory.stock)
                     if(count>0&&v12::tier(id,requirement.kind)>=requirement.minimum){tool=id;break;}
                 if(!tool.empty()){step={"equip",tool,1,"hotbar"};break;}
+                log("Portable "+station.second+" left in place for now: no suitable recovery tool");
+                break;
             }
             auto result=executeCommand("mine "+station.second+" 1");
             if(mMode!=Mode::Mine)return result;
@@ -2284,24 +2305,44 @@ bool Bot::tickNetherPortal(sdk::Player* player){
     auto fail=[&](const std::string& why){stop();log("Nether portal paused: "+why);return true;};
     if(++mEndTotal>1200)return fail("operation timeout");
     if(!core::attack::gameplay()){core::attack::releaseUse();return true;}
-    auto& world=World::get();if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return fail("world unavailable");
-    if(mEndEntering){
-        if(player->dimension()!=mEndDimension){
-            const int destination=player->dimension()?player->dimension()->id():-1;
-            if(destination<0||destination>1||(mPortalWantedDimension>=0&&destination!=mPortalWantedDimension))return fail("unexpected destination dimension");
-            if(auto frame=netherportal::find(world,feetBlock(feetPosition(player->position()))))mPortalBookmarks[destination]=*frame;
-            const auto parent=mSupplySession.goal;const int count=mSupplySession.count,steps=mV19SupplyBatches;
-            stop();if(!parent.empty())mSupplySession.start(parent,count,std::max(0,steps));
-            log("Nether portal dimension transition verified; resuming retained preparation if present");return true;
+    auto& world=World::get();
+    auto* dimension=player->dimension();
+    if(mEndEntering&&dimension&&dimension!=mEndDimension){
+        const int destination=dimension->id();
+        if(destination<0||destination>1||(mPortalWantedDimension>=0&&destination!=mPortalWantedDimension))
+            return fail("unexpected destination dimension");
+        if(++mPortalArrivalTicks==1)mPortalBookmarks[destination].reset();
+        const auto parent=mSupplySession.goal;
+        const bool mustRecordReturn=destination==1&&parent=="end_prep";
+        const int limit=mustRecordReturn?80:12;
+        if(mPortalArrivalTicks==1||mPortalArrivalTicks%4==0){
+            if(world.refresh(dimension->blockSource())){
+                if(auto frame=netherportal::findActive(world,feetBlock(feetPosition(player->position()))))
+                    mPortalBookmarks[destination]=*frame;
+            }
         }
-        if(++mEndTicks>200)return fail("dimension transition not observed");return true;
+        if(!mPortalBookmarks[destination]&&mPortalArrivalTicks<limit)return true;
+        if(mustRecordReturn&&!mPortalBookmarks[destination])
+            return fail("arrival verified but no active return portal loaded; move near it and use resume");
+        const int count=mSupplySession.count,steps=mV19SupplyBatches;
+        stop();if(!parent.empty())mSupplySession.start(parent,count,std::max(0,steps));
+        log("Nether portal dimension transition verified; resuming retained preparation if present");return true;
     }
+    if(mEndEntering){
+        if(++mEndTicks>200)return fail("dimension transition not observed");
+        return true;
+    }
+    if(!world.refresh(dimension?dimension->blockSource():nullptr))return fail("world unavailable");
     if(!mNetherFrame){
-        mNetherFrame=netherportal::find(world,feetBlock(feetPosition(player->position())));
+        const auto feet=feetBlock(feetPosition(player->position()));
+        const int current=dimension?dimension->id():-1;
+        if(current<0||current>1)return fail("Nether portal interaction requires Overworld or Nether");
+        const auto& saved=mPortalBookmarks[current];
+        if(saved&&distSq(saved->origin,feet)<=64&&netherportal::ring(world,*saved))mNetherFrame=saved;
+        if(!mNetherFrame)mNetherFrame=netherportal::findActive(world,feet);
+        if(!mNetherFrame)mNetherFrame=netherportal::find(world,feet);
         if(!mNetherFrame)return fail("no valid existing obsidian frame within scan radius");
-        const int dimension=player->dimension()?player->dimension()->id():-1;
-        if(dimension<0||dimension>1)return fail("Nether portal interaction requires Overworld or Nether");
-        mPortalBookmarks[dimension]=*mNetherFrame;
+        mPortalBookmarks[current]=*mNetherFrame;
         mEndPhase=1;mEndTicks=0;
     }
     const auto frame=*mNetherFrame;const auto base=frame.at(1,0);

@@ -224,6 +224,7 @@ private:
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
     const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
+    int mPortalArrivalTicks=0;
     AimController mEndAim;
     int mToolWatchTicks=0,mActiveToolSlot=0,mToolSelectRetries=0;
     std::string mArmorToStore;

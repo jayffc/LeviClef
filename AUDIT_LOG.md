@@ -153,3 +153,9 @@ Validation pending for this block.
 - The final kit reuses iron-or-better gear, includes a 16-meal reserve, and totals usable building stocks instead of asking for 128 cobblestone regardless of items already owned.
 - Added regression cases for a complete lean inventory, partially completed eyes, mixed powder/rods, pearls-only needs and return with a depleted kit.
 - Added `endprep status` for inventory progress and the current/next step without interrupting the active task.
+
+## End preparation portal recovery
+- After arriving in the Nether for End prep, wait for a live, active return portal before hunting. Find an active frame in preference to an earlier unlit ring, and do not use a stale destination bookmark as proof of a new arrival.
+- If no Nether return portal is known, retain the End goal and ask for a nearby portal instead of starting an indefinite search for replacement obsidian.
+- Do not block a supply step by attempting to recover a portable furnace without any suitable owned tool. Keep the station tracked until compatible recovery is possible.
+- Starting or resuming an End-prep hunt inside the Nether also requires a verified return bookmark. Prefer that bookmark during the return instead of switching to an unrelated nearby portal.

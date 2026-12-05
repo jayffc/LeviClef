@@ -24,6 +24,16 @@ inline EndIngredients endIngredients(const v12::Stock& s){
  const int powder=std::max(0,eyes-v12::quantity(s,"blaze_powder"));
  return {eyes,powder,(powder+1)/2,std::max(0,eyes-v12::quantity(s,"ender_pearl"))};
 }
+inline bool preferGoldBoots(const std::string& goal,int dimension,const v12::Stock& stock){
+ if(goal=="nether_prep"||goal=="nether_mine_prep")return true;
+ return goal=="end_prep"&&(dimension==1||(dimension==0&&
+        v12::quantity(stock,"blaze_rod")<endIngredients(stock).rodsNeeded));
+}
+inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
+ if(step.action=="hunt")return kind=="sword";
+ if(step.action=="mine")return v12::requirement(step.item).kind==kind;
+ return false;
+}
 inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false){
  using P=std::pair<std::string,int>;
  if(dimension<0||dimension>2)return {"unsupported","unknown_dimension",1,""};

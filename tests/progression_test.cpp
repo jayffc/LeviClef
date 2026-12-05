@@ -187,6 +187,17 @@ int main(){
  v12::Stock lean{{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
   {"ender_eye",20},{"bow",1},{"arrow",64},{"cooked_beef",16},{"cobbled_deepslate",96},{"cobblestone",32}};
  assert(v21::next(lean,{},"end_prep",1).action=="have");
+ assert(!v21::preferGoldBoots("end_prep",0,lean));
+ assert(v21::preferGoldBoots("end_prep",1,lean));
+ assert(v21::preferGoldBoots("end_prep",0,dimensional)==false); // Rods are owned here.
+ auto missingRodKit=dimensional;missingRodKit.erase("blaze_rod");
+ assert(v21::preferGoldBoots("end_prep",0,missingRodKit));
+ assert(v13::preferArmorForRoute("iron_boots","golden_boots",false));
+ assert(!v13::preferArmorForRoute("iron_boots","golden_boots",true));
+ assert(v21::relevantEndPrepTool({"hunt","ender_pearl",2,""},"sword"));
+ assert(!v21::relevantEndPrepTool({"hunt","ender_pearl",2,""},"pickaxe"));
+ assert(v21::relevantEndPrepTool({"mine","stone",16,""},"pickaxe"));
+ assert(!v21::relevantEndPrepTool({"have","end_prep",1,""},"axe"));
  auto readyPowder=lean;readyPowder["ender_eye"]=12;readyPowder["blaze_rod"]=2;
  readyPowder["blaze_powder"]=4;readyPowder["ender_pearl"]=8;
  auto powderCraft=v21::next(readyPowder,{},"end_prep",1,0);

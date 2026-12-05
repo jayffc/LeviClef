@@ -163,3 +163,8 @@ Validation pending for this block.
 ## End-prep pearl search fallback
 - When a bounded Nether pearl search runs out and blaze supplies are covered, continue the same End-prep goal through the recorded return portal rather than pausing permanently. Other hunts and missing rods keep the original behavior.
 - Retain the pearl route preference across `resume`; display paused crafting/smelting in `endprep status`, and pause unsupported steps instead of retrying them repeatedly.
+
+## End-prep equipment polish
+- Select the best available armor per slot directly. Gold boots are preferred when heading to, or already in, the Nether, but stop overriding stronger boots in the final Overworld End kit.
+- End prep only promotes an owned tool when the current mining/hunting step can use it, and skips armor upgrades while returning from the Nether.
+- Covered gold boots during the trip, iron boots afterward, and avoiding irrelevant tool transfers in the regression suite.

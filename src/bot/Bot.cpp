@@ -1647,6 +1647,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     // Promote useful owned tools immediately, including a newly crafted upgrade.
     for(const auto& [id,count]:mV13Inventory.stock)if(count>0){
         for(auto kind:{"pickaxe","sword","axe","shovel","hoe"}){
+            if(item=="end_prep"&&!v21::relevantEndPrepTool(step,kind))continue;
             const int tier=v12::tier(id,kind);if(tier<=0)continue;
             int held=0;for(const auto& current:mV12Hotbar)held=std::max(held,v12::tier(current,kind));
             if(tier>held){
@@ -1656,14 +1657,23 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             }
         }
     }
-    // Equip each newly owned armor piece before gathering the next dependency.
-    for(const auto& [id,count]:mV13Inventory.stock){
-        std::string current;
-        for(const auto& [worn,q]:mVerifiedArmor)if(q>0&&v13::armorKind(worn)==v13::armorKind(id)){current=worn;break;}
-        if(count>0&&v13::armorItem(id)&&!mVerifiedArmor.contains(id)&&v13::preferArmor(id,current,item)){
-            mInventoryRequired=id;mEquippingArmor=true;mV37HotbarPhase=0;
-            mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
-            return {"Equipping newly acquired armor before continuing: "+id};
+    // Equip the strongest appropriate candidate once per armor slot, not every
+    // owned upgrade in map order. Do not delay a planned Nether exit to regear.
+    const bool returningFromNether=item=="end_prep"&&dimension==1&&
+                                    step.action=="portal"&&step.item=="overworld";
+    if(!returningFromNether){
+        const bool preferGold=v21::preferGoldBoots(item,dimension,stock);
+        for(auto kind:{"helmet","chestplate","leggings","boots"}){
+            std::string current;
+            for(const auto& [worn,q]:mVerifiedArmor)if(q>0&&v13::armorKind(worn)==kind){current=worn;break;}
+            auto best=current;
+            for(const auto& [id,count]:mV13Inventory.stock)
+                if(count>0&&v13::armorKind(id)==kind&&v13::preferArmorForRoute(id,best,preferGold))best=id;
+            if(best!=current){
+                mInventoryRequired=best;mEquippingArmor=true;mV37HotbarPhase=0;
+                mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
+                return {"Equipping armor before continuing: "+best};
+            }
         }
     }
     if(player&&batches>0&&(step.action=="mine"||step.action=="hunt"||step.action=="have"||step.action=="portal"||step.action=="construct")){

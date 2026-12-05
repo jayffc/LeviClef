@@ -281,6 +281,13 @@ static void endReconTests(){
     CHECK(observations.observe({3,68,0}));
     CHECK(observations.count()==2&&observations.nearest()->x==3);
     CHECK(observations.nearestDistance()==5.);
+    testworld::reset();
+    auto& world=World::get();
+    const sdk::Vec3 eye{.5f,1.5f,.5f};
+    CHECK(crystalAimPoint(world,eye,{12.5f,1.f,.5f}));
+    CHECK(!crystalAimPoint(world,eye,{2.5f,1.f,.5f}));
+    testworld::put({6,1,0},"iron_bars");
+    CHECK(!crystalAimPoint(world,eye,{12.5f,1.f,.5f}));
 }
 
 int main() {

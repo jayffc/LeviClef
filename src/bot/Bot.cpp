@@ -142,6 +142,7 @@ void Bot::queueCommand(std::string command) {
 }
 
 void Bot::stop() {
+    mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
@@ -204,6 +205,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
+    mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
@@ -273,11 +275,22 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     std::vector<std::string> feedback;
 
     if (command == "stop" || command == "cancel") {
-        const bool wasActive = mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
+        const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
         mSupplySession.clear();stop();
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
+    if(command=="endaim"){
+        if(args.size()!=1)return {"usage: endaim"};
+        auto* player=mV13CommandPlayer;
+        if(!player||!player->dimension()||player->dimension()->id()!=2)return {"End crystal aim requires the End"};
+        if(mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||!mInventoryRequired.empty()||
+           mV12Fight||mV12Slot||mCrystalAimActive)return {"Stop active tasks before aiming"};
+        if(!sdk::nearbyAvailable()||!core::actions.applyTurnDelta)return {"Native crystal tracking or turning unavailable"};
+        mCrystalAimActive=true;mCrystalAimTicks=0;mCrystalAim=AimController{};
+        mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
+        return {"Crystal aim queued. Close the panel and stay still. The bot will not shoot"};
+    }
     if(command=="endscout"){
         if(args.size()!=1)return {"usage: endscout"};
         auto* player=mV13CommandPlayer;
@@ -527,7 +540,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
 
     const auto beginMovementTask=[&]{
-        mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
+        mCrystalAimActive=false;mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
         mRouteFailures=0;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
         resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
@@ -3015,6 +3028,44 @@ void Bot::tickEndRingSurvey(sdk::Player* player,int dimension){
     }
 }
 
+bool Bot::tickCrystalAim(sdk::Player* player,int dimension){
+    if(!mCrystalAimActive)return false;
+    auto finish=[&](const char* reason){
+        mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();log(reason);return true;
+    };
+    if(!player||dimension!=2||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()||
+       !mInventoryRequired.empty()||mV12Fight||mV12Slot)return finish("Crystal aim cancelled by a task or dimension change");
+    if(!core::attack::gameplay())return true;
+    if(++mCrystalAimTicks>120)return finish("Crystal aim timed out");
+    const auto origin=player->position();
+    if(!mCrystalAimAnchor)mCrystalAimAnchor=origin;
+    auto distanceSq=[](sdk::Vec3 a,sdk::Vec3 b){
+        const double dx=double(a.x)-b.x,dy=double(a.y)-b.y,dz=double(a.z)-b.z;
+        return dx*dx+dy*dy+dz*dz;
+    };
+    if(distanceSq(*mCrystalAimAnchor,origin)>4.)return finish("Crystal aim cancelled: player moved");
+    auto& world=World::get();
+    if(!world.refresh(player->dimension()->blockSource()))return finish("Crystal aim: world unavailable");
+    const auto eye=eyePosition(origin);
+    const sdk::NearbyActors crystals(player,{32.f,32.f,32.f},71);
+    std::optional<sdk::Vec3> target;
+    double nearest=901.;
+    int seen=0;
+    if(crystals.begin)for(auto it=crystals.begin;it!=crystals.end&&seen++<16;++it){
+        if(!it->mActor)continue;
+        const auto point=crystalAimPoint(world,eye,static_cast<sdk::Actor*>(it->mActor)->position());
+        if(!point||(mCrystalAimTarget&&distanceSq(*mCrystalAimTarget,*point)>1.))continue;
+        if(const auto d=distanceSq(eye,*point);d<nearest){target=point;nearest=d;}
+    }
+    if(!target)return finish("Crystal aim: no clear crystal at 8 to 30 blocks (no shot fired)");
+    mCrystalAimTarget=target;
+    const auto aim=mCrystalAim.tick(player->rotation(),AimController::angles(eye,*target),.8f);
+    if(aim.state==AimController::State::Aligned)return finish("Crystal centered; no shot fired. Bow trajectory is not verified");
+    if(aim.state==AimController::State::Failed||!core::actions.applyTurnDelta)return finish("Crystal aim unavailable");
+    if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);
+    return true;
+}
+
 void Bot::tickImpl(sdk::Player *player) {
     if(player)core::attack::tickSlot();else {core::attack::releaseSlot();core::attack::release();resetV21Combat();}
     // Age out HUD messages on every tick.
@@ -3061,6 +3112,7 @@ void Bot::tickImpl(sdk::Player *player) {
         tickEyeSurvey(player,dimension);
         if(mEyeThrowRelease)return; // Let the game observe the press before Idle releases it.
         tickEndRingSurvey(player,dimension);
+        if(tickCrystalAim(player,dimension))return;
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
     }

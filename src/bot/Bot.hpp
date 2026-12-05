@@ -122,6 +122,11 @@ private:
     void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
+    bool mCrystalAimActive=false;
+    int mCrystalAimTicks=0;
+    AimController mCrystalAim;
+    std::optional<sdk::Vec3> mCrystalAimAnchor,mCrystalAimTarget;
+    bool tickCrystalAim(sdk::Player*,int dimension);
     EyeSurvey mEyeSurvey;
     endportal::RingSurvey mRingSurvey;
     std::optional<BlockPos> mSurveyEndCenter;

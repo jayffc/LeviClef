@@ -122,3 +122,7 @@ Validation pending for this block.
 ## Stronghold travel and throw bounds
 - Expire queued eye input after 20 seconds and refuse a second launch when another eye is already nearby. This avoids spending an eye long after the original command or confusing two flights.
 - Allow the dry-land walking route to cross verified shallow water without enabling digging, bridging, or deep-water swimming.
+
+## End crystal aim assist
+- Added opt-in camera aim for a nearby unobstructed End crystal while the player stays near the starting spot. Rechecks the target each tick, stops when blocked or lost, and never fires.
+- Host fixtures cover clear targets, a crystal too close, and a crystal behind iron bars. Arrow arc and a complete dragon fight are not implemented or claimed.

@@ -1,10 +1,20 @@
 #pragma once
 
 #include "PlayerPosition.hpp"
+#include "FoodSearch.hpp"
 #include <cmath>
 #include <optional>
 
 namespace levibatone::bot {
+inline std::optional<sdk::Vec3> crystalAimPoint(const World& world,sdk::Vec3 eye,sdk::Vec3 crystal){
+    if(!usablePlayerPosition(eye)||!usablePlayerPosition(crystal))return {};
+    crystal.y+=0.5f;
+    const double dx=double(crystal.x)-eye.x,dy=double(crystal.y)-eye.y,dz=double(crystal.z)-eye.z;
+    const double square=dx*dx+dy*dy+dz*dz;
+    if(square<8.*8.||square>30.*30.||!huntSight(world,eye,crystal))return {};
+    return crystal;
+}
+
 class EndRecon {
 public:
     explicit EndRecon(sdk::Vec3 origin) : from(origin) {}

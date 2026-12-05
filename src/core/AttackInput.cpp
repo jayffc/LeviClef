@@ -129,7 +129,7 @@ bool keyDown(int code,bool inUi) try {
     if(!extraUp(e))return false;
     e->CallStaticVoidMethod(controls,key,jint(code),jboolean(JNI_TRUE));if(clear(e))return false;extraKey=code;return true;
 }catch(...){return false;}
-void keyUp() try {std::lock_guard guard(lock);Env env(vm);extraUp(env.e);}catch(...){}
+bool keyUp() try {std::lock_guard guard(lock);Env env(vm);return extraUp(env.e);}catch(...){return false;}
 bool pressUse() try {
     std::lock_guard guard(lock); Env env(vm); auto e=env.e;
     if(!active(e)){releaseUseLocked(e);return false;}

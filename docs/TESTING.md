@@ -331,3 +331,13 @@ preparation run succeeds on the device.
 For furnace regressions, try one with existing fuel or output; the bot must
 leave those slots unchanged and pause. Then repeat from an empty furnace,
 including an owned furnace stored outside the hotbar.
+
+## Full inventory smoke test (Android)
+
+Use a copied survival world and the default **Q** drop binding. `!discardstone off;` disables automatic disposal.
+
+1. Fill all 36 slots, including all stacks of the target ore, with one small hotbar stack of plain stone. Start `!mine iron_ore 1;`. The bot should verify that stack, free space, and collect the ore without dropping a tool.
+2. Repeat with a non-full raw iron stack. It should not throw anything before collecting into that stack.
+3. Repeat with only protected items or without expendable stone in the hotbar. It should pause, then continue when you free a slot. Moving available surplus stone to the hotbar also lets it retry.
+4. Repeat during `!endprep;` near the 128-block stock threshold. Do not discard a stack that would consume the reserve; retain 24 cobblestone if available for scaffolding.
+5. Remap Q or interrupt selection by opening the inventory. The bot must not repeat a failed drop indefinitely. Restore your binding and free space, or disable disposal.

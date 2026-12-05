@@ -23,6 +23,7 @@
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
 #include "NetherPortal.hpp"
+#include "InventoryPressure.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "PlacementProgress.hpp"
@@ -193,6 +194,11 @@ private:
     int mV19AimTicks=0, mV19Settle=0;
     std::optional<PlaceTask> mV19TorchSupport;
     bool mPlaceReselected=false;
+    bool tickInventoryPressure(sdk::Player*,const std::string&,bool hotbarOnly);
+    inventorypressure::Discard mDiscard;
+    int mPressurePoll=0,mDiscardDebrisTicks=0;
+    std::optional<BlockPos> mDiscardDebris;
+    bool nearDiscardedStone(const BlockPos&) const;
     bool tickEating(sdk::Player*);
     bool mEatHeld=false;
     AimController mEatAim;

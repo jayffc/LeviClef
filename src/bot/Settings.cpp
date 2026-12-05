@@ -44,7 +44,7 @@ const std::unordered_map<std::string, std::string> kDefaults{
     {"v20TorchSpacing", "14"},
     {"v23NativeSlots", "true"}, {"v23UiPulse", "true"},
     {"v21AutoCraft", "true"}, {"v21UiWidth", "1920"}, {"v21UiHeight", "1024"},
-    {"v22AutoSmelt", "true"}, {"v22InvX", "150"}, {"v22InvY", "115"},
+    {"discardExcessStone", "true"}, {"v22AutoSmelt", "true"}, {"v22InvX", "150"}, {"v22InvY", "115"},
     {"v22InvStep", "72"}, {"v22InvCols", "9"}, {"v22HotbarY", "860"},
     {"v22InputX", "1031"}, {"v22InputY", "256"}, {"v22FuelX", "1031"}, {"v22FuelY", "580"},
     {"v22OutputX", "1354"}, {"v22OutputY", "418"},

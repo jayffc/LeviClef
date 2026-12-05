@@ -120,6 +120,8 @@ std::vector<Bot::Message> Bot::messages() {
 }
 
 std::string Bot::modeLabel() const {
+    if(mDiscard.phase==inventorypressure::Discard::Phase::Manual)return "inventory full: clear a slot";
+    if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle)return "clearing space with excess stone";
     switch (mMode) {
     case Mode::Idle:
         if(mV20Wait&&(mV21CraftPhase<0||mV22Phase<0||mV37HotbarPhase<0))
@@ -158,7 +160,7 @@ void Bot::stop() {
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
-    mDropOrigin.reset();mRecoveringPortableStation=false;
+    mDropOrigin.reset();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=0;
     core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
     mInventoryRequired.clear();mEquippingArmor=false;
@@ -219,7 +221,7 @@ void Bot::onWorldLeft() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
-    mDropOrigin.reset();mRecoveringPortableStation=false;
+    mDropOrigin.reset();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=mDiscardDebrisTicks=0;mDiscardDebris.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
     mPortalBookmarks={};mLastDimensionId=-1;
     core::attack::releaseUse();
@@ -484,7 +486,11 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
                 std::to_string(v12::quantity(stock,"cooked_food"))+"/16; building blocks "+std::to_string(v21::buildingStock(stock))+"/128"
         };
         if(active.goal=="end_prep"){
-            if(!active.waitingItem.empty())
+            if(mDiscard.phase==inventorypressure::Discard::Phase::Manual)
+                result.push_back("Inventory full: free a slot, or put excess stone on the hotbar and use resume");
+            else if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle)
+                result.push_back("Making space: only excess stone may be dropped");
+            else if(!active.waitingItem.empty())
                 result.push_back("Waiting for inventory gain: "+active.waitingItem);
             else if(active.paused)
                 result.push_back("End prep paused; check the last HUD message before using resume");
@@ -552,7 +558,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     if(command=="invauto"){
         if(args.size()!=2||(args[1]!="on"&&args[1]!="off"))return {"usage: invauto on|off"};
         if(mMode!=Mode::Idle||mV12Fight||mV12Slot)return {"stop the active task first"};
-        if(args[1]=="off"){mV16InventoryAuto=false;mV13Live=false;mV12AutoTool=false;mV12Hotbar={};mV12Stock.clear();return {"V13 live inventory off"};}
+        if(args[1]=="off"){mDiscard.reset();core::attack::keyUp();mV16InventoryAuto=false;mV13Live=false;mV12AutoTool=false;mV12Hotbar={};mV12Stock.clear();return {"V13 live inventory off"};}
         mV16InventoryAuto=true;
         std::string error;mV13Live=true;if(!refreshV13(mV13CommandPlayer,error)){mV13Live=false;return {"V13 inventory unavailable: "+error};}
         mV12AutoTool=true;return {"V15 live inventory + autotool enabled (hotbar 1-9)"};
@@ -562,13 +568,23 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         std::string error;if(!refreshV13(mV13CommandPlayer,error))return {"V13 inventory unavailable: "+error};
         auto item=v12::normalize(toLower(args[1]));return {"V13 "+item+" = "+std::to_string(v12::quantity(mV13Inventory.stock,item))};
     }
+    if(command=="discardstone"){
+        if(args.size()!=2||(args[1]!="on"&&args[1]!="off"))return {"usage: discardstone on|off"};
+        const bool enabled=args[1]=="on";
+        Settings::get().set("discardExcessStone",enabled?"true":"false");
+        if(!enabled&&mDiscard.phase!=inventorypressure::Discard::Phase::Idle){
+            core::attack::keyUp();mDiscard.waitManually();
+        }
+        mDiscard.retryWhenStoneMoves=enabled;
+        return {enabled?"Excess stone disposal enabled (default Q binding)":"Excess stone disposal disabled; free inventory space manually"};
+    }
     const bool needsInventory=command=="supply"||command=="mine"||command=="goto"||command=="get"||command=="craftplan"||command=="fight";
     bool inventoryFresh=false;
     if(needsInventory && mV16InventoryAuto && Settings::get().getBool("v16AutoInventory",true) && !mV13Live){
         std::string error;
         mV13Live=true;
         if(!refreshV13(mV13CommandPlayer,error)){
-            mV13Live=false;mV12AutoTool=false;mV12Hotbar={};mV12Stock.clear();
+            mDiscard.reset();core::attack::keyUp();mV13Live=false;mV12AutoTool=false;mV12Hotbar={};mV12Stock.clear();
             return {"V16 inventory unavailable: "+error,"Auto inventory not ready; no task started"};
         }
         mV12AutoTool=true;inventoryFresh=true;
@@ -635,6 +651,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     const auto beginMovementTask=[&]{
         mCrystalAimActive=false;mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
+        core::attack::keyUp();mDiscard.reset();mPressurePoll=0;
         mRouteFailures=0;mRecoveringPortableStation=false;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
         resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
@@ -853,7 +870,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             "mine <block> [count] - find and mine blocks",
             "stop - cancel the bot",
             "set <key> <value> - change a setting",
-            "tool <slot> <item>; autotool on|off",
+            "tool <slot> <item>; autotool on|off; discardstone on|off",
             "get <item> [count]; stock <item> <count>",
             "slot <1-9>; fight [1-5]",
             "settings - list settings",
@@ -1508,6 +1525,7 @@ bool Bot::beginTerrain14(sdk::Player* player,const BlockPos& p){
     log("V14 clearing "+std::string(terrain14::name(World::get(),p))+" at "+std::to_string(p.x)+" "+std::to_string(p.y)+" "+std::to_string(p.z));return true;
 }
 void Bot::beginDirectBreak(const BlockPos &pos) {
+    mPressurePoll=0;
     mV26FloorBreak=false;
     mV14RouteDig=false;
     mV12Selected=false;mV12ToolDelay=0;
@@ -1525,7 +1543,7 @@ void Bot::beginDirectBreak(const BlockPos &pos) {
 }
 
 std::optional<BlockPos> Bot::observedDrop(sdk::Player* player,const BlockPos& anchor){
-    if(!player||!sdk::nearbyAvailable())return {};
+    if(!player||!sdk::nearbyAvailable()||nearDiscardedStone(anchor))return {};
     // ActorType::ItemEntity=64, as declared by LeviLamina. Position only: no
     // guessed ItemActor stack layout, and no entity pointer retained after query.
     sdk::NearbyActors actors(player,{12.f,12.f,12.f},64);
@@ -1724,6 +1742,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             const auto station=std::move(mV36Stations.back());mV36Stations.pop_back();
             auto& world=World::get();
             if(terrain14::name(world,station.first)!=station.second||terrain14::fluidAdjacent(world,station.first)||
+               !inventorypressure::hasRoom(mV13Inventory,station.second,false)||
                !Settings::get().getBool("allowBreak")||!directBreakInReach(player,station.first))continue;
             const auto requirement=v12::requirement(station.second);
             if(requirement.minimum>0&&v12::choose(mV12Hotbar,requirement)<1)continue;
@@ -2600,6 +2619,95 @@ bool Bot::tickEndPortal(sdk::Player* player){
     }
     return fail("invalid activation state");
 }
+bool Bot::nearDiscardedStone(const BlockPos& p) const {
+    return mDiscardDebrisTicks>0&&mDiscardDebris&&distSq(p,*mDiscardDebris)<=64;
+}
+bool Bot::tickInventoryPressure(sdk::Player* player,const std::string& wanted,bool hotbarOnly){
+    using namespace inventorypressure;
+    using Phase=Discard::Phase;
+    const auto pauseInputs=[&]{
+        mExecutor.pause(player);cancelV8Break(true);core::attack::release();
+        mV11Primed=false;mV11Warmup=mV11HeldTicks=0;
+        mV12Selected=false;mHuntWeaponReady=false;
+        mEatItem.clear();mEatHeld=false;mEatTicks=0;
+    };
+    auto manual=[&](const char* reason,bool retryWhenStoneMoves=false){
+        pauseInputs();mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
+        log(std::string("Inventory paused: ")+reason+"; free a slot to continue automatically");
+        return true;
+    };
+    if(!core::attack::gameplay()){
+        if(mDiscard.phase==Phase::Held&&core::attack::keyUp()){mDiscard.phase=Phase::Verify;mDiscard.ticks=0;}
+        if(mDiscard.phase!=Phase::Idle)mExecutor.pause(player);
+        return mDiscard.phase!=Phase::Idle;
+    }
+    if(mDiscard.phase==Phase::Held){
+        if(core::attack::keyUp()){mDiscard.phase=Phase::Verify;mDiscard.ticks=0;}
+        else if(++mDiscard.ticks==5)log("Waiting to release the drop key; no further drop requested");
+        return true;
+    }
+    if(mDiscard.phase==Phase::Idle&&mPressurePoll>0){--mPressurePoll;return false;}
+    if(mDiscard.phase==Phase::Manual&&!core::attack::keyUp()){mExecutor.pause(player);return true;}
+    if(mDiscard.phase==Phase::Manual&&mDiscard.ticks>0){--mDiscard.ticks;mExecutor.pause(player);return true;}
+    if(mDiscard.phase==Phase::Selecting&&++mDiscard.ticks<3)return true;
+    if(mDiscard.phase==Phase::Verify&&++mDiscard.ticks<4)return true;
+    std::string error;
+    if(!refreshV13(player,error)){
+        if(mDiscard.phase==Phase::Manual){mDiscard.ticks=19;return true;}
+        return manual("inventory read unavailable");
+    }
+    const auto& bag=mV13Inventory;
+    if(mDiscard.phase==Phase::Verify){
+        const auto outcome=mDiscard.verify(bag);
+        if(outcome==Discard::Outcome::Pending){
+            if(mDiscard.ticks<12)return true;
+            return manual("Q did not drop the selected stone");
+        }
+        if(outcome==Discard::Outcome::Changed)return manual("inventory changed while dropping stone");
+        mDiscardDebris=feetBlock(feetPosition(player->position()));mDiscardDebrisTicks=160;
+        mDiscard.candidate.count=bag.slots[mDiscard.candidate.slot].count;
+        mDiscard.phase=Phase::Selecting;
+        mDiscard.ticks=3;
+    }
+    // Once a compatible stack or slot is available, no throw is necessary.
+    const bool collected=!hotbarOnly&&mMode==Mode::Mine&&mV10Pickup&&mV18PickupBaseline>=0&&
+                          v12::quantity(bag.stock,wanted)>mV18PickupBaseline;
+    if(collected||(mV20Wait&&mV20Wait->action=="hunt"&&!hotbarOnly&&v12::quantity(bag.stock,wanted)>=mV20Expected)||
+       (hotbarOnly&&v13::inventoryRoom(bag))||hasRoom(bag,wanted,hotbarOnly)){
+        if(mDiscard.phase!=Phase::Idle)log("Inventory space verified; continuing the current task");
+        mDiscard.reset();mPressurePoll=15;return false;
+    }
+    const bool enabled=Settings::get().getBool("discardExcessStone",true);
+    const int reserve=mSupplySession.goal=="end_prep"?v21::endBlockTarget:
+        (mSupplySession.goal=="nether_prep"||mSupplySession.goal=="nether_mine_prep")?64:0;
+    const int scaffold=reserve?24:0;
+    if(mDiscard.phase==Phase::Manual){
+        if(!mDiscard.retryWhenStoneMoves||!enabled||!choose(bag,wanted,reserve,scaffold)){
+            mDiscard.ticks=19;mExecutor.pause(player);return true;
+        }
+        mDiscard.reset();
+    }
+    if(!enabled)return manual("automatic stone disposal is disabled");
+    if(mDiscard.phase==Phase::Idle){
+        const auto candidate=choose(bag,wanted,reserve,scaffold);
+        if(!candidate)return manual("no excess stone stack on the hotbar can be discarded safely",true);
+        pauseInputs();
+        if(!core::attack::selectSlot(candidate->slot+1))return manual("could not select the stone slot");
+        mDiscard.candidate=*candidate;mDiscard.phase=Phase::Selecting;mDiscard.ticks=0;
+        log("Inventory full; making room with excess "+candidate->item);
+        return true;
+    }
+    if(mDiscard.attempts>=64||bag.selectedSlot!=mDiscard.candidate.slot||
+       !permits(bag,mDiscard.candidate,wanted,reserve,scaffold))
+        return manual("stone slot or reserve no longer matches");
+    mDiscard.before=bag.stock;
+    // Q is the default Bedrock drop binding. Verify before every key-down and
+    // again afterward. Do not assume a key-down created space.
+    if(!core::attack::keyDown('Q'))return manual("drop key unavailable");
+    ++mDiscard.attempts;mDiscard.phase=Phase::Held;
+    return true;
+}
+
 bool Bot::tickEating(sdk::Player* player){
     if(!player||!core::attack::gameplay()||!mV13Live||mV21Combat||mV21Place||mV37HotbarPhase||mV21CraftPhase>0||mV22Phase>0||(mV20Wait&&mV20Wait->action=="portal")){
         if(!mEatItem.empty()){core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=100;}
@@ -3394,7 +3502,7 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         if(netherportal::hasDimensionChanged(mLastDimensionId,dimension)){
             mExecutor.reset(player); // Never replay an old-world path in the new dimension.
-            mLastTickPosition.reset();
+            mLastTickPosition.reset();mDiscardDebrisTicks=0;mDiscardDebris.reset();
             mReturnRoute.clear();mFoodRegions.clear();mV36Stations.clear();mV28Target=nullptr;mV28LastAnimal.reset();
             core::attack::release();
             if(!mV20Wait||mV20Wait->action!="portal"||!mEndEntering){
@@ -3420,6 +3528,25 @@ void Bot::tickImpl(sdk::Player *player) {
         if(tickCrystalAim(player,dimension))return;
         if (mV8Breaking && !mV14RouteDig && (mMode != Mode::Mine || !mDirectBreakTarget ||
                             *mDirectBreakTarget != *mV8Breaking)) cancelV8Break(true);
+    }
+    if(mDiscardDebrisTicks>0)--mDiscardDebrisTicks;
+    if(player&&mV13Live){
+        if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle&&mDiscardDebris&&
+           distSq(feetBlock(feetPosition(player->position())),*mDiscardDebris)>2500.){
+            core::attack::keyUp();mDiscard.reset();mPressurePoll=0;mDiscardDebris.reset();mDiscardDebrisTicks=0;
+        }
+        const bool hunt=mV20Wait&&mV20Wait->action=="hunt";
+        const bool mining=mMode==Mode::Mine&&!mV13Drop.empty()&&!mRecoveringPortableStation;
+        const bool transfer=!mInventoryRequired.empty()&&mV37HotbarPhase==0&&!mEquippingArmor&&mEatTransfer.empty();
+        const bool transferPressure=transfer&&
+            std::find(mV12Hotbar.begin(),mV12Hotbar.end(),mInventoryRequired)==mV12Hotbar.end()&&
+            !v13::hotbarRoom(mV13Inventory)&&!v13::inventoryRoom(mV13Inventory);
+        if((mining||hunt||transferPressure||mDiscard.phase!=inventorypressure::Discard::Phase::Idle)&&
+           (mInventoryRequired.empty()||transfer)){
+            const bool hotbarOnly=transfer&&(transferPressure||mDiscard.phase!=inventorypressure::Discard::Phase::Idle);
+            const auto wanted=hotbarOnly?mInventoryRequired:hunt?mV20Wait->item:mV13Drop;
+            if(tickInventoryPressure(player,wanted,hotbarOnly))return;
+        }
     }
     const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && mV20Wait->action=="hunt"))
         && !mV8Breaking && !mV26LandingWait && !mV12Slot && !mV12Fight && !mV12FightHeld

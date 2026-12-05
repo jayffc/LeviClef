@@ -12,7 +12,7 @@ std::string uiStatus();
 bool uiPointer(int x,int y);
 bool uiPress();
 bool keyDown(int code,bool inUi=false);
-void keyUp();
+bool keyUp();
 void releaseUse();
 bool selectSlot(int slot);
 void tickSlot();

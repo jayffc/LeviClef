@@ -62,6 +62,11 @@ int main(){
  keyUp();
  CHECK(keys.back()==std::pair(27,false));
 
+ CHECK(keyDown('Q'));failUp=true;
+ CHECK(!keyUp()&&keys.back()==std::pair(int('Q'),true));
+ failUp=false;
+ CHECK(keyUp()&&keys.back()==std::pair(int('Q'),false));
+
  CHECK(press()); failUp=true;
  CHECK(!pressUse()&&buttons.size()==1);
  CHECK(!selectSlot(1));

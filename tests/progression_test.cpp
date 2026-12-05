@@ -1,4 +1,5 @@
 #include "bot/Progress21.hpp"
+#include "bot/InventoryPressure.hpp"
 #include "bot/SupplySession.hpp"
 #include "bot/Smelt22.hpp"
 #include "bot/BuildPlacement.hpp"
@@ -8,6 +9,52 @@
 #include <string_view>
 using namespace levibatone::bot;
 int main(){
+ {
+  using namespace inventorypressure;
+  v13::Snapshot bag;bag.size=36;
+  for(auto& slot:bag.slots)slot={"raw_iron",64};
+  bag.stock={{"raw_iron",36*64}};
+  const auto put=[&](int slot,std::string item,int count){
+   const auto old=bag.slots[slot];bag.stock[old.item]-=old.count;
+   if(count)bag.stock[item]+=count;
+   bag.slots[slot]={std::move(item),count};
+  };
+  assert(!hasRoom(bag,"raw_iron",false)&&!choose(bag,"raw_iron",0,0));
+  put(15,"raw_iron",63);
+  assert(hasRoom(bag,"raw_iron",false)&&!hasRoom(bag,"raw_iron",true));
+  assert(!hasRoom(bag,"raw_gold",false)&&!hasRoom(bag,"raw_food",false));
+  put(16,"ender_pearl",16);
+  assert(!hasRoom(bag,"ender_pearl",false));
+  put(16,"ender_pearl",15);
+  assert(hasRoom(bag,"ender_pearl",false));
+  put(0,"diamond",1);put(1,"cobblestone",19);put(2,"stone",7);put(3,"cobbled_deepslate",7);
+  put(22,"cobblestone",64);put(23,"cobblestone",64);
+  put(4,"iron_pickaxe",1);put(5,"ender_eye",1);
+  auto plan=choose(bag,"raw_copper",128,24);
+  assert(plan&&plan->slot==2&&plan->count==7);
+  assert(!choose(bag,"raw_copper",162,24)); // Does not dip below reserve.
+  assert(!choose(bag,"raw_copper",200,24));
+  assert(choose(bag,"stone",128,24)->slot==3); // Never drop the item being collected.
+  assert(!permits(bag,{0,"diamond",1},"raw_copper",0,0));
+  assert(!permits(bag,{4,"iron_pickaxe",1},"raw_copper",0,0));
+  assert(!permits(bag,{5,"ender_eye",1},"raw_copper",0,0));
+  assert(!permits(bag,{1,"cobblestone",19},"raw_copper",128,129));
+  const auto full=bag;
+  Discard discard;discard.candidate=*plan;discard.before=bag.stock;
+  assert(discard.verify(bag)==Discard::Outcome::Pending);
+  put(2,"stone",6);
+  assert(discard.verify(bag)==Discard::Outcome::Progress);
+  bag=full;put(2,"",0);
+  assert(discard.verify(bag)==Discard::Outcome::Progress&&hasRoom(bag,"raw_copper",false));
+  bag=full;put(2,"sand",7);
+  assert(discard.verify(bag)==Discard::Outcome::Changed);
+  bag=full;put(4,"",0);
+  assert(discard.verify(bag)==Discard::Outcome::Changed);
+  // Only reserve-backed stacks in the hotbar may be touched.
+  bag=full;put(1,"iron_ingot",64);put(2,"ender_pearl",16);put(3,"stone_axe",1);
+  assert(!choose(bag,"raw_copper",0,0));
+ }
+
  {
   v13::Snapshot inventory;
   inventory.slots[0]={"stone",3};

@@ -146,7 +146,9 @@ std::string toBedrockName(const std::string &javaName) {
                                       : "minecraft:" + stripped;
 }
 
-bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &cells) {
+bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &output) {
+    output.clear();
+    std::vector<BlockCell> cells;
     std::vector<std::uint8_t> inflated;
     if (!gzip::inflate(data, size, inflated)) return false;
 
@@ -161,9 +163,10 @@ bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &c
 
     bool any = false;
     for (const Value &region : *regions) {
-        if (addRegion(region, BlockPos{0, 0, 0}, cells)) any = true;
+        if (!addRegion(region, BlockPos{0, 0, 0}, cells)) return false;
+        any = true;
     }
-    if (!any || cells.size() > 200000) {
+    if (!any || cells.empty() || cells.size() > 200000) {
         cells.clear();
         return false;
     }
@@ -187,6 +190,7 @@ bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &c
         if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
         return a.pos.z < b.pos.z;
     });
+    output = std::move(cells);
     return true;
 }
 

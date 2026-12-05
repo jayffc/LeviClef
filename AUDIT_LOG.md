@@ -14,3 +14,9 @@ No standalone linter is configured. Validation uses host ASan/UBSan tests and An
 - Litematic.cpp: reject empty palettes and truncated/non-long packed state arrays instead of generating fabricated air/first-palette blocks.
 - Litematic.cpp: enforce the aggregate cell budget before adding each region, and bound region coordinates to avoid addition/normalization overflow.
 Validation pending for this block.
+
+## Third pass
+- Litematic.cpp previously appended into caller output and could retain stale blocks on failure. Parsing now stages a complete result and publishes only on success.
+- Invalid regions previously produced silent partial builds. Reject the complete file if any region fails validation.
+- Empty decoded results are rejected before dereferencing the first cell.
+- Regression coverage reuses an existing output vector and verifies a truncated input clears it.

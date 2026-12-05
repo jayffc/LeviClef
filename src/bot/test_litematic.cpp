@@ -121,9 +121,12 @@ int main() {
     assert(levibatone::bot::litematic::toBedrockName("stone") == "minecraft:stone");
 
     // Truncated input must fail cleanly.
-    std::vector<BlockCell> broken;
+    std::vector<BlockCell> broken=cells;
     assert(!levibatone::bot::litematic::parse(gz.data(), gz.size() / 3, broken));
 
+    assert(broken.empty());
+    assert(levibatone::bot::litematic::parse(gz.data(), gz.size(), cells));
+    assert(cells.size()==4);
     std::printf("litematic self-check passed\n");
     return 0;
 }

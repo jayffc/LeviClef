@@ -182,10 +182,14 @@ armor pieces and replace broken tools while retaining a preparation goal.
 A sent native transfer is not considered proof: inventory/equipment observations
 must confirm the result. These interactions still need real-device testing.
 
-Keep at least one empty main-inventory slot when the hotbar is full. Armor
-replacement also needs space to store the previous piece. The bot does not
-throw away your items to make room. The currently verified equipment cache is
-not a continuous durability monitor for every worn armor piece.
+Before mining a tracked drop, automatic tool mode checks the 36 inventory slots
+for an empty slot or a partial stack of that item. With a full inventory it first
+tries to merge common blocks from the hotbar into existing stacks. If that is
+insufficient, it can discard the smallest eligible hotbar stack of cobblestone,
+cobbled deepslate, stone, dirt or netherrack. Each drop requires a verified slot
+and at least 128 identical blocks elsewhere. When neither option works, mining
+pauses before breaking the target. Replacing worn armor still requires space
+for the old piece.
 
 Crafting tables and furnaces are reused and recovered where supported. Furnace
 recovery drains its contents before mining it; breaking a furnace needs a suitable

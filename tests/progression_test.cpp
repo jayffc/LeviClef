@@ -19,6 +19,11 @@ int main(){
    {"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
    {"bucket",1},{"flint_and_steel",1},{"golden_boots",1},{"cobblestone",64},{"cooked_beef",16}};
   assert(v21::next(ready,{},"nether_prep",1).action=="have"); // No coal or torch reserve required.
+  for(const auto* item:{"raw_iron","diamond","raw_gold","raw_copper","coal","flint","wood_log","obsidian","ancient_debris","cobblestone"})
+      assert(v12::miningDrop(v12::mineBlock(item))==item);
+  assert(v12::miningDrop("minecraft:deepslate_diamond_ore")=="diamond");
+  assert(v12::miningDrop("spruce_log")=="spruce_log");
+  assert(v12::miningDrop("air").empty());
   assert(v12::requirement("stripped_birch_wood").kind=="axe");
  }
 

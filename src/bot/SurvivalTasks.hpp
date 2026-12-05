@@ -120,6 +120,22 @@ inline std::string mineBlock(const std::string& s){
     if(s=="ancient_debris")return "ancient_debris";if(s=="obsidian")return "obsidian";if(s=="flint")return "gravel";if(s=="raw_iron")return "iron_ore";if(s=="raw_gold")return "gold_ore";if(s=="raw_copper")return "copper_ore";if(s=="diamond")return "diamond_ore";
     if(s=="cobblestone")return "stone";if(s=="coal")return "coal_ore";if(s=="oak_log")return "oak_log";if(s=="wood_log")return "wood_log";return "";
 }
+// Inventory item expected from an ordinary survival mining target.
+inline std::string miningDrop(std::string block){
+    block=normalize(block);
+    if(block.starts_with("deepslate_") && block.ends_with("_ore"))block.erase(0,10);
+    if(block=="iron_ore")return "raw_iron";
+    if(block=="gold_ore")return "raw_gold";
+    if(block=="copper_ore")return "raw_copper";
+    if(block=="diamond_ore")return "diamond";
+    if(block=="coal_ore")return "coal";
+    if(block=="emerald_ore")return "emerald";
+    if(block=="gravel")return "flint";
+    if(block=="stone")return "cobblestone";
+    if(block=="ancient_debris" || block=="obsidian" || block=="crafting_table" ||
+       block=="furnace" || woodLog(block))return block;
+    return {};
+}
 inline int quantity(const Stock& s,const std::string& item){
     auto it=s.find(item);if(it!=s.end())return it->second;
     int n=0;

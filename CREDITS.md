@@ -4,6 +4,9 @@
   https://github.com/sang765/levibatone
 - **cabaletta and Baritone contributors** — navigation model, movement costs and
   behavior used by the base: https://github.com/cabaletta/baritone
+- **miked06 and baritone-bedrock contributors** — reference for checking inventory
+  and tool selection before executing a mining action.
+  https://github.com/miked06/baritone-bedrock/tree/da423f44a8286601ffad11416fd2c2cc9592bc24
 - **QYCottage, RadiantByte and BedrockTools contributors** — SDK, offsets and signature
   references used by the base: https://github.com/QYCottage/BedrockTools
 - **LiteLDev/preloader-android and the LeviLauncher community** — native loading

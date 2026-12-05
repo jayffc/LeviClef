@@ -24,7 +24,7 @@ beat Minecraft automatically.**
 | Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
 | Loader | LeviLauncher with its compatible native mod runtime |
 | Default branch | `leviclef-20261129-232203`; earlier V40-based code |
-| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.18-dev** |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.19-dev** |
 | Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
 | Validation | Host tests and Android cross-compilation; game validation remains necessary |
 

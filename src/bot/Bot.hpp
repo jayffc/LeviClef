@@ -210,6 +210,7 @@ private:
     std::string mInventoryRequired;
     v12::Stock mVerifiedArmor;
     bool mEquippingArmor=false;
+    bool mPreparingPickupRoom=false, mPickupRoomAttempted=false;
     int mFurnaceContextRetries=0;
     SupplySession mSupplySession;
     std::string mV19Supply; int mV19SupplyCount=0,mV19SupplyBatches=0;

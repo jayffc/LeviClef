@@ -498,7 +498,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         if (args.size() == 3 && (!parseInteger(args[2],count) || count < 0 || count > 1000000))
             return {"invalid count (use an integer 0-1000000)"};
         if(mV12AutoTool){auto req=v12::requirement(toLower(args[1]));
-            if(req.minimum>0&&v12::choose(mV12Hotbar,req)<0)return {"V12 missing suitable declared "+req.kind+"; try craftplan"};}
+            if(req.minimum>0&&v12::choose(mV12Hotbar,req)<0&&
+               (!mV13Live||v12::availableTier(mV12Hotbar,mV13Inventory.stock,req.kind)<req.minimum))return {"V12 missing suitable declared "+req.kind+"; try craftplan"};}
         ++mGeneration;
         mPendingPath.reset();
         mComputing = false;
@@ -506,11 +507,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mMineTarget = toLower(args[1]);
         mV13Drop.clear();mV13DropBaseline=-1;
         if(mV13Live){
-            auto name=v12::normalize(mMineTarget);if(name.rfind("deepslate_",0)==0)name.erase(0,10);
-            if(name=="iron_ore")mV13Drop="raw_iron";else if(name=="gold_ore")mV13Drop="raw_gold";
-            else if(name=="copper_ore")mV13Drop="raw_copper";else if(name=="diamond_ore")mV13Drop="diamond";
-            else if(name=="coal_ore")mV13Drop="coal";else if(name=="emerald_ore")mV13Drop="emerald";
-            else if(name=="crafting_table"||name=="furnace")mV13Drop=name;else if(name=="obsidian")mV13Drop="obsidian";else if(name=="gravel")mV13Drop="flint";else if(name=="stone")mV13Drop="cobblestone";else if(name=="oak_log")mV13Drop="oak_log";else if(name=="wood_log")mV13Drop="wood_log";
+            mV13Drop=v12::miningDrop(mMineTarget);
             if(!mV13Drop.empty())mV13DropBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
         }
         mMineRemaining = count;
@@ -1331,6 +1328,7 @@ bool Bot::beginTerrain14(sdk::Player* player,const BlockPos& p){
     log("V14 clearing "+std::string(terrain14::name(World::get(),p))+" at "+std::to_string(p.x)+" "+std::to_string(p.y)+" "+std::to_string(p.z));return true;
 }
 void Bot::beginDirectBreak(const BlockPos &pos) {
+    mPickupRoomAttempted=false;
     mV26FloorBreak=false;
     mV14RouteDig=false;
     mV12Selected=false;mV12ToolDelay=0;
@@ -1435,6 +1433,8 @@ bool Bot::nextV18Pickup(sdk::Player* player){
     return false;
 }
 void Bot::resetV20Wait(){
+    if(mPreparingPickupRoom)mInventoryRequired.clear();
+    mPreparingPickupRoom=false;
     mPortalBuildTravelling=false;mPortalBuildMoves=mPortalBuildTicks=0;
     mNetherFrame.reset();mEndCenter.reset();mEndIndex=mEndPhase=mEndTicks=mEndTotal=mEndBefore=mEndMoves=0;
     mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=-1;mEndDimension=mEndOldBlock=nullptr;
@@ -1585,6 +1585,11 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         mV30LastUiFailure=std::string("V39 hotbar ")+item+": "+why;log(mV30LastUiFailure);return -1;};
     if(mV37HotbarPhase<0)return -1;
     if(mV37HotbarPhase>=90){
+        if(mV37HotbarPhase==91){
+            core::attack::keyUp();
+            mV37HotbarPhase=92;
+            return 0;
+        }
         if(!player)return 0;
         if(!core::attack::gameplay())return fail("discard interrupted by screen change");
         if(++mV37HotbarTicks>400)return fail("discard verification timeout");
@@ -1593,27 +1598,38 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
             std::string error;
             if(!refreshV13(player,error) || mV13Inventory.selectedSlot!=mDiscardSlot)
                 return fail("discard slot selection not verified");
-            if(mV13Inventory.slots[mDiscardSlot].item!=mV39EvictItem)return fail("discard item changed");
+            if((mPreparingPickupRoom && v13::miningDropFits(mV13Inventory,item)) ||
+               (!mPreparingPickupRoom && v13::hotbarRoom(mV13Inventory))){
+                mV37HotbarPhase=mV37HotbarTicks=0;return 0;
+            }
+            if(!v13::reservableSurplus(mV13Inventory,mDiscardSlot,mV39EvictItem,mDiscardRemaining))
+                return fail("discard stack or reserve changed");
             if(!core::attack::keyDown('Q'))return fail("drop key unavailable");
             mV37HotbarPhase=91;return 0;
         }
-        core::attack::keyUp();
-        if(mV37HotbarPhase==91){mV37HotbarPhase=92;return 0;}
         std::string error;
         if(!refreshV13(player,error))return fail("discard inventory unavailable");
         const auto& slot=mV13Inventory.slots[mDiscardSlot];
+        if(slot.count && slot.item!=mV39EvictItem)return fail("discard item changed");
         if(slot.count==mDiscardRemaining)return 0;
-        if(slot.count!=mDiscardRemaining-1 || (slot.count && slot.item!=mV39EvictItem))
+        if(slot.count!=mDiscardRemaining-1)
             return fail("unexpected inventory mutation during discard");
         mDiscardRemaining=slot.count;
-        if(!slot.count){mV37HotbarPhase=0;mV37HotbarTicks=0;mV12Selected=false;return 0;}
+        if(!slot.count){
+            mV37HotbarPhase=mV37HotbarTicks=0;mV12Selected=false;
+            return mPreparingPickupRoom ? 1 : 0;
+        }
         mV37HotbarPhase=90;return 0;
     }
     if(mV37HotbarPhase==0){
         if(mEquippingArmor&&mVerifiedArmor.contains(item))return 1;
         std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
-        if(!mEquippingArmor&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)!=mV12Hotbar.end())return 1;
-        if(v12::quantity(mV13Inventory.stock,item)<1)return fail("required item missing");
+        if(mPreparingPickupRoom){
+            if(v13::miningDropFits(mV13Inventory,item))return 1;
+        }else{
+            if(!mEquippingArmor&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)!=mV12Hotbar.end())return 1;
+            if(v12::quantity(mV13Inventory.stock,item)<1)return fail("required item missing");
+        }
         if(!core::attack::gameplay())return 0;
         mArmorToStore.clear();
         if(mEquippingArmor)for(const auto& [worn,q]:mVerifiedArmor)
@@ -1636,7 +1652,6 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
                 log("Freeing hotbar by dropping excess "+mV39EvictItem+"; retaining 128 elsewhere");
                 return 0;
             }
-            if(mV39EvictItem.empty())return fail("no valid owned hotbar item to store");
             mV39Evicting=true;
         }
         if(!core::v23::enable())return fail("native bridge unavailable");
@@ -1698,7 +1713,7 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         if(!v13::conserved(mV39HotbarBefore,mV13Inventory.stock))return fail("item counts changed during rearrangement");
         log("V39 stored "+mV39EvictItem+" in inventory; hotbar space verified");
         mV39EvictItem.clear();mV39Evicting=false;mV37HotbarPhase=mV37HotbarTicks=0;
-        return 0;
+        return mPreparingPickupRoom ? 1 : 0;
     }
     if(!mEquippingArmor&&std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item)==mV12Hotbar.end()){
         if(mV37HotbarTicks<40)return 0;
@@ -2929,7 +2944,7 @@ void Bot::tickImpl(sdk::Player *player) {
     if(player&&!mInventoryRequired.empty()){
         mExecutor.pause(player);
         const int result=tickV37Hotbar(player,mInventoryRequired);
-        if(result>0){mInventoryRequired.clear();mEquippingArmor=false;mV12Selected=false;mHuntWeaponReady=false;mSupplySession.progress(mSupplySession.steps);}
+        if(result>0){mPreparingPickupRoom=false;mInventoryRequired.clear();mEquippingArmor=false;mV12Selected=false;mHuntWeaponReady=false;mSupplySession.progress(mSupplySession.steps);}
         else if(result<0){const auto failure=mV30LastUiFailure;stop();log("Inventory management paused: "+failure);}
         return;
     }
@@ -3217,6 +3232,16 @@ void Bot::tickImpl(sdk::Player *player) {
             }
             if(!mV12Selected){
                 if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
+                if(mMode==Mode::Mine && !mV14RouteDig && mV13Live && !mV13Drop.empty()){
+                    const auto drop=mV13Drop=="wood_log" ? v12::normalize(std::string(terrain14::name(world,target))) : mV13Drop;
+                    if(!v13::miningDropFits(mV13Inventory,drop)){
+                        if(mPickupRoomAttempted){stop();log("Mining paused: inventory filled again before pickup");return;}
+                        cancelV8Break(true);mExecutor.pause(player);
+                        mInventoryRequired=drop;mPreparingPickupRoom=true;mPickupRoomAttempted=true;
+                        mEquippingArmor=false;mV37HotbarPhase=0;
+                        log("Making inventory room before mining for "+drop);return;
+                    }
+                }
                 auto req=v12::requirement(std::string(terrain14::name(world,target)));int slot=v12::choose(mV12Hotbar,req);
                 if(req.minimum>0&&slot<0){
                     core::attack::release();cancelV8Break(true);mExecutor.pause(player);

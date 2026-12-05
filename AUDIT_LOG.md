@@ -13,7 +13,7 @@ No standalone linter is configured. Validation uses host ASan/UBSan tests and An
 - Litematic.cpp: INT_MIN dimensions reached abs(int), which is undefined. Validate all dimensions before taking their absolute values.
 - Litematic.cpp: reject empty palettes and truncated/non-long packed state arrays instead of generating fabricated air/first-palette blocks.
 - Litematic.cpp: enforce the aggregate cell budget before adding each region, and bound region coordinates to avoid addition/normalization overflow.
-Validation pending for this block.
+Covered by the host validation suite.
 
 ## Third pass
 - Litematic.cpp previously appended into caller output and could retain stale blocks on failure. Parsing now stages a complete result and publishes only on success.
@@ -37,3 +37,11 @@ Validation pending for this block.
 - Mining now derives harvest requirements from the actual target block, rather than a command item alias.
 - Tool monitoring also verifies the actual selected hotbar slot and bounds-checks the recorded slot before reading it.
 - Direct slot swapping and durability need additional ARM64 ABI research. No Windows addresses are used.
+
+## Mining inventory preflight (1.6.19-dev)
+- Bot.cpp previously rejected mining at command entry when the required pickaxe was only in the main inventory. Live inventory now participates in the admission check so the existing transfer routine can equip it.
+- Mining now prepares room before breaking a target with a known drop, and limits preparation to one attempt per target if the inventory refills.
+- SurvivalTasks.hpp now tracks ancient debris and individual log species for pickup verification. Progression tests cover the planned mining input/output pairs.
+- InventoryProbe.hpp previously required room to merge every matching hotbar stack, although a single quick-move transfers one source slot. Check capacity for the largest matching single stack.
+- Bot.cpp now rechecks the source count and reserve before each individual drop. Release the drop key on the following update even when the UI callback has no player pointer. Prefer disposing of the smallest eligible stack.
+- Placement tests exercise partial stacks, a full ore stack, a changed source count, loss of the reserve and exclusion of diamonds. Device-level input and pickup remain to be verified.

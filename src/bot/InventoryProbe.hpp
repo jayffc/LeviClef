@@ -26,7 +26,7 @@ inline bool armorItem(std::string_view item){
  for(auto suffix:{"_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(suffix))return true;
  return false;
 }
-// Rearrangement uses owned snapshots only. No item is dropped or deleted.
+// Room checks use the owned inventory, including all nine hotbar slots.
 inline bool hotbarRoom(const Snapshot& s){
  if(s.size<9)return false;
  for(int i=0;i<9;++i)if(s.slots[i].count<=0||s.slots[i].item.empty())return true;
@@ -37,17 +37,30 @@ inline bool inventoryRoom(const Snapshot& s){
  for(int i=9;i<36;++i)if(s.slots[i].count<=0||s.slots[i].item.empty())return true;
  return false;
 }
-inline int excessBlockSlot(const Snapshot& s){
- if(s.size!=36)return -1;
- for(int i=0;i<9;++i){
-  const auto& item=s.slots[i].item;
-  if(item!="cobblestone" && item!="cobbled_deepslate" && item!="stone" &&
-     item!="dirt" && item!="netherrack")continue;
-  int elsewhere=0;
-  for(int j=0;j<36;++j)if(j!=i && s.slots[j].item==item)elsewhere+=s.slots[j].count;
-  if(s.slots[i].count>0 && elsewhere>=128)return i;
+// All drops tracked by the mining preflight are stackable to 64.
+inline bool miningDropFits(const Snapshot& s, std::string_view drop) {
+ if(s.size!=36 || drop.empty())return false;
+ for(const auto& stack:s.slots){
+  if(stack.count==0 || (stack.item==drop && stack.count>0 && stack.count<64))return true;
  }
- return -1;
+ return false;
+}
+inline bool reservableSurplus(const Snapshot& s, int slot, std::string_view item, int expected){
+ if(s.size!=36 || slot<0 || slot>=9 || expected<1 || expected>64)return false;
+ if(item!="cobblestone" && item!="cobbled_deepslate" && item!="stone" &&
+    item!="dirt" && item!="netherrack")return false;
+ if(s.slots[slot].item!=item || s.slots[slot].count!=expected)return false;
+ int elsewhere=0;
+ for(int j=0;j<36;++j)if(j!=slot && s.slots[j].item==item)elsewhere+=s.slots[j].count;
+ return elsewhere>=128;
+}
+inline int excessBlockSlot(const Snapshot& s){
+ int best=-1;
+ for(int i=0;i<9;++i){
+  const auto& stack=s.slots[i];
+  if((best<0 || stack.count<s.slots[best].count) && reservableSurplus(s,i,stack.item,stack.count))best=i;
+ }
+ return best;
 }
 inline std::string mergeableHotbarStack(const Snapshot& s){
  if(s.size!=36)return {};
@@ -56,10 +69,11 @@ inline std::string mergeableHotbarStack(const Snapshot& s){
   const auto& id=stack.item;
   if(id!="stone" && id!="cobblestone" && id!="dirt" && id!="gravel" && id!="sand" &&
      id!="cobbled_deepslate" && id!="netherrack")continue;
-  int capacity=0,owned=0;
+  int capacity=0,largest=0;
   for(int j=9;j<36;++j)if(s.slots[j].item==id)capacity+=std::max(0,64-s.slots[j].count);
-  for(int j=0;j<9;++j)if(s.slots[j].item==id)owned+=s.slots[j].count;
-  if(owned>0 && capacity>=owned)return id;
+  for(int j=0;j<9;++j)if(s.slots[j].item==id)largest=std::max(largest,s.slots[j].count);
+  // A single quick-move acts on one matching stack. Cover any matching slot.
+  if(largest>0 && capacity>=largest)return id;
  }
  return {};
 }

@@ -292,6 +292,21 @@ void hotbarTests(){
  for(int i=0;i<9;++i)inventory.slots[i]={"iron_pickaxe",1};inventory.slots[8]={"dirt",32};inventory.slots[9]={"furnace",1};
  CHECK(!v13::hotbarRoom(inventory)&&v13::inventoryRoom(inventory));CHECK(v13::hotbarSpare(inventory)=="dirt");
  inventory.slots[0]={"wooden_pickaxe",1};CHECK(v13::hotbarSpare(inventory)=="wooden_pickaxe");
+ v13::Snapshot full;full.size=36;full.slots.fill({"iron_pickaxe",1});
+ full.slots[0]={"stone",17};full.slots[1]={"stone",4};
+ full.slots[9]={"stone",47};full.slots[10]={"stone",64};full.slots[11]={"stone",64};
+ CHECK(v13::mergeableHotbarStack(full)=="stone");
+ full.slots[9].count=48;CHECK(v13::mergeableHotbarStack(full).empty());
+ CHECK(v13::excessBlockSlot(full)==1);
+ CHECK(!v13::miningDropFits(full,"diamond"));
+ full.slots[35]={"diamond",63};CHECK(v13::miningDropFits(full,"diamond"));
+ full.slots[35].count=64;CHECK(!v13::miningDropFits(full,"diamond"));
+ CHECK(!v13::reservableSurplus(full,1,"stone",5));
+ full.slots[10]={};CHECK(v13::miningDropFits(full,"diamond"));
+ full.slots[11].count=62;CHECK(!v13::reservableSurplus(full,1,"stone",4));
+ full.slots[11].count=63;CHECK(v13::reservableSurplus(full,1,"stone",4));
+ CHECK(!v13::reservableSurplus(full,36,"stone",4));
+ full.slots.fill({"diamond",64});CHECK(v13::excessBlockSlot(full)==-1);
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
 int main(){try{progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

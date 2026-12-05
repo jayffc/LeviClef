@@ -79,17 +79,21 @@ bool addRegion(const Value &region, BlockPos origin, std::vector<BlockCell> &cel
 
     const BlockPos regionPos{compoundInt(posIt->second, "x"), compoundInt(posIt->second, "y"),
                              compoundInt(posIt->second, "z")};
+    for(const char* axis:{"x","y","z"}){
+        const auto extent=static_cast<std::int64_t>(compoundInt(sizeIt->second,axis));
+        if(extent==0 || extent < -200000 || extent > 200000)return false;
+    }
     const BlockPos size{std::abs(compoundInt(sizeIt->second, "x")),
                         std::abs(compoundInt(sizeIt->second, "y")),
                         std::abs(compoundInt(sizeIt->second, "z"))};
     if (size.x <= 0 || size.y <= 0 || size.z <= 0) return false;
     const std::int64_t volume = static_cast<std::int64_t>(size.x) * size.y * size.z;
-    if (volume > 200000) return false; // per-region cap
+    if (volume > 200000 || volume > 200000-static_cast<std::int64_t>(cells.size())) return false; // per-region cap
 
     const nbt::List *palette = paletteIt->second.asList();
     // BlockStates is a LongArray: the NBT reader stores it as a List of int64.
     const nbt::List *statesList = statesIt->second.asList();
-    if (!palette || !statesList || statesList->empty()) return false;
+    if (!palette || palette->empty() || !statesList || statesList->empty()) return false;
 
     // Resolved palette names.
     std::vector<std::string> names;
@@ -108,6 +112,13 @@ bool addRegion(const Value &region, BlockPos origin, std::vector<BlockCell> &cel
     BitArray bits;
     bits.longs = statesList;
     bits.bits = std::max(2, static_cast<int>(std::ceil(std::log2(static_cast<double>(palette->size())))));
+
+    const auto requiredLongs=(static_cast<std::size_t>(volume)*bits.bits+63)/64;
+    if(statesList->size()<requiredLongs)return false;
+    for(const auto& entry:*statesList)if(!std::holds_alternative<std::int64_t>(entry.data))return false;
+    // Keep coordinate sums and later normalization within signed integer bounds.
+    for(auto position:{regionPos.x,regionPos.y,regionPos.z})
+        if(position < -100000000 || position > 100000000)return false;
 
     for (int y = 0; y < size.y; ++y) {
         for (int z = 0; z < size.z; ++z) {

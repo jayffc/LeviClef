@@ -5,6 +5,7 @@
 #include "bot/EndPortal.hpp"
 #include "bot/NetherPortal.hpp"
 #include "bot/UseSafety.hpp"
+#include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
@@ -293,6 +294,11 @@ void netherPortalTests(){
  testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
  auto site=netherportal::site(world,{0,0,-2});CHECK(site);
  testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
+ const auto wheat=replantRule("minecraft:wheat"),wart=replantRule("nether_wart");
+ CHECK(wheat.item=="wheat_seeds"&&wheat.support=="farmland");
+ CHECK(wart.item=="nether_wart"&&wart.support=="soul_sand");
+ CHECK(World::isCropName("minecraft:beetroot")&&replantRule("beetroot").item=="beetroot_seeds");
+ CHECK(replantRule("cocoa").item.empty()&&replantRule("stone").item.empty());
  CHECK(interceptsFoodUse("crafting_table")&&interceptsFoodUse("red_shulker_box")&&!interceptsFoodUse("stone"));
  CHECK(interceptsFoodUse("minecraft:oak_trapdoor")&&interceptsFoodUse("fence_gate")&&interceptsFoodUse("stone_button"));
  CHECK(!permitsFoodUse(false,true,{})&&!permitsFoodUse(true,false,{})&&permitsFoodUse(false,false,{}));

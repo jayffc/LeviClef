@@ -72,7 +72,7 @@ Validation pending for this block.
 
 ## Blueprint placement
 - Bot.cpp, BuildPlacement.hpp: verify the actual held material before placing a blueprint cell or removing a block that would need replacement. Pause on the player's own cell instead of trying to place into the player's body.
-- Bot.cpp: clear the reached build goal so the next distant cell can request a new route.
+- Bot.cpp: stop walking toward the old waypoint as soon as the current build cell comes into reach; the existing goal-completion handler remains in place.
 - progression_test.cpp: cover namespace normalization, wrong/unknown selected item, and a player occupying the target cell.
 
 ## Eating near interactive blocks
@@ -83,3 +83,7 @@ Validation pending for this block.
 ## Surface hunt across streams
 - FoodSearch.hpp, Bot.cpp: preserve a verified surface route while crossing safe, sky-exposed shallow water even when the middle has no adjacent dry tile. Do not grant surface status on an unverified, covered or deeper crossing.
 - placement_test.cpp: cover the middle of a multi-block stream, covered water and a deeper landing.
+
+## Farm replant validation
+- Bot.cpp, FarmReplant.hpp: recognize farmland by its actual block name even when pathfinding treats it as passable. Replant basic crops only on their verified soil and only with the matching seed or crop in the player's selected slot.
+- placement_test.cpp: cover farmland, soul sand, Bedrock beetroot and skipping unsupported crop placements.

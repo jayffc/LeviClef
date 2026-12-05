@@ -127,7 +127,7 @@ private:
     int mRouteFailures = 0;
     Mode mMode = Mode::Idle;
     std::optional<Goal> mGoal;
-    std::string mMineTarget;
+    std::string mMineTarget,mFarmCrop;
     int mMineRemaining = 0;
     int mMinedCount = 0;
     int mMineScanCooldown = 0;

@@ -10,6 +10,7 @@
 #include "SafeInteger.hpp"
 #include "Mcstructure.hpp"
 #include "BuildPlacement.hpp"
+#include "FarmReplant.hpp"
 #include "UseSafety.hpp"
 #include <exception>
 
@@ -1134,16 +1135,20 @@ bool Bot::tickDirectPlace(sdk::Player *player) {
     const PlaceTask task = *mDirectPlaceTarget;
     const World &world = World::get();
     if (mMode == Mode::Farm) {
-        // Replant attempt: give it a few ticks, then move on regardless.
-        if (++mDirectPlaceTicks <= 8 && world.classify(task.target)==World::Class::Air) {
+        // Replant only the harvested crop, on verified soil, with its item in hand.
+        const auto rule=replantRule(mFarmCrop);
+        std::string error;
+        const bool ready=!rule.item.empty()&&Settings::get().getBool("allowPlace")&&
+            terrain14::name(world,task.click)==rule.support&&
+            world.classify(task.target)==World::Class::Air;
+        if (++mDirectPlaceTicks <= 8 && ready && refreshV13(player,error) && v13::holding(mV13Inventory,rule.item)) {
             void *mode = core::actions.mode();
             auto startBuild = core::actions.startBuild.load(std::memory_order_acquire);
-            if (mode && startBuild && mExecutor.lookBlock(player, task.click)) {
+            if (mode && startBuild && mExecutor.lookBlock(player, task.click))
                 startBuild(mode, &task.click, task.face, 0);
-            }
-            mExecutor.tick(player);
             return true;
         }
+        mFarmCrop.clear();
         mDirectPlaceTarget.reset();
         mMineScanCooldown = 0;
         return true;
@@ -1220,6 +1225,8 @@ void Bot::tickBuild(sdk::Player *player) {
         return; // requestPath runs in onTick
     }
 
+    // Once the current cell is in reach, stop walking toward its old waypoint.
+    if(mGoal||mExecutor.hasPath()){mGoal.reset();mExecutor.reset(player);}
     const auto* name=current ? static_cast<const sdk::Block*>(current)->fullName() : nullptr;
     if ((wantsAir && klass==World::Class::Air) || (name && sameBuildBlock(*name,cell.name))) {
         ++mBuildCursor;
@@ -2750,9 +2757,9 @@ void Bot::onPathFinished(sdk::Player *player) {
         mGoal.reset();
         auto* block=static_cast<const sdk::Block*>(World::get().getBlock(p));
         const auto* name=block ? block->fullName() : nullptr;
-        if(name && World::isCropName(*name) && Settings::get().getBool("allowBreak"))
-            beginDirectBreak(p);
-        else mBlacklist.push_back(p);
+        if(name && World::isCropName(*name) && Settings::get().getBool("allowBreak")){
+            mFarmCrop=*name;beginDirectBreak(p);
+        }else mBlacklist.push_back(p);
         return;
     }
     if (mMode == Mode::GotoBlock) {
@@ -2791,8 +2798,8 @@ void Bot::onPathFinished(sdk::Player *player) {
         mGoal.reset();
         mFollowRefreshCooldown = 0;
     }
-    if (mMode == Mode::Explore || mMode == Mode::Build) {
-        mGoal.reset(); // Both modes choose fresh waypoints as they advance.
+    if (mMode == Mode::Explore) {
+        mGoal.reset(); // onTick picks the next direction
     }
 }
 
@@ -3135,7 +3142,8 @@ void Bot::tickImpl(sdk::Player *player) {
                 mDirectBreakTarget.reset();
                 if (world.classify(target)==World::Class::Air && Settings::get().getBool("farmReplant", true) && Settings::get().getBool("allowPlace")) {
                     const BlockPos below{target.x, target.y - 1, target.z};
-                    if (world.isSolid(below)) {
+                    const auto rule=replantRule(mFarmCrop);
+                    if (!rule.item.empty()&&terrain14::name(world,below)==rule.support) {
                         mDirectPlaceTarget = PlaceTask{target, below, 1};
                         mDirectPlaceTicks = 0;
                     }

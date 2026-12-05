@@ -3,6 +3,7 @@
 #include "bot/PlayerPosition.hpp"
 #include "bot/Settings.hpp"
 #include "bot/StrongholdSurvey.hpp"
+#include "bot/EndRecon.hpp"
 #include "core/GameActions.hpp"
 #include "levibatone/sdk/input/MoveInput.hpp"
 #include "world_fixture.hpp"
@@ -271,9 +272,20 @@ static void eyeSurveyTests(){
     CHECK(timedOut&&!timedOut->ray&&!survey.active());
 }
 
+static void endReconTests(){
+    EndRecon observations({0,64,0});
+    CHECK(observations.count()==0&&!observations.nearest());
+    CHECK(!observations.observe({97,64,0}));
+    CHECK(!observations.observe({std::numeric_limits<float>::quiet_NaN(),64,0}));
+    CHECK(observations.observe({40,65,0}));
+    CHECK(observations.observe({3,68,0}));
+    CHECK(observations.count()==2&&observations.nearest()->x==3);
+    CHECK(observations.nearestDistance()==5.);
+}
+
 int main() {
     try {
-        eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

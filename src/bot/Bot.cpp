@@ -12,6 +12,7 @@
 #include "StructureFile.hpp"
 #include "BuildPlacement.hpp"
 #include "FarmReplant.hpp"
+#include "EndRecon.hpp"
 #include "UseSafety.hpp"
 #include <exception>
 
@@ -277,6 +278,30 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
+    if(command=="endscout"){
+        if(args.size()!=1)return {"usage: endscout"};
+        auto* player=mV13CommandPlayer;
+        if(!player||!player->dimension()||player->dimension()->id()!=2)return {"End scout requires the End"};
+        if(!sdk::nearbyAvailable())return {"Native actor observations are unavailable"};
+        const auto origin=player->position();
+        auto scan=[&](int type,const std::string& label){
+            const sdk::NearbyActors actors(player,{96.f,96.f,96.f},type);
+            if(!actors.begin)return label+": query unavailable";
+            EndRecon observations(origin);
+            int seen=0;
+            for(auto it=actors.begin;it!=actors.end&&seen++<64;++it)
+                if(it->mActor&&it->mActor!=player)
+                    observations.observe(static_cast<sdk::Actor*>(it->mActor)->position());
+            const auto nearest=observations.nearest();
+            if(!nearest)return label+": none observed in the loaded area";
+            const auto block=feetBlock(*nearest);
+            return label+": "+std::to_string(observations.count())+
+                " observed; nearest "+std::to_string(block.x)+" "+std::to_string(block.y)+" "+
+                std::to_string(block.z)+" ("+std::to_string(int(std::lround(observations.nearestDistance())))+" blocks)";
+        };
+        // Bedrock native ActorType::Dragon and ActorType::EnderCrystal.
+        return {scan(2869,"Ender Dragon"),scan(71,"End crystals"),"Read-only scan; absence does not confirm victory"};
+    }
     if(command=="endring"){
         if(args.size()!=1)return {"usage: endring"};
         if(!mV13CommandPlayer||!mV13CommandPlayer->dimension()||mV13CommandPlayer->dimension()->id()!=0)

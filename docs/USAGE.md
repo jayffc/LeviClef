@@ -163,6 +163,7 @@ Netherite is optional for beating the game.
 | `!endring;` | Survey loaded blocks for a complete End portal ring, without moving or digging |
 | `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
 | `!enterend;` | Activate if needed, then attempt entry |
+| `!endscout;` | Report nearby loaded dragon and crystal observations once in the End; no combat |
 
 Commands require an idle bot and live inventory access. Supply goals use portal
 steps internally and recover portable workstations before leaving. A missing

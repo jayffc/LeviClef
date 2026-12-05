@@ -114,3 +114,7 @@ Validation pending for this block.
 - Added a bounded, read-only `endring` survey below the current area. It checks 128 candidate centers per gameplay tick and saves a room only after observing all twelve frames.
 - Existing activation can reuse a nearby saved center, but only after rechecking the live frames. Missing or unloaded blocks are not treated as proof that a stronghold is absent.
 - Verify the actual held flint and steel or Eye of Ender immediately before portal use, and refresh the End frame/inventory baseline at that point rather than at the earlier selection.
+
+## End reconnaissance
+- Added a read-only `endscout` command for local Ender Dragon and crystal observations. It rejects unusable positions and reports the nearest position instead of declaring victory from an empty actor query.
+- Host checks cover range limits, missing and unusable actors, and nearest-distance selection. Native End actor visibility and combat still need in-game work.

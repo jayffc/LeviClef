@@ -139,3 +139,7 @@ Validation pending for this block.
 ## Second survey waypoint
 - Added `strongeye next` to walk roughly 64 blocks sideways from the most recent bearing, using the non-destructive approach policy. Repeated requests alternate sides; candidates beyond world bounds are rejected.
 - Host tests cover perpendicular offsets, alternate sides and invalid/border bearings. The second throw remains a separate explicit action.
+
+## Eye launch camera alignment
+- A queued automatic eye launch first searches for a clear upward camera direction and aligns with bounded input. It cancels if the player moves, no safe orientation is available, or the request expires; it still verifies held eye and inventory reserve immediately before the one press.
+- This removes manual camera alignment on the supported path. The in-game throw and observed eye actor remain device tests.

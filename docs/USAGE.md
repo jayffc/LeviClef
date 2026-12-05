@@ -158,7 +158,7 @@ Netherite is optional for beating the game.
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Attempt to return through a nearby Nether portal |
 | `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
-| `!strongeye auto;` | Throw once from dry ground while holding an eye and aiming at clear sky; keep twelve eyes in reserve |
+| `!strongeye auto;` | Turn toward clear sky and throw once from dry ground while holding an eye; keep twelve eyes in reserve |
 | `!strongeye go;` | Walk toward the saved estimated area without digging or building |
 | `!strongeye next;` | Walk sideways to a second survey spot after one usable bearing |
 | `!endring;` | Survey loaded blocks for a complete End portal ring, without moving or digging |

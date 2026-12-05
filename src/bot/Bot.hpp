@@ -134,6 +134,9 @@ private:
     bool mEyeThrowQueued=false,mEyeThrowRelease=false,mStrongholdTravelling=false,mStrongholdLateral=false;
     std::chrono::steady_clock::time_point mEyeThrowDeadline{};
     int mSurveySide=1;
+    AimController mEyeThrowAim;
+    std::optional<sdk::Vec2> mEyeThrowLook;
+    std::optional<BlockPos> mEyeThrowStand;
     void tickEyeSurvey(sdk::Player*,int dimension);
 
     std::mutex mCommandMutex;

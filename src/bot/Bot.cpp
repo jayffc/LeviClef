@@ -373,9 +373,10 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         }
         if(!sdk::nearbyAvailable())return {"Native eye observation is unavailable"};
         if(args.size()==2){
-            mEyeThrowQueued=true;
+            mEyeThrowQueued=true;mEyeThrowAim=AimController{};
+            mEyeThrowLook.reset();mEyeThrowStand.reset();
             mEyeThrowDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
-            return {"One eye throw queued for 20 seconds: hold an Eye of Ender, aim at open sky and close the panel"};
+            return {"One eye throw queued for 20 seconds: hold an Eye of Ender, close the panel and stay still"};
         }
         mEyeSurvey.arm();
         return {"Eye survey armed: close the panel, stand still, and throw one Eye of Ender manually"};
@@ -2980,27 +2981,44 @@ void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
         return;
     }
     if(mEyeThrowQueued){
-        mEyeThrowQueued=false;
+        auto cancel=[&](const char* reason){mEyeThrowQueued=false;log(reason);};
         const auto feet=playerFeetBlock(player->position());
         auto& world=World::get();
         if(!feet||!world.refresh(player->dimension()->blockSource())||
            !openToSky(world,*feet)||!terrain14::fullSupport26(world,{feet->x,feet->y-1,feet->z})){
-            log("Eye throw cancelled: stand on dry, supported ground with open sky");return;
+            cancel("Eye throw cancelled: stand on dry, supported ground with open sky");return;
         }
+        if(!mEyeThrowStand)mEyeThrowStand=feet;
+        if(*feet!=*mEyeThrowStand){cancel("Eye throw cancelled: player moved");return;}
+        const auto eye=eyePosition(player->position());
         const auto rotation=player->rotation();
-        const auto hit=v19Ray(world,eyePosition(player->position()),rotation);
-        if(rotation.x>-15.f||hit.valid||hit.uncertain){
-            log("Eye throw cancelled: aim up at clear sky; no eye consumed by the bot");return;
+        auto clear=[&](sdk::Vec2 look){
+            const auto hit=v19Ray(world,eye,look);
+            return look.x<=-15.f&&!hit.valid&&!hit.uncertain;
+        };
+        if(!clear(rotation)){
+            if(!core::actions.applyTurnDelta){cancel("Eye throw cancelled: aim up at clear sky manually");return;}
+            if(mEyeThrowLook&&!clear(*mEyeThrowLook)){mEyeThrowLook.reset();mEyeThrowAim.resetTarget();}
+            if(!mEyeThrowLook)for(const float offset:{0.f,45.f,-45.f,90.f,-90.f,180.f}){
+                const sdk::Vec2 candidate{-60.f,AimController::wrap(rotation.y+offset)};
+                if(clear(candidate)){mEyeThrowLook=candidate;break;}
+            }
+            if(!mEyeThrowLook){cancel("Eye throw cancelled: no clear upward direction");return;}
+            const auto aim=mEyeThrowAim.tick(rotation,*mEyeThrowLook,.8f);
+            if(aim.state==AimController::State::Failed){cancel("Eye throw cancelled: couldn't align with clear sky");return;}
+            if(aim.delta.x||aim.delta.y)core::actions.applyTurnDelta(player,aim.delta);
+            return;
         }
         const sdk::NearbyActors previousEyes(player,{24.f,18.f,24.f},70);
         if(previousEyes.begin&&previousEyes.begin!=previousEyes.end){
-            log("Eye throw cancelled: another eye is already nearby");return;
+            cancel("Eye throw cancelled: another eye is already nearby");return;
         }
         std::string error;
         if(!refreshV13(player,error)||!v13::holding(mV13Inventory,"ender_eye")||
            !canSpendSurveyEye(v12::quantity(mV13Inventory.stock,"ender_eye"))){
-            log("Eye throw cancelled: hold an Eye of Ender and keep at least 13 total");return;
+            cancel("Eye throw cancelled: hold an Eye of Ender and keep at least 13 total");return;
         }
+        mEyeThrowQueued=false;
         if(!core::attack::pressUse()){log("Eye throw input unavailable");return;}
         mEyeThrowRelease=true;mEyeSurvey.arm();
         return;

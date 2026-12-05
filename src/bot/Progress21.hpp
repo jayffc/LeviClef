@@ -53,7 +53,12 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
       {"beef","cooked_beef"},{"porkchop","cooked_porkchop"},
       {"mutton","cooked_mutton"},{"chicken","cooked_chicken"}}){
    int available=v12::quantity(s,raw);
-   if(available>0&&dimension==1&&v12::quantity(s,"coal")<1)return {"portal","overworld",1,"nether_portal"};
+   if(available>0&&dimension==1){
+    // Never plan mining Overworld fuel or furnace materials in the Nether.
+    const int coal=std::min(v12::quantity(s,"coal"),(missing+7)/8);
+    if(coal<1||v12::quantity(s,"furnace")<1)return {"portal","overworld",1,"nether_portal"};
+    available=std::min(available,coal*8);
+   }
    if(available>0)return v12::next(s,h,cooked,v12::quantity(s,cooked)+std::min(missing,available));
   }
   if(dimension==1)return {"portal","overworld",1,"nether_portal"};
@@ -100,12 +105,20 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
 
   // Pearls are available in the Overworld. Don't plan another Nether trip
   // once the blaze powder, owned rods and already crafted eyes cover the goal.
-  if(ingredients.pearlsMissing)return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
+  if(ingredients.pearlsMissing){
+   if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
+   return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
+  }
   if(ingredients.eyesMissing)return v12::next(s,h,"ender_eye",endEyeTarget);
   const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
        {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};
   for(const auto& [id,count]:kit)
-   if(!satisfied(s,h,id,count))return v12::next(s,h,id,count);
+   if(!satisfied(s,h,id,count)){
+   auto step=v12::next(s,h,id,count);
+   if(step.action=="hunt"&&huntTarget(step.item).hostile&&v12::quantity(s,"cooked_food")<4)
+    return next(s,h,"food",8,dimension);
+   return step;
+  }
   if(v12::quantity(s,"cooked_food")<endFoodTarget)return next(s,h,"food",endFoodTarget,dimension);
   const int missingBlocks=endBlockTarget-buildingStock(s);
   if(missingBlocks>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missingBlocks);

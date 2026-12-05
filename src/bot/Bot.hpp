@@ -101,6 +101,7 @@ private:
     double mV36BestRouteDistance=0;
     std::vector<std::pair<BlockPos,BlockPos>> mV36BlockedEdges;
     std::vector<std::pair<BlockPos,std::string>> mV36Stations;
+    bool mRecoveringPortableStation=false;
     void retryV16Route(sdk::Player* player, const std::string& reason, std::optional<Executor::BlockedEdge> blocked = {});
     bool mV16Explore=false;
     int mV16PathDelay=0;
@@ -223,7 +224,7 @@ private:
     std::array<BlockPos,12> mEndFrames{};
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
-    const void* mEndDimension=nullptr;const void* mEndOldBlock=nullptr;
+    int mPortalDeparture=-1;const void* mEndOldBlock=nullptr;
     int mPortalArrivalTicks=0;
     AimController mEndAim;
     int mToolWatchTicks=0,mActiveToolSlot=0,mToolSelectRetries=0;

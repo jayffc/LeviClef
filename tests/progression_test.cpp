@@ -230,6 +230,17 @@ int main(){
  readyPowder["ender_pearl"]=0;
  auto localPearls=v21::next(readyPowder,{},"end_prep",1,0);
  assert(localPearls.action=="hunt"&&localPearls.item=="ender_pearl"&&localPearls.count==8);
+ readyPowder["cooked_beef"]=0;
+ assert(v21::next(readyPowder,{},"end_prep",1,0).item=="raw_food");
+ auto noStringSafety=lean;noStringSafety.erase("bow");noStringSafety.erase("cooked_beef");noStringSafety["stick"]=3;
+ assert(v21::next(noStringSafety,{},"end_prep",1,0).item=="raw_food");
+ v12::Stock netherFood{{"beef",16},{"coal",1}};
+ assert(v21::next(netherFood,{},"food",16,1).item=="overworld");
+ netherFood["furnace"]=1;
+ auto batch=v21::next(netherFood,{},"food",16,1);
+ assert(batch.action=="smelt"&&batch.item=="cooked_beef"&&batch.count==8);
+ netherFood["coal"]=0;
+ assert(v21::next(netherFood,{},"food",16,1).item=="overworld");
  readyPowder["ender_pearl"]=8;readyPowder["cooked_beef"]=0;readyPowder.erase("iron_sword");
  auto secureReturn=v21::next(readyPowder,{},"end_prep",1,1);
  assert(secureReturn.action=="portal"&&secureReturn.item=="overworld");

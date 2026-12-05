@@ -22,12 +22,14 @@ void progressTests(){
  bag.slots[8].count=0;CHECK(!v13::holding(bag,"crafting_table"));
 
  PlacementProgress progress;PlacementProgress::Observation o;
+ o.placed=true;CHECK(progress.tick(o)==Action::Complete&&!progress.requested());
+ progress.reset();o={};
  for(int i=0;i<4;++i)CHECK(progress.tick(o)==Action::Wait);
  CHECK(progress.tick(o)==Action::Aim);o.aligned=true;CHECK(progress.tick(o)==Action::Press);
  CHECK(progress.tick(o)==Action::Wait);CHECK(progress.tick(o)==Action::Release);
  // The old timeout was only 20 ticks. A delayed world update is still accepted.
  for(int i=0;i<40;++i)CHECK(progress.tick(o)==Action::Wait);
- o.placed=true;CHECK(progress.tick(o)==Action::Complete);
+ o.placed=true;CHECK(progress.tick(o)==Action::Complete&&progress.requested());
  progress.reset();o={};o.hazard=true;CHECK(progress.tick(o)==Action::Failed);
  progress.reset();o={};o.targetEmpty=false;CHECK(progress.tick(o)==Action::Failed);
  progress.reset();o={};o.supportSafe=false;CHECK(progress.tick(o)==Action::Failed);
@@ -345,6 +347,16 @@ void hotbarTests(){
  CHECK(v13::conserved({{"furnace",1}},{{"furnace",1},{"coal",2}}));CHECK(!v13::conserved({{"furnace",1}},{}));
 }
 static void activeNetherPortalTests(){
+ using netherportal::Transition;
+ CHECK(netherportal::transition(0,-1,1)==Transition::Waiting);
+ CHECK(netherportal::transition(0,0,1)==Transition::Waiting);
+ CHECK(netherportal::transition(0,1,1)==Transition::Arrived);
+ CHECK(netherportal::transition(0,2,1)==Transition::Unexpected);
+ CHECK(netherportal::transition(1,0,0)==Transition::Arrived);
+ CHECK(netherportal::transition(0,2,2)==Transition::Arrived);
+ CHECK(!netherportal::hasDimensionChanged(0,-1));
+ CHECK(!netherportal::hasDimensionChanged(-1,1));
+ CHECK(netherportal::hasDimensionChanged(0,1));
  testworld::reset();auto& world=World::get();
  const netherportal::Frame unlit{{-4,0,-1},true},lit{{2,0,1},true};
  auto build=[&](const auto& frame){

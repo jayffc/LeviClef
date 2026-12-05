@@ -5,6 +5,15 @@
 #include <vector>
 #include "Terrain14.hpp"
 namespace levibatone::bot::netherportal {
+enum class Transition { Waiting, Arrived, Unexpected };
+inline Transition transition(int departure,int current,int expected){
+ if(current<0||current==departure)return Transition::Waiting;
+ return departure>=0&&current<=2&&current==expected?Transition::Arrived:Transition::Unexpected;
+}
+inline bool hasDimensionChanged(int lastKnown,int observed){
+ return observed>=0&&lastKnown>=0&&lastKnown!=observed;
+}
+
 struct Frame{BlockPos origin{};bool alongX=true;BlockPos at(int x,int y)const{return {origin.x+(alongX?x:0),origin.y+y,origin.z+(alongX?0:x)};}};
 inline bool portalBlock(std::string_view name){return name=="portal"||name=="nether_portal";}
 inline bool ring(const World& w,const Frame& f){

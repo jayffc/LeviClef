@@ -179,3 +179,9 @@ Validation pending for this block.
 - Nether travel counts mixed building stacks. The construction stage still checks its specific scaffold materials before building.
 - Host tests compare the same inventory with and without a verified frame.
 - Documented a segmented S20 FE smoke test and added a checkpoint replay from 14 to 20 eyes using owned rods and pearls.
+
+## Progression round after 8bfc994
+- `Bot.cpp` previously planned supply commands from the panel before refreshing nearby station and portal terrain. Queue the goal and plan only in gameplay with fresh inventory and terrain; reject overlapping starts. Expose queued/equipping/gathering/waiting states in `endprep status`.
+- `Bot.cpp` treated any opened crafting table or furnace as bot-owned. Only register a station after the bot actually requests placement and observes the expected block, and attempt recovery only if nearby, safe and idle. A missed optional station pickup does not wait for an inventory gain before proceeding.
+- `Progress21.hpp` could hunt hostile mobs on the Overworld-only path while out of meals, or ask for unattainable coal/furnace inputs in the Nether. Refill the immediate meal reserve before hostile End-prep hunts and bound Nether smelting to observed fuel and station availability.
+- `Bot.cpp` and `NetherPortal.hpp` could treat a transient unavailable dimension or a different pointer as a completed transition and execute an old path in the destination. Compare dimension IDs, retain the last known ID while loading, release old inputs, and verify destination before continuing the original plan. Manual portal use does not auto-resume an unrelated paused goal.

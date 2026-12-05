@@ -64,3 +64,8 @@ Validation pending for this block.
 ## Diagnostic files
 - Diagnostics.cpp: validate non-ASCII bytes when escaping JSON; replace malformed sequences and avoid splitting a valid code point at the log truncation limit so the file remains readable.
 - diagnostics_test.cpp, test_host.py: read the actual JSONL as strict UTF-8 and verify both malformed bytes and a valid supplementary character.
+
+## Optional meals and menu gating
+- Bot.cpp, SurvivalTasks.hpp: prefer food already in the hotbar; do not evict tools for optional meals, invalidate the selected-tool cache when switching to food, and retain the active task if the optional transfer fails.
+- Bot.cpp: pause movement and direct actions behind menus for every navigation mode, after allowing legitimate crafting/furnace UI handling.
+- progression_test.cpp: cover hotbar preference, hunger thresholds and declining a transfer when no free slot is available.

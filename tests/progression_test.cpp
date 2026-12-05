@@ -8,6 +8,17 @@
 using namespace levibatone::bot;
 int main(){
  {
+  v12::Hotbar hotbar{};
+  hotbar[4]="cooked_porkchop";
+  const v12::Stock stocked{{"cooked_chicken",4},{"cooked_porkchop",2}};
+  const auto ready=v12::chooseMeal(stocked,hotbar,12,true);
+  assert(ready.item=="cooked_porkchop"&&ready.slot==5);
+  assert(v12::chooseMeal(stocked,hotbar,14,false).item.empty());
+  const auto backup=v12::chooseMeal(stocked,hotbar,14,true);
+  assert(backup.item=="cooked_chicken"&&backup.slot==0);
+  assert(v12::chooseMeal(stocked,hotbar,15,true).item.empty());
+ }
+ {
   v22::TransferSource source;
   source.start(0);assert(std::string_view(source.collection())=="hotbar_items");
   assert(source.tryOther()&&std::string_view(source.collection())=="inventory_items");

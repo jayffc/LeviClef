@@ -140,7 +140,7 @@ void Bot::queueCommand(std::string command) {
 void Bot::stop() {
     // Always clear stale goals and mining anchors, even when already idle.
     cancelV8Break(mV23TickThread==std::this_thread::get_id());
-    mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
+    mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     core::attack::releaseUse();
     mHuntTravelling=false;mReturnRoute.finish();
@@ -199,7 +199,7 @@ void Bot::cancelV8Break(bool callNative) {
 }
 
 void Bot::onWorldLeft() {
-    mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
+    mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mDropOrigin.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;
     mPortalBookmarks={};mLastDimensionId=-1;
@@ -2271,13 +2271,19 @@ bool Bot::tickEating(sdk::Player* player){
         const auto foodLevel=core::hunger(player);
         if(!foodLevel || *foodLevel>14)return false;
         std::string error;if(!refreshV13(player,error))return false;
-        for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::cookedMeat(id)&&(*foodLevel<=12||id=="cooked_chicken"||id=="cooked_mutton")){mEatItem=id;break;}
-        if(mEatItem.empty())return false;
-        int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==mEatItem){slot=i+1;break;}
-        if(!slot){mInventoryRequired=mEatItem;mEquippingArmor=false;mV37HotbarPhase=0;mEatItem.clear();mEatCooldown=20;return true;}
+        // A meal is optional: don't evict a tool or a portable workstation.
+        const auto meal=v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*foodLevel,v13::hotbarRoom(mV13Inventory));
+        if(meal.item.empty())return false;
+        if(!meal.slot){
+            mEatTransfer=mInventoryRequired=meal.item;mEquippingArmor=false;mV37HotbarPhase=0;mEatCooldown=20;
+            return true;
+        }
+        mEatItem=meal.item;
         mEatBefore=v12::quantity(mV13Inventory.stock,mEatItem);mEatTicks=0;mEatHeld=false;mEatAim.resetTarget();
         mExecutor.pause(player);core::attack::release();
-        if(!core::attack::selectSlot(slot)){mEatItem.clear();return false;}
+        // A selected meal invalidates the cached tool/sword even if eating is interrupted.
+        mV12Selected=false;mHuntWeaponReady=false;
+        if(!core::attack::selectSlot(meal.slot)){mEatItem.clear();return false;}
         return true;
     }
     mExecutor.pause(player);
@@ -2297,9 +2303,8 @@ bool Bot::tickEating(sdk::Player* player){
             return true;
         }
         const auto current=core::hunger(player);
-        const int threshold=(mEatItem=="cooked_chicken" || mEatItem=="cooked_mutton") ? 14 : 12;
         std::string error;
-        if(!current || *current>threshold || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
+        if(!current || !v12::usableCookedFood(mEatItem,*current) || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
             mEatItem.clear();
             mV12Selected=false;
             mHuntWeaponReady=false;
@@ -2903,8 +2908,19 @@ void Bot::tickImpl(sdk::Player *player) {
     if(player&&!mInventoryRequired.empty()){
         mExecutor.pause(player);
         const int result=tickV37Hotbar(player,mInventoryRequired);
-        if(result>0){mInventoryRequired.clear();mEquippingArmor=false;mV12Selected=false;mHuntWeaponReady=false;mSupplySession.progress(mSupplySession.steps);}
-        else if(result<0){const auto failure=mV30LastUiFailure;stop();log("Inventory management paused: "+failure);}
+        const bool optionalMeal=!mEatTransfer.empty()&&mEatTransfer==mInventoryRequired;
+        if(result>0){
+            mInventoryRequired.clear();mEatTransfer.clear();mEquippingArmor=false;
+            mV12Selected=false;mHuntWeaponReady=false;
+            if(!optionalMeal)mSupplySession.progress(mSupplySession.steps);
+        }else if(result<0){
+            const auto failure=mV30LastUiFailure;
+            if(optionalMeal){
+                mInventoryRequired.clear();mEatTransfer.clear();mV37HotbarItem.clear();
+                mV37HotbarPhase=mV37HotbarTicks=0;mEatCooldown=100;
+                log("Optional meal skipped; task retained: "+failure);
+            }else{stop();log("Inventory management paused: "+failure);}
+        }
         return;
     }
     if(player&&mMode==Mode::Idle&&!mV20Wait&&!mSupplySession.goal.empty()&&core::attack::gameplay()){
@@ -2952,6 +2968,11 @@ void Bot::tickImpl(sdk::Player *player) {
     }
 
 
+    if(!core::attack::gameplay()){
+        core::attack::releaseSlot();core::attack::release();cancelV8Break(true);
+        mExecutor.pause(player);
+        return;
+    }
     if (!World::get().refresh(player->dimension() ? player->dimension()->blockSource() : nullptr)) {
         core::attack::releaseSlot();core::attack::release();mExecutor.reset(player);
         return;
@@ -3049,10 +3070,6 @@ void Bot::tickImpl(sdk::Player *player) {
         }
     }
 
-    if ((mMode==Mode::Farm || mMode==Mode::Build) && !core::attack::gameplay()) {
-        mExecutor.pause(player);
-        return;
-    }
     if (mMode == Mode::Farm) {
         if (mDirectPlaceTarget) {
             tickDirectPlace(player);

@@ -178,7 +178,7 @@ private:
     bool mEatHeld=false;
     AimController mEatAim;
     int mEatCooldown=20,mEatTicks=0,mEatBefore=0;
-    std::string mEatItem;
+    std::string mEatItem,mEatTransfer;
     bool recoverHuntRoute(sdk::Player*,const std::string&);
     std::vector<BlockPos> mHuntRejected;
     int mHuntRecoveries=0;

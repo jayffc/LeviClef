@@ -55,6 +55,22 @@ inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
 }
 using Stock=std::map<std::string,int>;
+inline bool usableCookedFood(std::string_view id,int hunger){
+    return cookedMeat(id)&&hunger>=0&&hunger<=(id=="cooked_chicken"||id=="cooked_mutton"?14:12);
+}
+struct MealChoice { std::string item; int slot=0; };
+inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer){
+    for(int i=0;i<static_cast<int>(hotbar.size());++i){
+        const auto& id=hotbar[i];
+        const auto it=stock.find(id);
+        if(usableCookedFood(id,hunger)&&it!=stock.end()&&it->second>0)return {id,i+1};
+    }
+    if(mayTransfer)for(const auto& [id,count]:stock){
+        if(count>0&&usableCookedFood(id,hunger))return {id,0};
+    }
+    return {};
+}
+
 // A recipe preview is not proof that its ingredients are owned. Resolve the
 // generic plank goal to the exact result supported by a real owned wood stack.
 inline std::string plankRecipeFor(const Stock& stock){

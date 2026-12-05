@@ -1599,8 +1599,9 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
             mV39HotbarBefore[mArmorToStore]+=1;
         }
         if(!mEquippingArmor&&!v13::hotbarRoom(mV13Inventory)){
-            if(!v13::inventoryRoom(mV13Inventory))return fail("no empty inventory slot for rearrangement");
-            mV39EvictItem=v13::hotbarSpare(mV13Inventory);
+            mV39EvictItem=v13::inventoryRoom(mV13Inventory)
+                ? v13::hotbarSpare(mV13Inventory) : v13::mergeableHotbarStack(mV13Inventory);
+            if(mV39EvictItem.empty())return fail("inventory full: no empty slot or merge capacity for rearrangement");
             if(mV39EvictItem.empty())return fail("no valid owned hotbar item to store");
             mV39Evicting=true;
         }

@@ -37,6 +37,20 @@ inline bool inventoryRoom(const Snapshot& s){
  for(int i=9;i<36;++i)if(s.slots[i].count<=0||s.slots[i].item.empty())return true;
  return false;
 }
+inline std::string mergeableHotbarStack(const Snapshot& s){
+ if(s.size!=36)return {};
+ for(int i=0;i<9;++i){
+  const auto& stack=s.slots[i];
+  const auto& id=stack.item;
+  if(id!="stone" && id!="cobblestone" && id!="dirt" && id!="gravel" && id!="sand" &&
+     id!="cobbled_deepslate" && id!="netherrack")continue;
+  int capacity=0,owned=0;
+  for(int j=9;j<36;++j)if(s.slots[j].item==id)capacity+=std::max(0,64-s.slots[j].count);
+  for(int j=0;j<9;++j)if(s.slots[j].item==id)owned+=s.slots[j].count;
+  if(owned>0 && capacity>=owned)return id;
+ }
+ return {};
+}
 inline std::string hotbarSpare(const Snapshot& s){
  std::string result;int best=1000;
  for(int i=0;i<9;++i){

@@ -24,3 +24,6 @@ Validation pending for this block.
 ## Fourth pass
 - Settings.cpp: CRLF configuration files retained a carriage return, silently disabling true boolean options and invalidating numeric values. Trim surrounding whitespace consistently for loaded settings, command keys/values and boolean reads.
 - Android compilation from preceding parser audit remains to be checked.
+
+## Inventory rearrangement
+- Full inventories previously failed before checking whether common building blocks could merge into existing partial stacks. Allow a verified-capacity merge to free the hotbar. Truly full inventories still require space.

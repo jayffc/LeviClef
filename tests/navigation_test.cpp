@@ -296,6 +296,16 @@ static void endReconTests(){
     CHECK(huntSight(world,bowEye,bowTarget));
     CHECK(!crystalBowAim(world,bowEye,bowTarget));
     CHECK(!crystalBowAim(world,bowEye,{.5f,20.f,.5f}));
+    testworld::reset();
+    const BlockPos fountain{3,0,3};
+    testworld::put(fountain,"end_gateway");
+    CHECK(!nearbyEndExit(world,{0,0,0}));
+    testworld::put(fountain,"end_portal");
+    testworld::put({4,0,3},"end_portal");
+    CHECK(!nearbyEndExit(world,{0,0,0}));
+    testworld::put({3,0,2},"bedrock");
+    CHECK(nearbyEndExit(world,{0,0,0})==fountain);
+
 }
 
 int main() {

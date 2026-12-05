@@ -39,6 +39,27 @@ inline std::optional<sdk::Vec2> crystalBowAim(const World& world,sdk::Vec3 eye,s
     }
     return sdk::Vec2{static_cast<float>(-std::atan(slope)*degree),AimController::angles(eye,target).y};
 }
+// Look only for a nearby active exit signature. It can already exist in a
+// previously completed world and does not prove who killed the dragon.
+inline std::optional<BlockPos> nearbyEndExit(const World& world,const BlockPos& feet){
+    constexpr BlockPos cardinal[]={{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};
+    std::optional<BlockPos> best;
+    int nearest=1000;
+    for(int dy=-2;dy<=2;++dy)for(int dx=-5;dx<=5;++dx)for(int dz=-5;dz<=5;++dz){
+        const BlockPos cell{feet.x+dx,feet.y+dy,feet.z+dz};
+        const int range=dx*dx+dy*dy+dz*dz;
+        if(range>=nearest||terrain14::name(world,cell)!="end_portal")continue;
+        bool portalNeighbor=false,bedrockNeighbor=false;
+        for(const auto& d:cardinal){
+            const auto name=terrain14::name(world,{cell.x+d.x,cell.y,cell.z+d.z});
+            portalNeighbor|=name=="end_portal";
+            bedrockNeighbor|=name=="bedrock";
+        }
+        if(portalNeighbor&&bedrockNeighbor){best=cell;nearest=range;}
+    }
+    return best;
+}
+
 class EndRecon {
 public:
     explicit EndRecon(sdk::Vec3 origin) : from(origin) {}

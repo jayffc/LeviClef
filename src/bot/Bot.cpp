@@ -280,6 +280,18 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
+    if(command=="endexit"){
+        if(args.size()!=1)return {"usage: endexit"};
+        auto* player=mV13CommandPlayer;
+        if(!player||!player->dimension()||player->dimension()->id()!=2)return {"Exit survey requires the End"};
+        auto& world=World::get();
+        const auto feet=playerFeetBlock(player->position());
+        if(!feet||!world.refresh(player->dimension()->blockSource()))return {"Exit survey world unavailable"};
+        const auto portal=nearbyEndExit(world,*feet);
+        if(!portal)return {"No active exit portal observed nearby; this is not a dragon or victory check"};
+        return {"Active exit portal observed at "+std::to_string(portal->x)+" "+std::to_string(portal->y)+" "+
+            std::to_string(portal->z)+"; this command does not enter it or infer a new kill"};
+    }
     if(command=="endaim"){
         if(args.size()>2||(args.size()==2&&args[1]!="bow"))return {"usage: endaim [bow]"};
         auto* player=mV13CommandPlayer;

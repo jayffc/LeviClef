@@ -131,3 +131,7 @@ Validation pending for this block.
 - Added `endaim bow` as a non-firing full-draw camera aid. It estimates a low arc from the vanilla Bedrock player-arrow data and rejects blocked candidate arcs. Drag, spread and live impact still need device validation.
 - Host tests distinguish a clear direct line from a blocked arc and ensure vertical/invalid setups do not produce a solution.
 - Reference: https://github.com/Mojang/bedrock-samples/blob/main/behavior_pack/entities/arrow.json
+
+## End exit evidence
+- Added `endexit` to detect a locally observed active exit portal signature in the End, without treating an End gateway or an absent dragon as a win. A pre-existing portal does not prove a kill in this run.
+- Added fixtures for the gateway, unsupported portal blocks, and observed adjacent portal/bedrock geometry. Real fountain geometry and the credits transition remain device checks.

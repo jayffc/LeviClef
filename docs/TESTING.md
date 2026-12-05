@@ -165,7 +165,7 @@ and validate open-sky clearance before every committed movement edge. Empty
 regions select unattempted chunk centers with X/Z goals, allowing natural terrain
 height changes instead of repeating a four-direction loop at one fixed height.
 
-Food travel alone opts into shallow-water wading: a water cell needs solid floor
+Surface food travel and the stronghold approach can opt into shallow-water wading: a water cell needs solid floor
 immediately below, breathable space above and no adjacent unknown/lava hazard.
 Deep water, bubble columns, flowing-water identifiers and drops exceeding one
 block into water remain rejected. This is not deep-water swimming support.
@@ -192,7 +192,7 @@ Device validation is still required: frame construction on ordinary flat ground,
 portal ignition and return travel, recipe/furnace regression, mob type filtering,
 food consumption, full inventory recovery and End frame insertion. These tests
 and the Android build do not prove a complete successful Minecraft playthrough.
-No stronghold locator or dragon combat routine is included.
+This historical progression baseline did not include stronghold location or dragon combat. See the current stronghold/End checks below.
 
 
 ## 1.6.8-dev workstation and manual recovery
@@ -283,3 +283,24 @@ the close-range hunt goal and the 64-chunk exploration limit. A wall one cell
 from the hunter rejects an animal after two terrain reads in the fixed fixture.
 The structure tests cover a missing palette, oversized dimensions and the cell order of standard and legacy index arrays. The Android build checks integration of the farm and builder dispatch changes.
 Harvesting and blueprint construction still require validation in a game world.
+
+## Stronghold and End smoke test (Android)
+
+Use a copied single-player world in the supported Bedrock/LeviLauncher version.
+Import only one LeviClef build at a time. Record the package commit; the HUD
+version may be shared by several builds. The test is segmented so a failure in
+the Nether does not prevent checking a later feature in a separate world copy.
+
+| Stage | Setup and command | Evidence to look for |
+| --- | --- | --- |
+| Eye reserve and launch | Hold an Eye of Ender outside. First try with exactly 12 eyes, then with 13 or more. Use `!strongeye auto;` and close the panel. | First run does not consume an eye; second attempts at most one throw after finding clear sky. Flight and inventory are observed separately. |
+| Two bearings | After the first usable reading, use `!strongeye next;`, then launch again at the second spot. | The route stops in a lateral area. The two measured flights can yield approximate X/Z. A poor intersection should not be reported as a confirmed room. |
+| Approach and room | Use `!strongeye go;`, then `!endring;` near the estimated room. | The bot does not excavate or bridge on the approach. The ring report requires all 12 loaded portal frames. Empty/unloaded results are not proof of absence. |
+| Entry | Near a complete ring, run `!enterend;` with eyes available. | Observe a transition to the End. An input press or changed item count alone does not prove entry. |
+| Arena | In the End, run `!endscout;`, then `!endaim bow;` near an unobstructed crystal. | The first reads local positions; the second only turns the camera. The arrow count is unchanged and no shot is sent. Zero loaded dragons is not a win. |
+| Return | After defeating the dragon manually, use `!endexit;` near the active fountain. From an adjacent supported square, use `!endexit enter;`. | It takes at most one verified entry step. Handle the credits manually if shown; only an observed Overworld transition counts as success. |
+
+If a step fails, save the final HUD caption and the matching timestamp from
+`data/diagnostics/events.jsonl`. These checks do not certify an unattended
+new-world run. Fortress navigation, the actual dragon fight, and end-to-end
+device validation remain open.

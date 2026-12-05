@@ -3,6 +3,7 @@
 #include <vector>
 namespace levibatone::bot {
 struct HuntTarget {std::vector<int> types;bool surface=true;bool hostile=false;};
+inline int huntSwordTier(const HuntTarget& target){return target.hostile?3:1;}
 // ActorType reference: https://docs.levimc.org/LeviLamina/api/d2/dfd/ActorType_8h_source.html
 // Native actor-filter behavior still requires Minecraft runtime verification.
 inline HuntTarget huntTarget(std::string_view item){

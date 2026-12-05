@@ -162,8 +162,12 @@ inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need&
     int missing=n-have;auto recipe=recipes().find(item);
     if(recipe==recipes().end()){
         auto block=mineBlock(item);if(block.empty()){
-            const bool hunt=!huntTarget(item).types.empty();
-            if(hunt&&availableTier(h,s,"sword")<3){Stock copy=s;if(!resolve(copy,h,"iron_sword",1,out,depth+1))return false;}
+            const auto profile=huntTarget(item);
+            const bool hunt=!profile.types.empty();
+            const int required=huntSwordTier(profile);
+            if(hunt&&availableTier(h,s,"sword")<required){
+                Stock copy=s;if(!resolve(copy,h,profile.hostile?"iron_sword":"wooden_sword",1,out,depth+1))return false;
+            }
             out={hunt?"hunt":"obtain",item,missing,""};return false;
         }
         auto req=requirement(block);int t=availableTier(h,s);

@@ -21,13 +21,16 @@ int main(){
   assert(!buildMaterialSelected(inventory,"oak_planks"));
   inventory.slots[0]={"iron_pickaxe",1};
   const auto ironRequired=v12::requirement("diamond_ore");
-  assert(v13::suitableMiningTool(inventory,1,ironRequired));
+  assert(v13::suitableHeldTool(inventory,1,ironRequired));
   inventory.selectedSlot=1;
-  assert(!v13::suitableMiningTool(inventory,1,ironRequired));
+  assert(!v13::suitableHeldTool(inventory,1,ironRequired));
   inventory.selectedSlot=0;
-  assert(v13::suitableMiningTool(inventory,1,ironRequired));
+  assert(v13::suitableHeldTool(inventory,1,ironRequired));
   inventory.slots[0].count=0;
-  assert(!v13::suitableMiningTool(inventory,1,ironRequired));
+  assert(!v13::suitableHeldTool(inventory,1,ironRequired));
+  inventory.slots[0]={"wooden_sword",1};
+  assert(v13::suitableHeldTool(inventory,1,{"sword",huntSwordTier(huntTarget("feather"))}));
+  assert(!v13::suitableHeldTool(inventory,1,{"sword",huntSwordTier(huntTarget("ender_pearl"))}));
   assert(buildCellOccupiedByPlayer({2,65,4},{2,64,4}));
   assert(!buildCellOccupiedByPlayer({3,65,4},{2,64,4}));
  }
@@ -145,6 +148,12 @@ int main(){
  s.clear();s["iron_sword"]=1;
  auto need=v21::next(s,h,"food",16);
  assert(need.action=="hunt"&&need.count==16&&need.item=="raw_food");
+ const v12::Stock early{{"wooden_sword",1},{"oak_planks",8}};
+ assert(v21::next(early,h,"food",16).action=="hunt");
+ assert(v21::next(early,h,"nether_prep",1).item=="raw_food");
+ assert(v12::next(early,h,"feather",4).action=="hunt");
+ assert(v21::next(early,h,"hunt_feather",4).action=="hunt");
+ assert(v21::next(early,h,"hunt_ender_pearl",4).action!="hunt");
  s["beef"]=7;s["furnace"]=1;s["coal"]=1;
  need=v21::next(s,h,"food",16);
  assert(need.action=="smelt"&&need.item=="cooked_beef"&&need.count==7);

@@ -204,7 +204,7 @@ private:
     bool mHuntTravelling=false,mHuntSurfaceReady=false,mHuntRequiresSurface=true;
     FoodRegions mFoodRegions;
     bool mHuntWeaponReady=false;
-    int mHuntEquipWait=0;
+    int mHuntEquipWait=0,mHuntEquipRetries=0;
     int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
     bool tickPortalConstruction(sdk::Player*);
     bool approachPortalCell(sdk::Player*,const netherportal::Cell&);

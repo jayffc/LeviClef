@@ -168,3 +168,8 @@ Validation pending for this block.
 - Select the best available armor per slot directly. Gold boots are preferred when heading to, or already in, the Nether, but stop overriding stronger boots in the final Overworld End kit.
 - End prep only promotes an owned tool when the current mining/hunting step can use it, and skips armor upgrades while returning from the Nether.
 - Covered gold boots during the trip, iron boots afterward, and avoiding irrelevant tool transfers in the regression suite.
+
+## Food before the iron grind
+- Nether prep now addresses a low food reserve after gathering initial wood, before the full pickaxe/iron sequence. Basic passive hunting can use a wooden sword; hostile hunts still require at least iron.
+- Arrow feather collection uses the same passive-hunt weapon rule. Added progression tests for food on a fresh kit, feather gathering, and rejection of a wooden sword for hostile pearl hunts.
+- Verify the actual held sword after the slot switch and periodically while hunting. If the required sword is lost during End prep, keep the original goal and replan gear rather than assuming the old selection still works.

@@ -1581,7 +1581,7 @@ void Bot::resetV20Wait(){
     mPortalBuildTravelling=false;mPortalBuildMoves=mPortalBuildTicks=0;
     mNetherFrame.reset();mEndCenter.reset();mEndIndex=mEndPhase=mEndTicks=mEndTotal=mEndBefore=mEndMoves=0;
     mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=-1;mEndDimension=mEndOldBlock=nullptr;mPortalArrivalTicks=0;
-    mHuntSurfaceReady=false;mHuntRequiresSurface=true;mFoodRegions.clear();mHuntWeaponReady=false;mHuntEquipWait=0;
+    mHuntSurfaceReady=false;mHuntRequiresSurface=true;mFoodRegions.clear();mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
     mHuntRejected.clear();mHuntRecoveries=mHuntEscapeAttempts=0;
     resetStationRecovery();
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();mV39EvictItem.clear();mV39Evicting=false;mV39HotbarBefore.clear();
@@ -2614,13 +2614,33 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         core::attack::release();mExecutor.reset(player);return false;
     }
     if(!sdk::nearbyAvailable())return pause("nearby actor query or native buffer deallocator unavailable");
-    int sword=v12::choose(mV12Hotbar,{"sword",1});
-    if(sword<1)return pause("put a sword on the hotbar and repeat netherprep");
+    const v12::Requirement huntWeapon{"sword",huntSwordTier(profile)};
+    const int sword=v12::choose(mV12Hotbar,huntWeapon);
+    if(sword<1){
+        if(mSupplySession.goal=="end_prep"&&v12::availableTier(mV12Hotbar,mV13Inventory.stock,"sword")<huntWeapon.minimum){
+            const int steps=mV19SupplyBatches;
+            stop();mSupplySession.progress(steps);
+            log("End prep: hunting sword unavailable; replanning gear before combat");
+            return true;
+        }
+        return pause(profile.hostile?"put an iron-or-better sword on the hotbar and use resume":"put a sword on the hotbar and use resume");
+    }
     if(!mHuntWeaponReady){
         if(!core::attack::selectSlot(sword))return pause("sword selection failed");
         mHuntWeaponReady=true;mHuntEquipWait=4;return true;
     }
-    if(mHuntEquipWait>0){--mHuntEquipWait;return true;}
+    bool checkWeapon=mV28HuntTicks%20==1;
+    if(mHuntEquipWait>0){
+        if(--mHuntEquipWait>0)return true;
+        std::string error;if(!refreshV13(player,error))return pause("inventory unavailable while verifying the selected sword");
+        checkWeapon=true;
+    }
+    if(checkWeapon&&!v13::suitableHeldTool(mV13Inventory,sword,huntWeapon)){
+        core::attack::release();mHuntWeaponReady=false;
+        if(++mHuntEquipRetries>=3)return pause("suitable sword was not observed in the selected slot");
+        return true;
+    }
+    if(checkWeapon)mHuntEquipRetries=0;
     auto& world=World::get();
     if(!world.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return pause("world unavailable");
     const auto feet=feetBlock(feetPosition(player->position()));
@@ -2765,8 +2785,17 @@ void Bot::tickV20Wait(sdk::Player* player){
     if(mV20Wait->action=="equip")requiredHotbar=mV20Wait->item;
     else if(mV20Wait->action=="craft"&&mV21CraftPhase==0&&mV20Wait->station=="crafting_table"&&v12::quantity(mV13Inventory.stock,"crafting_table")>0)requiredHotbar="crafting_table";
     else if(mV20Wait->action=="smelt"&&mV22Phase==0&&v12::quantity(mV13Inventory.stock,"furnace")>0)requiredHotbar="furnace";
-    else if(mV20Wait->action=="hunt"&&v12::choose(mV12Hotbar,{"sword",1})<1){
-        int best=0;for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::tier(id,"sword")>best){best=v12::tier(id,"sword");requiredHotbar=id;}
+    else if(mV20Wait->action=="hunt"){
+        const auto drop=mV20Wait->item;
+        auto profile=huntTarget(drop);
+        if(player->dimension()&&player->dimension()->id()==1&&(drop=="raw_food"||drop=="porkchop"))profile.hostile=true;
+        const int minimum=huntSwordTier(profile);
+        if(v12::choose(mV12Hotbar,{"sword",minimum})<1){
+            int best=minimum-1;
+            for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::tier(id,"sword")>best){
+                best=v12::tier(id,"sword");requiredHotbar=id;
+            }
+        }
     }
     if(mV37HotbarPhase!=0)requiredHotbar=mV37HotbarItem;
     if(!requiredHotbar.empty()){
@@ -3627,7 +3656,7 @@ void Bot::tickImpl(sdk::Player *player) {
                     if(++mToolSelectRetries>=3){stop();log("Mining paused: inventory unavailable while verifying the held tool");}
                     return;
                 }
-                if(!v13::suitableMiningTool(mV13Inventory,mActiveToolSlot,req)){
+                if(!v13::suitableHeldTool(mV13Inventory,mActiveToolSlot,req)){
                     core::attack::release();cancelV8Break(true);
                     mV11Primed=false;mV11HeldTicks=0;mV12Selected=false;
                     if(++mToolSelectRetries>=3){stop();log("Mining paused: suitable tool not observed in the selected slot");return;}

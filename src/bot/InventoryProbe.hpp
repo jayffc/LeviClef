@@ -8,7 +8,7 @@ inline bool holding(const Snapshot& inventory, std::string_view item) {
  const int slot = inventory.selectedSlot;
  return slot >= 0 && slot < 9 && inventory.slots[slot].count > 0 && inventory.slots[slot].item == item;
 }
-inline bool suitableMiningTool(const Snapshot& inventory,int requestedSlot,const v12::Requirement& required){
+inline bool suitableHeldTool(const Snapshot& inventory,int requestedSlot,const v12::Requirement& required){
  if(required.minimum<=0)return true;
  // 1.26.60 RC3 exposes the selected slot. For older snapshots, keep the
  // weaker pre-existing check that the requested hotbar slot contains the tool.

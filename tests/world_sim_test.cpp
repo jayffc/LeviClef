@@ -1,0 +1,128 @@
+// Ordinary survival tasks in generated natural worlds, one process per run.
+//   natural_worlds                 every task in two worlds; all must succeed
+//   natural_worlds TASK SEEDS      one task ("all" for every one) in more worlds, as a table
+//   natural_worlds TASK SEED watch one run with the bot's messages and the terrain at the end
+#include "sim/Game.hpp"
+#include "sim/Nature.hpp"
+#include "bot/Bot.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <sys/wait.h>
+#include <unistd.h>
+
+using namespace sim;
+using levibatone::bot::Bot;
+
+namespace {
+
+struct Task { const char* name; std::vector<Stack> kit; const char* command; const char* item; int want; double limit; };
+const std::vector<Task> tasks{
+    {"coal", {{"stone_pickaxe",1}}, "mine coal_ore 8", "coal", 8, 400},
+    {"iron", {{"stone_pickaxe",1},{"cobblestone",32}}, "mine iron_ore 6", "raw_iron", 6, 600},
+    {"diamond", {{"iron_pickaxe",1},{"iron_pickaxe",1},{"iron_sword",1},{"cobblestone",64},{"cooked_beef",16}}, "mine diamond_ore 3", "diamond", 3, 1200},
+    {"logs", {}, "mine wood_log 10", "", 10, 300},
+    {"stone", {{"wooden_pickaxe",1}}, "mine stone 20", "cobblestone", 20, 300},
+    {"goto", {{"stone_pickaxe",1}}, "goto 140 -110", "", 0, 300},
+    {"hands", {}, "goto -120 90", "", 0, 300},
+    {"stone_pickaxe", {}, "supply stone_pickaxe 1", "stone_pickaxe", 1, 600},
+    {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
+};
+
+struct Result { double seconds = 0, walked = 0, slowest = 0, health = 20; int mined = 0, got = 0; bool ok = false; char last[150]{}; };
+
+void surroundings(Game& g) {
+    const auto feet = g.feet();
+    std::printf("at %.2f %.2f %.2f\n", g.body.at.x, g.body.at.y, g.body.at.z);
+    for (auto* e : g.near(16, ItemType))
+        std::printf("  item %s x%d at %.2f %.2f %.2f age %d\n", e->stack.item.c_str(), e->stack.count, e->body.at.x, e->body.at.y, e->body.at.z, e->age);
+    for (int y = feet.y + 3; y >= feet.y - 4; --y) {
+        std::printf("y%d\n", y);
+        for (int z = feet.z - 4; z <= feet.z + 4; ++z) {
+            for (int x = feet.x - 5; x <= feet.x + 5; ++x) {
+                const std::string name(g.at({x, y, z}));
+                const bool body = x == feet.x && z == feet.z && (y == feet.y || y == feet.y + 1);
+                std::putchar(body ? '@' : name == "air" ? '.' : name == "water" ? '~' : name == "lava" ? '!' :
+                             name.find("ore") != name.npos ? 'O' : name.find("log") != name.npos ? 'L' : name[0]);
+            }
+            std::putchar('\n');
+        }
+    }
+}
+
+Result run(const Task& task, unsigned seed, bool watch) {
+    Game g(seed); g.verbose = watch;
+    nature::enter(g, seed);
+    int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
+    std::string why;
+    const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4);
+    try {
+        g.command(task.command);
+        g.run(task.limit, [&] { return supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+                                              : Bot::get().mode() == Bot::Mode::Idle; });
+    } catch (const std::exception& e) { why = e.what(); }
+    if (watch) surroundings(g);
+    Result r{g.seconds(), g.travelled, g.slowest, g.health, g.mined};
+    if (walk) {
+        int x = 0, z = 0; std::sscanf(task.command, "goto %d %d", &x, &z);
+        r.got = std::abs(g.feet().x - x) + std::abs(g.feet().z - z);
+        r.ok = why.empty() && r.got <= 1;
+    } else {
+        r.got = *task.item ? g.count(task.item) : g.count("oak_log") + g.count("birch_log");
+        r.ok = why.empty() && r.got >= task.want;
+    }
+    if (why.empty() && !g.log.empty()) why = g.log.back().text;
+    if (!r.ok) std::snprintf(r.last, sizeof r.last, "%s", why.c_str());
+    else if (!g.damage.empty()) std::snprintf(r.last, sizeof r.last, "%s", g.damage.back().c_str());
+    return r;
+}
+
+void print(const Task& task, unsigned seed, const Result& r) {
+    std::printf("%-14s world %-3u %-6s %6.1f s %5.0f m %4d mined, has %3d, health %2.0f, slowest tick %4.1f ms  %s\n", task.name, seed,
+                r.ok ? "ok" : "FAILED", r.seconds, r.walked, r.mined, r.got, r.health, r.slowest, r.last);
+}
+
+}
+
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "all";
+    const unsigned seeds = argc > 2 ? unsigned(std::max(1, std::atoi(argv[2]))) : 2;
+    if (argc > 3) {
+        for (const auto& task : tasks) if (only == task.name) { print(task, seeds, run(task, seeds, true)); return 0; }
+        return 2;
+    }
+    std::vector<std::pair<const Task*, unsigned>> jobs;
+    for (const auto& task : tasks) if (only == "all" || only == task.name)
+        for (unsigned seed = 1; seed <= seeds; ++seed) jobs.push_back({&task, seed});
+    std::vector<Result> results(jobs.size());
+    std::map<pid_t, std::pair<std::size_t, int>> running;
+    std::fflush(stdout);
+    for (std::size_t next = 0; next < jobs.size() || !running.empty();) {
+        while (next < jobs.size() && running.size() < 4) {
+            int ends[2]; if (pipe(ends)) return 2;
+            const pid_t child = fork();
+            if (child < 0) { std::perror("fork"); return 2; }
+            if (!child) {
+                const Result r = run(*jobs[next].first, jobs[next].second, false);
+                _exit(write(ends[1], &r, sizeof r) == sizeof r ? 0 : 2);
+            }
+            close(ends[1]); running[child] = {next++, ends[0]};
+        }
+        const pid_t done = wait(nullptr);
+        if (done < 0) return 2;
+        const auto [job, end] = running[done];
+        if (read(end, &results[job], sizeof(Result)) != sizeof(Result)) std::strcpy(results[job].last, "CRASHED");
+        close(end); running.erase(done);
+    }
+    int failed = 0;
+    for (std::size_t i = 0; i < jobs.size();) {
+        const Task* task = jobs[i].first; int ok = 0, all = 0; double seconds = 0;
+        for (; i < jobs.size() && jobs[i].first == task; ++i, ++all) {
+            if (results[i].ok) { ++ok; seconds += results[i].seconds; } else print(*task, jobs[i].second, results[i]);
+        }
+        std::printf("%-14s %d of %d worlds, %.0f s on average\n", task->name, ok, all, ok ? seconds / ok : 0);
+        failed += all - ok;
+    }
+    return failed ? 1 : 0;
+}

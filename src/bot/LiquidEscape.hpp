@@ -25,9 +25,13 @@ inline bool shore(const World& world, const BlockPos& p) {
            world.canWalkOn({p.x, p.y - 1, p.z});
 }
 
-// The next cell on the shortest swim from `from` to a shore. Lava is only
-// crossed when the player is already in it.
-inline std::optional<BlockPos> nextStep(const World& world, const BlockPos& from, int maxCells = 2048) {
+struct Swim {
+    BlockPos next;   // neighbouring cell on the shortest way out
+    BlockPos towards; // column to swim to meanwhile
+};
+// The shortest swim from `from` to a shore. Lava is only crossed when the
+// player is already in it.
+inline std::optional<Swim> nextStep(const World& world, const BlockPos& from, int maxCells = 2048) {
     const bool burning = lava(world, from) || lava(world, {from.x, from.y + 1, from.z});
     const auto swimmable = [&](const BlockPos& p) {
         if (lava(world, p)) return burning;
@@ -38,20 +42,24 @@ inline std::optional<BlockPos> nextStep(const World& world, const BlockPos& from
     const auto key = [&](const BlockPos& p) {
         return (p.x - from.x + 64) | (p.y - from.y + 64) << 8 | (p.z - from.z + 64) << 16;
     };
-    struct Visit { BlockPos cell, first; };
+    struct Visit { BlockPos cell; Swim way; int depth; };
     std::queue<Visit> open;
     std::unordered_map<int, bool> seen{{key(from), true}};
-    open.push({from, from});
+    open.push({from, {from, from}, 0});
     for (int visited = 0; !open.empty() && visited < maxCells; ++visited) {
-        const auto [cell, first] = open.front();
+        const auto [cell, way, depth] = open.front();
         open.pop();
         for (const auto& d : {BlockPos{0,1,0}, {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1}, {0,-1,0}}) {
             const BlockPos p{cell.x + d.x, cell.y + d.y, cell.z + d.z};
             if (std::max({std::abs(p.x - from.x), std::abs(p.y - from.y), std::abs(p.z - from.z)}) > 24) continue;
             if (!seen.emplace(key(p), true).second) continue;
-            const auto step = cell == from ? p : first;
+            Swim step = way;
+            if (depth == 0) step.next = step.towards = p;
+            // A swimmer bobs between two cells at the surface. Steering only
+            // after the upper one is reached would never get anywhere.
+            else if (depth == 1 && way.towards.x == from.x && way.towards.z == from.z) step.towards = p;
             if (d.y == 0 && shore(world, p)) return step;
-            if (swimmable(p)) open.push({p, step});
+            if (swimmable(p)) open.push({p, step, depth + 1});
         }
     }
     return {};

@@ -33,8 +33,8 @@ public:
     void setPath(std::shared_ptr<const Path> path);
     void reset(sdk::Player *player = nullptr);
     void pause(sdk::Player* player){clearInput(player);}
-    // Swims towards a cell without a path; keeps afloat while `rise` is set.
-    void swim(sdk::Player *player, const BlockPos &towards, bool rise);
+    // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
+    void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump);
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
 

@@ -330,24 +330,24 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     return applyInput(player, input);
 }
 
-void Executor::swim(sdk::Player *player, const BlockPos &towards, bool rise) {
+void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump) {
     if (!player || !Settings::get().getBool("v5MoveEnabled", true)) return;
     const auto raw = player->position();
     const auto rotation = player->rotation();
     if (!usablePlayerPosition(raw) || !AimController::finite(rotation)) return clearInput(player);
     const auto feet = feetPosition(raw);
-    const auto center = sdk::blockCenter(towards);
-    const float dx = center.x - feet.x, dz = center.z - feet.z;
+    const float dx = towards.x - feet.x, dz = towards.z - feet.z;
     const float horizontal = std::hypot(dx, dz);
     const float yaw = rotation.y * (3.14159265f / 180.f);
     Input input;
     if (horizontal > .1f) {
-        input.analogX = (dx * std::cos(yaw) + dz * std::sin(yaw)) / horizontal;
-        input.analogY = (-dx * std::sin(yaw) + dz * std::cos(yaw)) / horizontal;
+        const float scale = std::min(1.f, horizontal * 2.f) / horizontal;
+        input.analogX = (dx * std::cos(yaw) + dz * std::sin(yaw)) * scale;
+        input.analogY = (-dx * std::sin(yaw) + dz * std::cos(yaw)) * scale;
     }
     input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
     input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
-    input.jump = rise;
+    input.jump = jump;
     applyInput(player, input);
 }
 

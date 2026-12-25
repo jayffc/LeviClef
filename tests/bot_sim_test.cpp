@@ -1,0 +1,336 @@
+// Runs the complete bot in the simulated game and checks what a player would
+// see: does it arrive, mine, collect, build, survive, and how long it takes.
+//   bot_sim              all scenarios
+//   bot_sim name...      some of them, with the bot's messages
+#include "sim/Game.hpp"
+#include "bot/Bot.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+
+using namespace sim;
+using levibatone::bot::Bot;
+
+#define CHECK(...) do { if (!(__VA_ARGS__)) throw std::runtime_error(std::string(#__VA_ARGS__) + " at line " + std::to_string(__LINE__)); } while (false)
+
+namespace {
+
+using Body_ = std::function<void(Game&)>;
+std::vector<std::pair<std::string, Body_>>& scenarios() { static std::vector<std::pair<std::string, Body_>> all; return all; }
+struct Add { Add(const char* name, Body_ body) { scenarios().push_back({name, std::move(body)}); } };
+#define SCENARIO(name) static void name(Game& g); static const Add add_##name{#name, name}; static void name(Game& g)
+
+constexpr int Ground = 64; // Feet height on the flat world.
+
+bool idle() { return Bot::get().mode() == Bot::Mode::Idle; }
+bool atXZ(const Game& g, int x, int z, int off = 0) { return std::abs(g.feet().x - x) <= off && std::abs(g.feet().z - z) <= off; }
+// Runs until the task ends and fails when it takes longer than expected.
+void finish(Game& g, double seconds) {
+    g.run(.2, [] { return false; });
+    if (!g.run(seconds, idle)) throw std::runtime_error("still busy after " + std::to_string(int(seconds)) + " s");
+}
+void unharmed(const Game& g) { if (!g.damage.empty()) throw std::runtime_error("took damage: " + g.damage.front()); }
+
+// ----- Walking -----
+
+SCENARIO(goto_flat) {
+    g.command("goto 40 64 12");
+    finish(g, 11);
+    CHECK(atXZ(g, 40, 12)); unharmed(g);
+}
+SCENARIO(goto_straight) {
+    g.command("goto 60 64 0");
+    finish(g, 14); // 60 blocks take 14 s at a walk and 11 s at a sprint.
+    CHECK(atXZ(g, 60, 0)); unharmed(g);
+}
+SCENARIO(goto_far) {
+    g.command("goto 200 -150");
+    finish(g, 75);
+    CHECK(atXZ(g, 200, -150, 1)); unharmed(g);
+}
+SCENARIO(goto_around_wall) {
+    g.fill({10, 64, -25}, {10, 67, 25}, "bedrock");
+    g.command("goto 20 64 0");
+    finish(g, 30);
+    CHECK(atXZ(g, 20, 0)); unharmed(g);
+}
+SCENARIO(goto_pocket) { // The straight line leads into a dead end.
+    g.fill({12, 64, -8}, {12, 67, 8}, "bedrock");
+    g.fill({2, 64, -8}, {12, 67, -8}, "bedrock");
+    g.fill({2, 64, 8}, {12, 67, 8}, "bedrock");
+    g.command("goto 20 64 0");
+    finish(g, 40);
+    CHECK(atXZ(g, 20, 0)); unharmed(g);
+}
+SCENARIO(goto_stairs) {
+    for (int i = 0; i < 12; ++i) g.fill({5 + i, 64, -3}, {5 + i, 64 + i, 3}, "stone");
+    g.fill({17, 64, -3}, {30, 75, 3}, "stone");
+    g.command("goto 25 76 0");
+    finish(g, 25);
+    CHECK(g.feet().y == 76); unharmed(g);
+}
+SCENARIO(goto_down_hill) {
+    for (int i = 0; i < 10; ++i) g.fill({-30, 64, -30}, {30 - 3 * i, 64 + i, 30}, "dirt");
+    g.place(-10.5, 74, .5);
+    g.command("goto 40 64 0");
+    finish(g, 30);
+    CHECK(atXZ(g, 40, 0)); unharmed(g);
+}
+SCENARIO(goto_slabs) {
+    for (int x = 3; x < 20; x += 3) g.fill({x, 64, -20}, {x, 64, 20}, "smooth_stone_slab");
+    g.command("goto 25 64 0");
+    finish(g, 15);
+    CHECK(atXZ(g, 25, 0)); unharmed(g);
+}
+SCENARIO(goto_soul_sand) {
+    g.fill({3, 63, -20}, {15, 63, 20}, "soul_sand");
+    g.command("goto 20 64 0");
+    finish(g, 30);
+    CHECK(atXZ(g, 20, 0)); unharmed(g);
+}
+SCENARIO(goto_puddle) {
+    g.fill({5, 63, -30}, {8, 63, 30}, "water");
+    g.command("goto 15 64 0");
+    finish(g, 20);
+    CHECK(atXZ(g, 15, 0)); unharmed(g);
+}
+SCENARIO(goto_lake) { // Two blocks deep and too wide to wade.
+    g.fill({5, 62, -12}, {14, 63, 12}, "water");
+    g.command("goto 25 64 0");
+    finish(g, 35);
+    CHECK(atXZ(g, 25, 0)); unharmed(g);
+}
+SCENARIO(goto_lava_field) {
+    for (int x = 4; x < 20; x += 3) for (int z = -20; z < 20; z += 4) g.put({x, 63, z + x % 4}, "lava");
+    g.command("goto 25 64 0");
+    finish(g, 25);
+    CHECK(atXZ(g, 25, 0)); unharmed(g);
+}
+SCENARIO(goto_doorway) {
+    g.fill({8, 64, -20}, {8, 67, 20}, "bedrock");
+    g.fill({8, 64, 7}, {8, 65, 7}, "air");
+    g.command("goto 15 64 0");
+    finish(g, 20);
+    CHECK(atXZ(g, 15, 0)); unharmed(g);
+}
+SCENARIO(goto_forest) {
+    for (int x = 4; x < 30; x += 4) for (int z = -16; z < 16; z += 5) {
+        g.fill({x - 2, 67, z - 2}, {x + 2, 69, z + 2}, "oak_leaves");
+        g.fill({x, 64, z}, {x, 68, z}, "oak_log");
+    }
+    g.command("goto 35 64 3");
+    finish(g, 20);
+    CHECK(atXZ(g, 35, 3)); unharmed(g);
+}
+SCENARIO(goto_tunnel_dig) { // A hill in the way; digging through is allowed.
+    g.fill({6, 64, -40}, {9, 90, 40}, "dirt");
+    g.command("goto 16 64 0");
+    finish(g, 60);
+    CHECK(atXZ(g, 16, 0)); unharmed(g);
+}
+SCENARIO(goto_unreachable) { // Must give up with a message instead of running forever.
+    g.fill({20, 60, -3}, {26, 70, 3}, "bedrock");
+    g.fill({22, 64, -1}, {24, 66, 1}, "air");
+    g.command("goto 23 64 0");
+    finish(g, 60);
+    unharmed(g);
+}
+SCENARIO(falls_into_deep_water) {
+    g.fill({3, 55, -10}, {30, 63, 10}, "water");
+    g.command("goto 40 64 0");
+    g.run(1, [] { return false; });
+    g.place(8.5, 60, .5); g.body.grounded = false;
+    finish(g, 60);
+    CHECK(atXZ(g, 40, 0));
+}
+
+// ----- Mining -----
+
+SCENARIO(mine_coal_visible) {
+    g.give("stone_pickaxe");
+    g.fill({8, 64, 0}, {8, 64, 2}, "coal_ore");
+    g.command("mine coal_ore 3");
+    finish(g, 15);
+    CHECK(g.count("coal") == 3); unharmed(g);
+}
+SCENARIO(mine_coal_buried) {
+    g.give("stone_pickaxe");
+    g.fill({10, 58, 0}, {11, 58, 1}, "coal_ore");
+    g.command("mine coal_ore 4");
+    finish(g, 45);
+    CHECK(g.count("coal") == 4); unharmed(g);
+}
+SCENARIO(mine_iron_deep) {
+    g.give("stone_pickaxe");
+    g.fill({12, 44, 5}, {13, 45, 5}, "iron_ore");
+    g.command("mine iron_ore 4");
+    finish(g, 120);
+    CHECK(g.count("raw_iron") == 4); unharmed(g);
+}
+SCENARIO(mine_diamond_wrong_tool) { // Stone cannot harvest diamond: do not destroy it.
+    g.give("stone_pickaxe");
+    g.fill({6, 64, 0}, {6, 64, 1}, "diamond_ore");
+    g.command("mine diamond_ore 2");
+    g.run(20, idle);
+    CHECK(g.at({6, 64, 0}) == "diamond_ore" && g.at({6, 64, 1}) == "diamond_ore");
+}
+SCENARIO(mine_logs) {
+    for (int z = 0; z < 3; ++z) {
+        g.fill({8 - 2, 67, 5 * z - 2}, {8 + 2, 69, 5 * z + 2}, "oak_leaves");
+        g.fill({8, 64, 5 * z}, {8, 68, 5 * z}, "oak_log");
+    }
+    g.command("mine oak_log 8");
+    finish(g, 75);
+    CHECK(g.count("oak_log") >= 8); unharmed(g);
+}
+SCENARIO(mine_next_to_lava) {
+    g.give("iron_pickaxe");
+    g.put({6, 63, 0}, "iron_ore"); g.put({7, 63, 0}, "lava");
+    g.put({-6, 63, 0}, "iron_ore");
+    g.command("mine iron_ore 1");
+    finish(g, 30);
+    CHECK(g.count("raw_iron") == 1); unharmed(g);
+}
+SCENARIO(mine_stone_64) {
+    g.give("iron_pickaxe");
+    g.command("mine stone 32");
+    finish(g, 100);
+    CHECK(g.count("cobblestone") >= 32); unharmed(g);
+}
+SCENARIO(mine_nothing_there) { // Explores, then stops with a message.
+    g.give("stone_pickaxe");
+    g.command("mine emerald_ore 1");
+    g.run(240, idle);
+    unharmed(g);
+}
+
+// ----- Other tasks -----
+
+SCENARIO(farm_wheat) {
+    g.fill({3, 63, -2}, {7, 63, 2}, "farmland");
+    g.fill({3, 64, -2}, {7, 64, 2}, "wheat");
+    g.give("wheat_seeds", 8);
+    g.command("farm");
+    g.run(150, idle);
+    CHECK(g.count("wheat") >= 20);
+    int planted = 0;
+    for (int x = 3; x <= 7; ++x) for (int z = -2; z <= 2; ++z) planted += g.at({x, 64, z}) == "wheat";
+    CHECK(planted >= 20); unharmed(g);
+}
+SCENARIO(farm_around_water) { // The usual 9x9 field, and no seeds at the start.
+    g.fill({3, 63, -4}, {11, 63, 4}, "farmland");
+    g.fill({3, 64, -4}, {11, 64, 4}, "carrots");
+    g.put({7, 63, 0}, "water"); g.put({7, 64, 0}, "air");
+    g.command("farm");
+    finish(g, 130);
+    int planted = 0;
+    for (int x = 3; x <= 11; ++x) for (int z = -4; z <= 4; ++z) planted += g.at({x, 64, z}) == "carrots";
+    CHECK(planted >= 76); CHECK(g.count("carrot") >= 60 && !g.trampled); unharmed(g);
+}
+SCENARIO(farm_without_seeds) { // Harvests all the same when it cannot replant.
+    g.fill({3, 63, 0}, {6, 63, 1}, "farmland");
+    g.fill({3, 64, 0}, {6, 64, 1}, "wheat");
+    g.fill({9, 63, 0}, {12, 63, 0}, "soul_sand");
+    g.fill({9, 64, 0}, {12, 64, 0}, "nether_wart");
+    g.command("farm");
+    finish(g, 40);
+    CHECK(g.mined == 12 && g.count("wheat") >= 7); unharmed(g);
+}
+SCENARIO(goto_village_path) { // Paths and fields are a little lower than a full block.
+    for (int x = 2; x <= 18; ++x) g.put({x, 63, 0}, "grass_path");
+    g.fill({6, 63, 1}, {12, 63, 5}, "farmland");
+    g.fill({6, 64, 1}, {12, 64, 5}, "wheat");
+    g.command("goto 20 0");
+    finish(g, 7);
+    CHECK(atXZ(g, 20, 0) && !g.jumps); unharmed(g);
+}
+SCENARIO(follow_player) {
+    auto& friend_ = g.spawn(PlayerType, {6.5, 64, .5}, 20);
+    friend_.label = "Friend";
+    g.command("follow Friend");
+    g.run(2, [] { return false; });
+    for (int i = 0; i < 400; ++i) { friend_.body.at.x += .1; g.step(); }
+    g.run(6, [] { return false; });
+    CHECK(std::hypot(g.body.at.x - friend_.body.at.x, g.body.at.z - friend_.body.at.z) < 6);
+    unharmed(g);
+}
+SCENARIO(eats_when_hungry) {
+    g.give("stone_pickaxe"); g.give("cooked_beef", 5);
+    g.hunger = 8;
+    g.fill({20, 64, 0}, {20, 64, 4}, "coal_ore");
+    g.command("mine coal_ore 5");
+    finish(g, 40);
+    CHECK(g.count("cooked_beef") < 5 && g.hunger > 8 && g.count("coal") == 5);
+}
+SCENARIO(fights_zombie) {
+    g.give("iron_sword"); g.give("stone_pickaxe");
+    g.fill({25, 64, 0}, {25, 64, 3}, "coal_ore");
+    g.spawn(Zombie, {12.5, 64, .5}, 20);
+    g.command("mine coal_ore 4");
+    finish(g, 60);
+    CHECK(g.count("coal") == 4 && g.near(64, Zombie).empty());
+}
+SCENARIO(craft_wooden_pickaxe) {
+    g.give("oak_log", 6);
+    g.command("supply wooden_pickaxe 1");
+    g.run(60, [&] { return g.count("wooden_pickaxe") > 0; });
+    CHECK(g.count("wooden_pickaxe") == 1); unharmed(g);
+}
+
+}
+
+static int runOne(const std::string& name, const Body_& body, bool verbose) {
+    Game g; g.verbose = verbose;
+    std::string failure;
+    try { body(g); g.run(.3, [] { return false; }); if (g.holdsInput() && idle()) failure = "keys still held after the task"; }
+    catch (const std::exception& e) { failure = e.what(); }
+    for (const auto& line : g.log) if (line.text.find("exception") != std::string::npos) failure = line.text;
+    std::printf("%-26s %-6s %6.1f s  %5.0f blocks walked  %3d mined  slowest tick %5.1f ms%s%s\n", name.c_str(), failure.empty() ? "ok" : "FAILED",
+                g.seconds(), g.travelled, g.mined, g.slowest, failure.empty() ? "" : "  ", failure.c_str());
+    if (!failure.empty() && !verbose) {
+        const std::size_t from = g.log.size() > 12 ? g.log.size() - 12 : 0;
+        for (std::size_t i = from; i < g.log.size(); ++i) std::printf("    %.1f s  %s\n", g.log[i].tick / 20., g.log[i].text.c_str());
+    }
+    std::fflush(stdout); std::cout.flush();
+    return failure.empty() ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    std::vector<std::pair<std::string, Body_>> chosen;
+    for (const auto& s : scenarios()) {
+        bool wanted = argc < 2;
+        for (int i = 1; i < argc; ++i) wanted |= s.first.starts_with(argv[i]);
+        if (wanted) chosen.push_back(s);
+    }
+    if (chosen.empty()) { std::cerr << "no such scenario\n"; return 2; }
+    if (chosen.size() == 1) return runOne(chosen[0].first, chosen[0].second, argc > 1);
+    // The bot is a singleton, so every scenario gets a process of its own.
+    const unsigned lanes = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
+    std::map<pid_t, std::size_t> running;
+    int failed = 0; std::size_t next = 0;
+    std::fflush(stdout);
+    while (next < chosen.size() || !running.empty()) {
+        while (next < chosen.size() && running.size() < lanes) {
+            const pid_t child = fork();
+            if (child < 0) { std::perror("fork"); return 2; }
+            if (!child) _exit(runOne(chosen[next].first, chosen[next].second, false));
+            running[child] = next++;
+        }
+        int status = 0; const pid_t done = wait(&status);
+        if (done < 0) break;
+        if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+            ++failed;
+            if (!WIFEXITED(status) || WEXITSTATUS(status) > 1) std::printf("%-26s CRASHED\n", chosen[running[done]].first.c_str());
+        }
+        running.erase(done);
+    }
+    std::printf("%zu scenarios, %d failed\n", chosen.size(), failed);
+    return failed ? 1 : 0;
+}

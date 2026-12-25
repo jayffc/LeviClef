@@ -49,7 +49,7 @@ static void budgetAndReadTests() {
         if (forest) for (int z=-5; z<=5; ++z) for (int y=0; y<=2; ++y)
             testworld::put({4,y,z}, "oak_leaves");
         auto b=budget();
-        b.digTerrain=b.leavesOnly=forest;
+        b.digTerrain=forest;
         auto path=route(start,end,b);
         CHECK(path && path->complete && path->edges.back().dest==end);
         // 1.6.12 used 4,376 and 13,810 reads on these identical worlds.
@@ -409,7 +409,7 @@ static void sprintTests() {
     corner->edges[2].dest = {2,0,1};
     w.player.facing = {0, -90}; w.executor.setPath(corner);
     CHECK(!w.tick() && !sprinting());
-    w.executor.swim(&w.player, {1,0,0}, true);
+    w.executor.steer(&w.player, {1.5f,0,.5f}, true);
     CHECK(w.jump() && sdk::testInput.mMove.y > .9f);
 }
 
@@ -444,10 +444,12 @@ static void miningSearchTests() {
     for (const BlockPos ore : {BlockPos{6,-5,3}, BlockPos{10,-8,5}, BlockPos{12,-12,-9}, BlockPos{4,6,3}}) {
         Goal goal; goal.type = Goal::Type::Near;
         goal.x = ore.x; goal.y = ore.y; goal.z = ore.z; goal.radius = 1;
-        Pathfinder::Budget budget; budget.digTerrain = true; budget.greed = 4; budget.maxNodes = 2048;
+        Pathfinder::Budget budget; budget.digTerrain = true; budget.greed = 4; budget.maxNodes = 4096;
         RoutePlanner planner;
-        const auto route = planner.next({0,0,0}, goal, budget, 1000);
-        CHECK(route.status == RoutePlanner::Status::Ready && route.nodes <= 512 && route.path->size() >= 5);
+        auto route = planner.next({0,0,0}, goal, budget, 1000);
+        for (int i = 0; i < 2 && route.status == RoutePlanner::Status::Searching; ++i)
+            route = planner.next({0,0,0}, goal, budget, 1000);
+        CHECK(route.status == RoutePlanner::Status::Ready && route.nodes <= 4096 && route.path->size() >= 4);
     }
 }
 

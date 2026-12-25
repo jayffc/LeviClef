@@ -12,6 +12,12 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 5 | Exploring rescans mostly the same terrain | Move 24 blocks and dig towards each ore's height | Done in 1.6.24 |
 | 6 | A block in an unloaded chunk ends the task | Skip that block | Done in 1.6.24 |
 | 7 | 21 settings had no effect; help did not fit the HUD | Remove them; six help lines | Done in 1.6.24 |
+| 12 | No way to see the whole bot run before a device test | Simulated game in the host tests | Done in 1.6.25 |
+| 13 | Drops left behind or waited for too long | Walk to the item itself; mine again what was lost | Done in 1.6.25 |
+| 14 | Route planning did not know how long digging takes | Hardness and owned tools set the price | Done in 1.6.25 |
+| 15 | `farm` needed a block broken by hand first | Use the same held input as mining | Done in 1.6.25 |
+| 16 | Combat starts late and is interrupted by knockback | Engage earlier and keep fighting while the monster is near | Open |
+| 17 | Deep water is walked around, never crossed | Swim at the surface as part of a route | Open |
 | 8 | Player health is unknown, so the bot cannot retreat | Needs a verified health read for 1.26.60 | Blocked: device analysis |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` raises no scaffolds and ignores orientation | Scaffolding first; orientation needs block states | Open |

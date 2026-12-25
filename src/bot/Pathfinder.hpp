@@ -14,6 +14,12 @@ using sdk::BlockPos;
 using sdk::Vec2;
 using sdk::Vec3;
 
+// Best tool of each kind in the inventory: 0 none, 1 wood ... 5 netherite.
+struct DigTools {
+    int pickaxe = 2, shovel = 0, axe = 0, hoe = 0; // assumed while the inventory is unknown
+    bool operator==(const DigTools&) const = default;
+};
+
 // Goal types matching Baritone's GoalBlock / GoalXZ / GoalNear.
 struct Goal {
     enum class Type { Block, XZ, Near, NearXZ };
@@ -74,7 +80,7 @@ public:
         bool allowShallowWater = false;
         bool bridgeTerrain = false;
         bool digTerrain = false; // opt-in per search, never for pickup
-        bool leavesOnly = false; // early wood routes may clear foliage without mining stone
+        DigTools tools;          // decide how long digging takes
         double greed = 1.0; // above 1, head for the goal sooner and accept a slightly longer route
         int maxNodes = 15000;
         int timeoutMs = 300;

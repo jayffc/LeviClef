@@ -8,6 +8,7 @@
 #include <tuple>
 #include <utility>
 
+#include "DigCost.hpp"
 #include "Settings.hpp"
 #include "World.hpp"
 #include "Terrain14.hpp"
@@ -100,6 +101,12 @@ public:
     World::Class classify(const BlockPos& p) const { return cell(p).klass; }
     bool canWalkOn(const BlockPos& p) const { return World::isSupportClass(classify(p)); }
     bool canWalkThrough(const BlockPos& p) const { return World::isPassableClass(classify(p)); }
+    double breakCost(const BlockPos& p) const {
+        const Cell& c = cell(p);
+        if (c.breakCost < 0) // diggable() only accepts natural terrain
+            c.breakCost = terrain14::diggable(*this, p) ? digTicks(terrain14::name(*this, p), rules.tools) + breakPenalty : kCostInf;
+        return c.breakCost;
+    }
 
     const World& live;
     const Pathfinder::Budget& rules;
@@ -111,13 +118,14 @@ private:
     struct Cell {
         const void* block;
         World::Class klass;
+        mutable double breakCost = -1;
     };
     mutable std::unordered_map<std::uint64_t, Cell> cells;
     const Cell& cell(const BlockPos& p) const {
         auto [entry, inserted] = cells.try_emplace(nodeKey(p));
         if (inserted) {
             const void* block = live.getBlock(p);
-            entry->second = {block, live.classify(block)};
+            entry->second = Cell{block, live.classify(block)};
         }
         return entry->second;
     }
@@ -128,10 +136,7 @@ private:
 };
 
 double breakCost(const SearchTerrain& world, const BlockPos& pos) {
-    if (!world.allowBreak) return kCostInf;
-    if (world.rules.leavesOnly && !terrain14::leaves(terrain14::name(world, pos))) return kCostInf;
-    if (!terrain14::diggable(world, pos)) return kCostInf;
-    return 5.0 + world.breakPenalty; // diggable() only accepts natural terrain
+    return world.allowBreak ? world.breakCost(pos) : kCostInf;
 }
 
 World::Class classAt(const SearchTerrain& world, const BlockPos& pos) {
@@ -502,14 +507,15 @@ struct Pathfinder::Search::State {
 
     State(const BlockPos& from, const Goal& to, const Budget& limits)
         : start(from), goal(to), budget(limits), weight(heuristicWeight() * std::clamp(limits.greed, 1.0, 8.0)), world(budget),
-          startKey(nodeKey(from)), bestKey(startKey) {
-        startH = bestH = goalHeuristic(goal, start, weight);
+          startKey(nodeKey(from)) {
+        startH = goalHeuristic(goal, start, weight);
+        best.fill({startH, startKey});
         loaded = world.getBlock(start) != nullptr;
         if (!loaded) return;
         nodes.reserve(std::clamp(budget.maxNodes, 1, 4096));
         nodes[startKey] = NodeInfo{};
         candidates.reserve(24);
-        open.emplace(bestH, startKey, 0.0);
+        open.emplace(startH, startKey, 0.0);
     }
 
     // Expands at most one node. Returns true when no more work is possible.
@@ -521,7 +527,7 @@ struct Pathfinder::Search::State {
         if (currentG != nodes.at(key).g) return false; // Superseded entry uses no expansion budget.
         const BlockPos pos = keyPos(key);
         if (inGoal(goal, pos)) {
-            bestKey = key;
+            goalKey = key;
             return finished = true;
         }
         ++considered;
@@ -550,11 +556,9 @@ struct Pathfinder::Search::State {
             next.hasParent = true;
             open.emplace(g + h, nextKey, g);
             // A validated frontier edge is usable even when the next expansion
-            // exceeds the budget. Prefer a cheaper approach at equal distance.
-            if (h < bestH || (h == bestH && g < nodes.at(bestKey).g)) {
-                bestH = h;
-                bestKey = nextKey;
-            }
+            // exceeds the budget.
+            for (std::size_t i = 0; i < best.size(); ++i)
+                if (const double score = h + g / kPatience[i]; score < best[i].score) best[i] = {score, nextKey};
         }
         return false;
     }
@@ -565,8 +569,23 @@ struct Pathfinder::Search::State {
     const double weight;
     const SearchTerrain world;
     const std::uint64_t startKey;
-    std::uint64_t bestKey;
-    double startH = 0, bestH = 0;
+    std::optional<std::uint64_t> goalKey;
+    double startH = 0;
+    // The most promising end of an unfinished route, from thrifty to headlong
+    // (Baritone's coefficients). The nearest cell alone would lead straight into
+    // a wall that is expensive to dig.
+    static constexpr std::array<double, 8> kPatience{1.5, 2, 2.5, 3, 4, 5, 10, 1e9};
+    struct End { double score; std::uint64_t key; };
+    std::array<End, kPatience.size()> best;
+    std::uint64_t end() const {
+        if (goalKey) return *goalKey;
+        for (const End& e : best) {
+            const BlockPos p = keyPos(e.key);
+            const double dx = p.x - start.x, dy = p.y - start.y, dz = p.z - start.z;
+            if (dx * dx + dy * dy + dz * dz >= 25) return e.key;
+        }
+        return best.back().key;
+    }
     bool loaded = false, finished = false;
     int considered = 0;
     std::unordered_map<std::uint64_t, NodeInfo> nodes;
@@ -580,8 +599,11 @@ Pathfinder::Search::~Search() = default;
 
 bool Pathfinder::Search::loaded() const { return mState->loaded; }
 int Pathfinder::Search::nodesConsidered() const { return mState->considered; }
-bool Pathfinder::Search::foundStep() const { return mState->bestKey != mState->startKey; }
-double Pathfinder::Search::blocksGained() const { return (mState->startH - mState->bestH) / mState->weight; }
+bool Pathfinder::Search::foundStep() const { return mState->end() != mState->startKey; }
+double Pathfinder::Search::blocksGained() const {
+    const State& s = *mState;
+    return (s.startH - goalHeuristic(s.goal, keyPos(s.end()), s.weight)) / s.weight;
+}
 
 bool Pathfinder::Search::run(int nodeLimit, int milliseconds) {
     if (!mState->loaded) return true;
@@ -598,9 +620,10 @@ std::shared_ptr<const Path> Pathfinder::Search::result() const {
     if (!s.loaded) return nullptr;
     auto path = std::make_shared<Path>();
     path->start = s.start;
-    path->complete = inGoal(s.goal, keyPos(s.bestKey));
+    const std::uint64_t end = s.end();
+    path->complete = inGoal(s.goal, keyPos(end));
     path->allowShallowWater = s.budget.allowShallowWater;
-    for (std::uint64_t key = s.bestKey; key != s.startKey;) {
+    for (std::uint64_t key = end; key != s.startKey;) {
         const auto it = s.nodes.find(key);
         if (it == s.nodes.end() || !it->second.hasParent) break;
         path->edges.push_back(it->second.edge);

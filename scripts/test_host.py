@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[1]
+BOT = [f'src/bot/{name}.cpp' for name in ('Bot', 'Executor', 'Pathfinder', 'World', 'Settings', 'Nbt', 'Litematic', 'Gzip')]
+SIMULATOR = ['tests/sim', 'tests/navigation_fakes', 'tests']
 TARGETS = {
  'nearby_actors': ['tests/nearby_actors_test.cpp'],
  'progression': ['tests/progression_test.cpp'],
@@ -20,7 +22,10 @@ TARGETS = {
  'diagnostics': ['tests/diagnostics_test.cpp', 'src/core/Diagnostics.cpp'],
  'nbt': ['src/bot/test_nbt.cpp', 'src/bot/Nbt.cpp'],
  'litematic': ['src/bot/test_litematic.cpp', 'src/bot/Nbt.cpp', 'src/bot/Litematic.cpp', 'src/bot/Gzip.cpp'],
+ 'scenarios': ['tests/bot_sim_test.cpp', 'tests/sim/Game.cpp', *BOT],
+ 'natural_worlds': ['tests/world_sim_test.cpp', 'tests/sim/Game.cpp', *BOT],
 }
+HEADERS = {'navigation': ['tests/navigation_fakes'], 'scenarios': SIMULATOR, 'natural_worlds': SIMULATOR}
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--no-sanitize',action='store_true');a=p.parse_args()
  directory=ROOT/'build/host-tests';directory.mkdir(parents=True,exist_ok=True)
@@ -29,7 +34,7 @@ def main():
  # UBSan stay enabled. CI may opt into leak checks with ASAN_OPTIONS.
  env.setdefault('ASAN_OPTIONS','detect_leaks=0')
  env.setdefault('UBSAN_OPTIONS','halt_on_error=1:print_stacktrace=1')
- flags=['-std=c++20','-g','-O1','-pthread','-fno-omit-frame-pointer']
+ flags=['-std=c++20','-g1','-O1','-pthread','-fno-omit-frame-pointer']
  if not a.no_sanitize:flags+=['-fsanitize=address,undefined']
  compiler=shlex.split(env.get('CXX','c++'))
  results={}
@@ -42,23 +47,46 @@ def main():
   targets['input_release']=['tests/input_release_test.cpp','src/core/AttackInput.cpp']
  else:
   print('Skipping JNI input test: JDK headers unavailable',flush=True)
- def build(name,sources):
-  binary=directory/name
-  target_includes=['-I'+str(ROOT/'tests/navigation_fakes')] if name=='navigation' else []
-  if name=='input_release':target_includes+=['-I'+str(jni),'-I'+str(system_jni)]
-  command=compiler+flags+target_includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
-  command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
-  print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)
- # Compile side by side; the tests themselves still run one at a time.
+ headers={name:['-I'+str(ROOT/path) for path in HEADERS.get(name,[])] for name in targets}
+ if 'input_release' in targets:headers['input_release']=['-I'+str(jni),'-I'+str(system_jni)]
+ def compile_unit(source,includes,output):
+  command=compiler+flags+includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
+  command+=['-MMD','-c',str(ROOT/source),'-o',str(output)]
+  # Unchanged since the last run: same command, and nothing it read is newer.
+  recorded,depends=output.with_suffix('.cmd'),output.with_suffix('.d')
+  if output.is_file() and depends.is_file() and recorded.is_file() and recorded.read_text()==shlex.join(command):
+   inputs=[Path(p) for p in depends.read_text().split(':',1)[1].replace('\\\n',' ').split()]
+   if all(p.is_file() and p.stat().st_mtime<output.stat().st_mtime for p in inputs):return str(output)
+  recorded.unlink(missing_ok=True)
+  subprocess.run(command,check=True,env=env);recorded.write_text(shlex.join(command));return str(output)
+ # Every source is compiled once for each set of headers, side by side, and the
+ # finished tests run side by side as well.
+ print('Compiling',len(targets),'host tests',flush=True)
  with ThreadPoolExecutor(min(4,os.cpu_count() or 1)) as pool:
-  for job in [pool.submit(build,*item) for item in targets.items()]:job.result()
- for name in targets:
-  binary=directory/name
-  args=[str(binary)]
-  if name in ('native_bridge','diagnostics'):
-   trace=directory/(name+'.jsonl');trace.unlink(missing_ok=True);args.append(str(trace))
-  subprocess.run(args,check=True,env=env)
-  results[name]='passed'
+  units={}
+  for name,sources in targets.items():
+   for source in sources:
+    key=(source,tuple(headers[name]))
+    if key not in units:units[key]=pool.submit(compile_unit,source,headers[name],directory/f'{Path(source).stem}-{name}.o')
+  def link(name,sources):
+   objects=[units[source,tuple(headers[name])].result() for source in sources]
+   subprocess.run(compiler+flags+objects+['-lz','-o',str(directory/name)],check=True,env=env)
+  for name,sources in targets.items():link(name,sources)
+  def run(name):
+   args=[str(directory/name)]
+   if name in ('native_bridge','diagnostics'):
+    trace=directory/(name+'.jsonl');trace.unlink(missing_ok=True);args.append(str(trace))
+   return subprocess.run(args,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+  # The simulator uses every core by itself.
+  busy=[name for name in targets if name in ('scenarios','natural_worlds')]
+  running=[(name,pool.submit(run,name)) for name in targets if name not in busy]
+  running+=[(name,None) for name in busy]
+  for name,job in running:
+   done=job.result() if job else run(name)
+   print(f'--- {name}',done.stdout.rstrip(),sep='\n',flush=True)
+   results[name]='passed' if done.returncode==0 else 'failed'
+ failed=[name for name,result in results.items() if result!='passed']
+ if failed:raise RuntimeError('failed: '+', '.join(failed))
  for name in ('native_bridge','diagnostics'):
   rows=[json.loads(line) for line in (directory/(name+'.jsonl')).read_text(encoding='utf-8').splitlines()]
   assert rows and all(set(row)=={'time_ms','category','message','request_id','screen_generation'} for row in rows)
@@ -78,5 +106,5 @@ def main():
  return 0
 if __name__=='__main__':
  try:raise SystemExit(main())
- except (subprocess.CalledProcessError,AssertionError,OSError) as error:
+ except (subprocess.CalledProcessError,AssertionError,OSError,RuntimeError) as error:
   print('Host validation failed:',error,file=sys.stderr);raise SystemExit(1)

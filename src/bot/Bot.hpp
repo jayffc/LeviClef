@@ -17,7 +17,7 @@
 #include "AimController.hpp"
 #include "SurvivalTasks.hpp"
 #include "SupplySession.hpp"
-#include "PickupBudget.hpp"
+#include "Pickup.hpp"
 #include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
 #include "EndPortal.hpp"
@@ -100,6 +100,7 @@ private:
     void onPathFinished(sdk::Player *player);
     bool blacklisted(const BlockPos &pos) const;
     void beginDirectBreak(const BlockPos &pos);
+    v12::Requirement breakRequirement(const BlockPos&) const;
     bool beginTerrain14(sdk::Player*,const BlockPos&);
     bool clearV36Cover(sdk::Player*,const BlockPos&);
     bool beginV16Explore(sdk::Player* player);
@@ -153,6 +154,12 @@ private:
     Mode mMode = Mode::Idle;
     std::optional<Goal> mGoal;
     std::string mMineTarget,mFarmCrop;
+    // The cell just harvested, until its seed is placed or given up on.
+    std::optional<BlockPos> mReplant;
+    int mReplantWait = 0;
+    std::string mReplantNote;
+    void finishCrop(const BlockPos&);
+    bool tickReplant(sdk::Player*);
     int mMineRemaining = 0;
     int mMinedCount = 0;
     int mMineScanCooldown = 0;
@@ -166,16 +173,7 @@ private:
     int mDirectBreakTicks = 0;
     int mV6AimWaitTicks = 0;
     AimController mV7Aim;
-    std::optional<BlockPos> mV8Breaking;
-    void *mV8BreakMode = nullptr;
-    bool mV8WaitForBlock = false;
-    int mV8ConfirmTicks = 0;
-    std::uint8_t mV8Face = 0;
-    std::uint32_t mV9StopBaseline = 0;
-    void cancelV8Break(bool callNative);
-    std::optional<BlockPos> mV10Pickup;
     bool mV10Finish = false;
-    int mV10PickupTicks = 0;
     bool mV10PressLogged = false;
     sdk::Player* mV13CommandPlayer=nullptr;
     bool mV13Live=false, mV13ProbeOk=false;
@@ -257,10 +255,7 @@ private:
     v12::Stock mCraftStockBefore;
     bool mCraftReopened=false;
     int mCraftNoGainRetries=0;
-    PickupBudget mPickupBudget;
-    int mDropPoll=0;
-    std::optional<BlockPos> mDropOrigin;
-    std::optional<BlockPos> observedDrop(sdk::Player*,const BlockPos&);
+    std::optional<sdk::Vec3> observedDrop(sdk::Player*,const BlockPos&);
     void completeSupplyCheckpoint(sdk::Player*);
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
     std::string mV21Query,mCraftRecipeItem;
@@ -314,13 +309,13 @@ private:
 
     std::vector<BlockPos> mV18FailedOres;
     void failV18Break(sdk::Player*, const BlockPos&, const std::string&);
-    std::optional<BlockPos> mV18DropPos;
-    std::vector<BlockPos> mV18PickupChoices;
-    bool mV37PickupSearching=false;
-    int mV18PickupWait=0, mV18PickupBaseline=-1;
-    bool nextV18Pickup(sdk::Player*);
-    bool planV26Pickup(sdk::Player*,const BlockPos&);
-    bool mV26PickupReplan=false;
+    // Collecting what a mined block or vein dropped.
+    std::optional<Pickup> mPickup;
+    std::vector<BlockPos> mLostDrops;      // out of reach; not tried again
+    int mPickupBaseline=-1;                // owned before the first of these drops
+    void resetPickup(){mPickup.reset();mLostDrops.clear();mVeinMined=0;mVeinOrigin.reset();}
+    void aimAtDrop(const sdk::Vec3&);
+    void loseDrop(sdk::Player*,const std::string& why);
     bool mV26FloorBreak=false;
     int mV26LandingWait=0;
     std::optional<BlockPos> mV26PendingPickup;
@@ -332,9 +327,9 @@ private:
     AimController mV18TorchAim;
     void resetV18Torch();
     bool tickV18Torch(sdk::Player*,const BlockPos&);
-    void beginV10Pickup(sdk::Player*, const BlockPos&, bool reanchor=false);
-    void tickV10Pickup(sdk::Player*);
-    void finishV10Pickup(sdk::Player* player,bool reached);
+    void beginPickup(sdk::Player*, const BlockPos&);
+    void tickPickup(sdk::Player*);
+    void finishPickup(sdk::Player* player,bool reached);
     std::atomic<std::uint32_t> mGeneration{0};
 
     // Builder state.
@@ -374,7 +369,7 @@ private:
     bool beginLiquidEscape(sdk::Player*);
     void tickLiquidEscape(sdk::Player*, const BlockPos& feet);
     // Connected blocks mined before their drops are collected together.
-    int mVeinDrops = 0;
+    int mVeinMined = 0, mEmptyPickups = 0;
     std::optional<BlockPos> mVeinOrigin;
     std::optional<BlockPos> nextInVein(sdk::Player*, const BlockPos& from);
     bool mDropsVisible = false; // the item query has returned a drop before

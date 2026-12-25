@@ -1,0 +1,147 @@
+#pragma once
+// A stand-in for Minecraft, large enough to run the whole bot: walking,
+// swimming, mining, items, screens, hunger and a few mobs. The survival rules
+// are approximations. It proves nothing about hooks or memory layouts.
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include "levibatone/sdk/Types.hpp"
+#include "levibatone/sdk/world/Actor.hpp"
+
+namespace sim {
+using levibatone::sdk::BlockPos;
+using levibatone::sdk::Vec2;
+using levibatone::sdk::Vec3;
+
+struct V { double x = 0, y = 0, z = 0; };
+struct Box { double x0, y0, z0, x1, y1, z1; };
+struct Stack { std::string item; int count = 0; };
+
+struct Body {
+    V at, speed;            // at: middle of the feet
+    double width = .6, height = 1.8, fallen = 0;
+    bool grounded = false, bumped = false;
+};
+
+struct Entity : levibatone::sdk::Actor {
+    int type = 0, age = 0, cooldown = 0, panic = 0, immune = 0;
+    double health = 10, heading = 0;
+    Stack stack;
+    Body body;
+};
+
+enum class Screen { None, Inventory, Table, Furnace, Other };
+
+enum Type { ItemType = 64, PlayerType = 319, Chicken = 4874, Cow = 4875, Pig = 4876, Sheep = 4877,
+            Zombie = 199456, Skeleton = 1116962, Spider = 264995 };
+
+struct Furnace { Stack input, fuel, output; int burning = 0, cooking = 0; };
+
+struct Line { int tick; std::string text; };
+
+class Game {
+public:
+    static constexpr int Bottom = -64, Top = 320;
+    struct Chunk { std::array<std::uint16_t, 16 * 16 * (Top - Bottom)> cells{}; };
+    using Generator = std::function<void(Chunk&, int chunkX, int chunkZ)>;
+
+    explicit Game(unsigned seed = 1);
+    ~Game();
+
+    // World. Chunks appear on first use within the loaded radius.
+    std::string at(BlockPos p);
+    void put(BlockPos p, const std::string& name);
+    void fill(BlockPos a, BlockPos b, const std::string& name);
+    void update(BlockPos p, int delay = 1);      // re-evaluates falling and flowing blocks
+    static std::uint16_t id(const std::string& name);
+    static std::uint16_t& cell(Chunk& c, int x, int y, int z) { return c.cells[((y - Bottom) * 16 + z) * 16 + x]; }
+    Generator generate;
+    int loadedChunks = 5;
+
+    // Player.
+    void place(double x, double y, double z, float yaw = 0);
+    void give(const std::string& item, int count = 1, int slot = -1);
+    int count(const std::string& item) const;
+    int add(Stack stack);                         // returns what did not fit
+    BlockPos feet() const;
+    bool holdsInput() const { return left || use || key; }
+    levibatone::sdk::Player player;
+    Body body;
+    std::array<Stack, 36> slots;
+    std::array<Stack, 4> armor;
+    int selected = 0, hunger = 20;
+    double health = 20, exhaustion = 0;
+    Screen screen = Screen::None;
+    std::optional<BlockPos> screenBlock;
+    std::map<std::array<int, 3>, Furnace> furnaces;
+
+    // Entities.
+    Entity& spawn(int type, V at, double health = 10);
+    Entity& drop(V at, Stack stack);
+    std::vector<std::unique_ptr<Entity>> entities;
+    std::vector<Entity*> near(double range, int filter);
+
+    // Time. One step is 50 ms of game time.
+    void command(const std::string& text);
+    void step();
+    bool run(double seconds, const std::function<bool()>& until);
+    int tick = 0, clockReads = 0;
+    double seconds() const { return tick / 20.; }
+
+    // What happened.
+    std::vector<Line> log;
+    bool said(const std::string& text, int since = 0) const;
+    std::vector<std::string> damage;
+    double slowest = 0;                           // real milliseconds of the slowest bot tick
+    double travelled = 0;
+    int mined = 0, placed = 0, jumps = 0, trampled = 0;
+    bool verbose = false;
+
+    // Input as the launcher bridge sees it.
+    bool left = false, leftEdge = false, use = false, useEdge = false;
+    int key = 0, keyEdge = 0, slotKey = 0;
+    struct Transfer { std::string collection, item; int age = 0; } transfer;
+    int openedAt = 0;
+
+    struct Hit { BlockPos cell{}; int face = -1; double distance = 1e9; Entity* entity = nullptr; bool block = false; };
+    Hit look(double reach);
+
+private:
+    Chunk* chunk(int cx, int cz, bool force);
+    std::uint16_t raw(BlockPos p, bool force = false);
+    void setRaw(BlockPos p, std::uint16_t id);
+    void stepWorld();
+    void stepPlayer();
+    void stepScreen();
+    void stepHands();
+    void stepEntities();
+    void hurt(double amount, const std::string& why);
+    void breakBlock(BlockPos p);
+    bool useOn(const Hit& hit);
+    V collide(const Box& box, V d);
+    void slide(Body& body, double stepUp, bool careful);
+    bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
+    bool free(const Box& box);
+    std::vector<Box> solids(const Box& area);
+
+    std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks;
+    std::multimap<int, BlockPos> updates;
+    std::map<std::array<int, 3>, int> levels;     // flowing liquids; sources have none
+    std::mt19937 random;
+    int jumpDelay = 0, useDelay = 0, eating = 0, breakDelay = 0, burning = 0, air = 300;
+    double progress = 0;
+    std::optional<BlockPos> digging;
+    alignas(16) std::array<std::byte, 0x180> dimensionBytes{};
+    friend const void* lookupBlock(const levibatone::sdk::BlockSource*, const BlockPos&);
+};
+
+extern Game* game;
+
+}

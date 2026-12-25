@@ -8,6 +8,7 @@
 #include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/BuildApproach.hpp"
+#include "bot/DigCost.hpp"
 #include "bot/LiquidEscape.hpp"
 #include "bot/OreDepth.hpp"
 #include "bot/InventoryProbe.hpp"
@@ -222,13 +223,16 @@ void leafRouteTests(){
  CHECK(terrain14::diggable(world,{1,0,0}));
  CHECK(!terrain14::fullSupport26(world,{1,0,0})); // Do not rely on decaying foliage as a new scaffold support.
  Goal goal;goal.type=Goal::Type::Block;goal.x=2;
- Pathfinder::Budget b;b.maxNodes=2048;b.timeoutMs=b.failureTimeoutMs=200;b.digTerrain=true;b.leavesOnly=true;
+ Pathfinder::Budget b;b.maxNodes=2048;b.timeoutMs=b.failureTimeoutMs=200;b.digTerrain=true;b.tools={0,0,0,0};
  auto path=Pathfinder::calculate({0,0,0},goal,b);CHECK(path&&path->complete);
  CHECK(std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return !e.toBreak.empty();}));
  for(const auto& e:path->edges)for(auto p:e.toBreak)CHECK(terrain14::leaves(terrain14::name(world,p)));
  for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
- path=Pathfinder::calculate({0,0,0},goal,b);CHECK(!path||!path->complete);
- b.leavesOnly=false;path=Pathfinder::calculate({0,0,0},goal,b);CHECK(path&&path->complete);
+ // Two blocks of stone take 15 seconds by hand and one with an iron pickaxe.
+ path=Pathfinder::calculate({0,0,0},goal,b);const double byHand=path&&path->complete?path->cost:1e9;CHECK(byHand>250);
+ b.tools.pickaxe=3;path=Pathfinder::calculate({0,0,0},goal,b);CHECK(path&&path->complete&&path->cost<60);
+ CHECK(digTicks("stone",{0,0,0,0})==158&&digTicks("stone",{1,0,0,0})==31&&digTicks("deepslate",{3,0,0,0})==23);
+ CHECK(digTicks("dirt",{5,0,0,0})==26&&digTicks("dirt",{0,2,0,0})==13&&digTicks("oak_leaves",{0,0,0,0})==14);
  testworld::reset();
 }
 void foodSearchTests(){
@@ -428,8 +432,9 @@ static void ringSurveyTests(){
 static int swim(BlockPos at){
  const auto& world=World::get();int steps=0;
  while(!liquid::shore(world,at)){
-  const auto next=liquid::nextStep(world,at);if(!next||++steps>40)return -1;
-  CHECK(std::abs(next->x-at.x)+std::abs(next->y-at.y)+std::abs(next->z-at.z)==1);at=*next;
+  const auto step=liquid::nextStep(world,at);if(!step||++steps>40)return -1;
+  const auto& next=step->next;
+  CHECK(std::abs(next.x-at.x)+std::abs(next.y-at.y)+std::abs(next.z-at.z)==1);at=next;
  }
  return steps;
 }
@@ -439,9 +444,12 @@ static void liquidTests(){
  for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({x,y,z},"water");
  CHECK(!liquid::shore(world,{0,-3,0})&&liquid::shore(world,{4,0,0}));
  CHECK(swim({0,-3,0})==7);
+ // Bobbing at the surface must not change the direction.
+ const auto under=liquid::nextStep(world,{2,-1,0}),above=liquid::nextStep(world,{2,0,0});
+ CHECK(under&&above&&under->towards.x==3&&above->towards.x==3&&under->towards.z==0);
  // Lava in the pool is avoided from water, but crossed when already burning.
  for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({2,y,z},"lava");
- for(auto p=std::optional<BlockPos>{BlockPos{1,-1,0}};!liquid::shore(world,*p);){p=liquid::nextStep(world,*p);CHECK(p&&!liquid::lava(world,*p));}
+ for(auto p=std::optional<BlockPos>{BlockPos{1,-1,0}};!liquid::shore(world,*p);){const auto step=liquid::nextStep(world,*p);CHECK(step&&!liquid::lava(world,step->next));p=step->next;}
  CHECK(swim({2,-2,0})>0);
  // Sealed in: no shore, so the caller only stays afloat.
  testworld::reset();testworld::put({0,-5,0},"water");CHECK(!liquid::nextStep(world,{0,-5,0}));

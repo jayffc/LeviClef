@@ -69,7 +69,7 @@ private:
                g.radius == mGoal->radius && b.maxNodes == mBudget.maxNodes &&
                b.avoidEdges == mBudget.avoidEdges && b.protectedCells == mBudget.protectedCells &&
                b.allowShallowWater == mBudget.allowShallowWater && b.bridgeTerrain == mBudget.bridgeTerrain &&
-               b.digTerrain == mBudget.digTerrain && b.greed == mBudget.greed && b.leavesOnly == mBudget.leavesOnly;
+               b.digTerrain == mBudget.digTerrain && b.greed == mBudget.greed && b.tools == mBudget.tools;
     }
 
     // The part of the plan still ahead, without the work that is already done.

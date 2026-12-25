@@ -3,7 +3,7 @@
 #include "bot/SupplySession.hpp"
 #include "bot/Smelt22.hpp"
 #include "bot/BuildPlacement.hpp"
-#include "bot/PickupBudget.hpp"
+#include "bot/Pickup.hpp"
 #include <cassert>
 #include <limits>
 #include <string_view>
@@ -110,12 +110,13 @@ int main(){
   assert(v22::fuelFor(std::numeric_limits<int>::max())==268435456);
  }
  {
-  PickupBudget budget;budget.attempts=8;budget.cuts=3;
-  int inventoryReads=0;
-  for(int tick=0;tick<50;++tick)if(budget.inventoryPollDue())++inventoryReads;
-  assert(inventoryReads==10);
-  for(int i=0;i<3;++i){assert(budget.reanchor());assert(budget.attempts==8&&budget.cuts==3);}
-  assert(!budget.reanchor());budget={};budget.attempts=12;assert(!budget.reanchor());
+  Pickup pickup;int inventoryReads=0,looks=0;
+  for(int tick=0;tick<50;++tick){inventoryReads+=pickup.inventoryDue();looks+=pickup.lookDue();}
+  assert(inventoryReads==10&&looks==10);
+  // Beside it or up to two blocks lower, never from a block above.
+  assert(Pickup::within({.5f,64,.5f},{1.7f,64,1.7f})&&!Pickup::within({.5f,64,.5f},{2.f,64,.5f}));
+  assert(Pickup::within({.5f,64,.5f},{.5f,66,.5f})&&!Pickup::within({.5f,64,.5f},{.5f,63,.5f}));
+  assert(leastYield("diamond")==1&&leastYield("redstone")==4&&leastYield("raw_copper")==2);
   v12::Hotbar slots{};slots[0]="wooden_pickaxe";
   assert(!v12::equipped(slots,"iron_sword"));slots[1]="diamond_sword";
   assert(v12::equipped(slots,"iron_sword"));assert(!v12::equipped(slots,"iron_pickaxe"));
@@ -179,6 +180,15 @@ int main(){
  assert(!session.paused&&session.retries==0);assert(session.observeWaiting(3));
  assert(session.beginAttempt()&&session.retries==1);
  session.clear();assert(!session.pollDue()&&!session.beginAttempt());
+ // A drop that fell out of reach is mined again, but not forever.
+ session.start("stone_pickaxe",1,200);
+ for(int loss=1;loss<=3;++loss){
+  session.awaitDrop("cobblestone",0,200-loss);int polls=1;
+  while(!session.dropLost()){assert(!session.observeWaiting(0));++polls;}
+  assert(polls==4&&session.waitingItem.empty()&&session.paused==(loss==3)&&session.steps==200-loss);
+ }
+ session.awaitDrop("cobblestone",0,190);assert(session.observeWaiting(1)&&session.lost==0&&!session.dropLost());
+ session.clear();
 
  assert(v12::requirement("furnace").kind=="pickaxe"&&v12::requirement("furnace").minimum==1);
  assert(v12::requirement("crafting_table").minimum==0);

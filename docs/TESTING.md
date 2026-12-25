@@ -1,12 +1,13 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.24-dev**.
+This document describes the experimental development branch through **1.6.25-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
 | Level | What runs | What it does not establish |
 | --- | --- | --- |
 | Host tests | Production C++ modules with ASan/UBSan and external boundary adapters | Real-game hooks or runtime ABI correctness |
+| Simulated game | The complete bot, tick by tick, in a small model of the world, body, inventory and screens | Anything the model gets wrong about Minecraft, and hooks |
 | Local binary inspection | Unique signatures, RTTI and recorded furnace virtual entry | The current state of a live game screen |
 | Android build | NDK r28c, real dependency headers, arm64 linking and package validation | Installation or behavior on a phone |
 | Minecraft runtime | Actual inventory, crafting, furnace, equipment and terrain interaction | Untested game versions, architectures or scenarios |
@@ -36,7 +37,24 @@ workstation supports, inventory conservation, progression, return breadcrumbs,
 constructed steps, low headroom, hazards, NBT/Litematic and JSONL/packaging checks.
 
 Reports are written under `build/host-tests/`, including `results.json` and native
-bridge/diagnostic traces. These tests do not run a Minecraft simulation.
+bridge/diagnostic traces. Unchanged sources are not compiled again.
+
+### Simulated game
+
+`tests/sim` models enough of Minecraft to run the unmodified bot: collisions,
+falling, swimming, mining times, drops, crafting, furnaces, hunger and a zombie.
+It is not Minecraft. It finds plans that get stuck, not wrong hooks.
+
+```bash
+build/host-tests/scenarios                      # small situations, one per behavior
+build/host-tests/scenarios farm_wheat           # one of them, with the bot's messages
+build/host-tests/natural_worlds                 # survival tasks in two generated worlds
+build/host-tests/natural_worlds iron 24         # one task in 24 worlds, as a table
+build/host-tests/natural_worlds iron 13 watch   # one run, with messages and the terrain
+```
+
+Measure a change to movement, mining or planning in at least 24 worlds before
+and after it. Times are game time and do not depend on the computer.
 
 ## Android build without compiling on the phone
 
@@ -418,3 +436,23 @@ The log line `V10 block gone; mined=N after Ns` gives the time per block.
 Device checks: watch whether the bot sprints on open ground and slows down
 before a turn; let it mine a coal vein and check that the drops are collected
 at the end; walk it into a deep pond.
+
+## 1.6.25-dev pickups, digging costs and farming
+
+Times come from the simulated game, 24 natural worlds unless stated.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| A missed drop was looked for in up to 12 cells, over a second in each | Goes to where the item lies, waits once, gives up after about 20 s | Mining 6 iron: 13 of 16 worlds before, 24 of 24 now |
+| Lost drops still counted as mined | Mines as many again, unless three pickups in a row bring nothing | Same runs |
+| Digging had one fixed price in route planning | Priced by hardness and the tools owned | 3 diamonds: 295 s before (16 worlds), 221 s now |
+| Unfinished routes ended at the cell nearest to the goal, often a wall | Weighs the distance left against the time spent | Stair scenario |
+| Without the right tool, a blocked route ended the task | Dirt, stone and similar are cleared by hand when the drop is not needed | Walking without tools: 11 of 16 before, 23 of 24 now |
+| `farm` needed one block broken by hand first, and seeds on the hotbar | Holds the normal attack input, stands in the crop, moves seeds to the hotbar | Farm scenarios |
+| Farmland and village paths counted as holes one block deep | They are ground | Village path scenario |
+| An unreachable place was searched for eight times | Twice, then the task ends with a message | Scenarios |
+| `farm`, `follow`, `explore`, `getto` and `build` only read the inventory after another task had | They read it when they start | Farm scenarios |
+
+Device checks: run `!farm;` on a ripe field straight after joining a world; mine a
+few ores above a cave and compare the items with the number asked for; walk along
+a village path.

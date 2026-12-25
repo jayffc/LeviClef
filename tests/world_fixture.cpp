@@ -1,6 +1,5 @@
 #include "world_fixture.hpp"
-#include <array>
-#include <cstring>
+#include "native_block.hpp"
 #include <map>
 #include <memory>
 #include <tuple>
@@ -8,19 +7,6 @@ using namespace levibatone;
 namespace {
 std::map<std::tuple<int,int,int>,std::string> cells;
 unsigned long sourceReads=0;
-struct NativeBlock {
- alignas(std::string) std::array<std::byte,512> type{};
- alignas(void*) std::array<std::byte,128> block{};
- std::string* name;
- NativeBlock(const std::string& text){
-  // Only the game's BlockSource boundary is replaced. World.cpp's actual
-  // classification/cache and the actual SDK name accessor remain under test.
-  auto slot=type.data()+sdk::offsets::BlockType::mNameInfo+sdk::offsets::NameInfo::mFullName+sdk::offsets::HashedString::mString;
-  name=std::construct_at(reinterpret_cast<std::string*>(slot),text);
-  void* pointer=type.data();std::memcpy(block.data()+sdk::offsets::Block::mBlockType,&pointer,sizeof(pointer));
- }
- ~NativeBlock(){std::destroy_at(name);}
-};
 std::map<std::string,std::unique_ptr<NativeBlock>> blocks;
 sdk::BlockSource source;
 const void* lookup(const sdk::BlockSource*,const sdk::BlockPos& p){

@@ -269,13 +269,57 @@ SCENARIO(eats_when_hungry) {
     finish(g, 40);
     CHECK(g.count("cooked_beef") < 5 && g.hunger > 8 && g.count("coal") == 5);
 }
-SCENARIO(fights_zombie) {
-    g.give("iron_sword"); g.give("stone_pickaxe");
-    g.fill({25, 64, 0}, {25, 64, 3}, "coal_ore");
-    g.spawn(Zombie, {12.5, 64, .5}, 20);
+// Mines a few ores next to trouble; the ores must be there and the player well.
+static void mineBeside(Game& g, double health) {
+    g.fill({12, 64, 0}, {12, 64, 3}, "coal_ore");
+    g.give("stone_pickaxe");
     g.command("mine coal_ore 4");
     finish(g, 60);
-    CHECK(g.count("coal") == 4 && g.near(64, Zombie).empty());
+    CHECK(g.count("coal") == 4); CHECK(g.health >= health);
+}
+SCENARIO(fights_zombie) {
+    g.give("iron_sword");
+    g.spawn(Zombie, {9.5, 64, .5}, 20);
+    mineBeside(g, 17); CHECK(g.near(64, Zombie).empty());
+}
+SCENARIO(fights_two_zombies) {
+    g.give("iron_sword");
+    g.spawn(Zombie, {9.5, 64, 3.5}, 20); g.spawn(Zombie, {9.5, 64, -3.5}, 20);
+    mineBeside(g, 11); CHECK(g.near(64, Zombie).empty());
+}
+SCENARIO(fights_zombie_without_sword) {
+    g.spawn(Zombie, {9.5, 64, .5}, 20);
+    mineBeside(g, 14);
+}
+SCENARIO(fights_zombie_in_tunnel) { // No room to step aside.
+    g.fill({-3, 64, -3}, {14, 67, 6}, "stone");
+    g.fill({0, 64, 0}, {11, 65, 0}, "air");
+    g.give("iron_sword");
+    g.spawn(Zombie, {9.5, 64, .5}, 20);
+    mineBeside(g, 11);
+}
+SCENARIO(survives_creeper) {
+    g.give("iron_sword");
+    g.spawn(Creeper, {9.5, 64, 1.5}, 20);
+    mineBeside(g, 14);
+}
+SCENARIO(survives_skeleton) {
+    g.give("iron_sword");
+    g.spawn(Skeleton, {11.5, 64, -9.5}, 20);
+    mineBeside(g, 8); CHECK(g.near(64, Skeleton).empty());
+}
+SCENARIO(ignores_neutral_mobs) { // Hitting one would bring the whole group.
+    g.give("iron_sword");
+    for (int z : {-2, 1, 4}) { g.spawn(ZombiePigman, {10.5, 64, z + .5}, 20); g.spawn(Enderman, {8.5, 64, z + .5}, 40); }
+    mineBeside(g, 20);
+    for (int type : {ZombiePigman, Enderman}) for (auto* e : g.near(64, type)) CHECK(!e->angry);
+}
+SCENARIO(outruns_zombies) { // Travelling at night: no stop for what is behind.
+    g.give("iron_sword");
+    for (int i = 0; i < 6; ++i) g.spawn(Zombie, {12.5 + 14 * i, 64, i % 2 ? 7.5 : -6.5}, 20);
+    g.command("goto 100 0");
+    finish(g, 45);
+    CHECK(atXZ(g, 100, 0)); CHECK(g.health >= 11);
 }
 SCENARIO(craft_wooden_pickaxe) {
     g.give("oak_log", 6);

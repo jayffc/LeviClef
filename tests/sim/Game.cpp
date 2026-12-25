@@ -409,8 +409,8 @@ void Game::stepHands() {
     if (screen!=Screen::None) {digging.reset();progress=0;eating=0;return;}
     if (pressed||left) {
         const auto hit=look(5);
-        if (hit.entity&&pressed) {
-            auto& e=*hit.entity;
+        if (hit.entity&&pressed&&hit.distance<=3) { // Monsters have to be closer than blocks.
+            auto& e=*hit.entity;e.angry=true;
             if (e.age>=e.immune) {
                 e.immune=e.age+10;e.health-=damageOf(slots[selected].item);e.panic=60;exhaustion+=.1;
                 const double dx=e.body.at.x-body.at.x,dz=e.body.at.z-body.at.z,n=std::max(.01,std::hypot(dx,dz));
@@ -494,6 +494,14 @@ void Game::stepWorld() {
     }
 }
 
+bool Game::clear(V from, V to) {
+    for (int i=1;i<24;++i) {
+        const double t=i/24.;
+        const V p{from.x+(to.x-from.x)*t,from.y+(to.y-from.y)*t,from.z+(to.z-from.z)*t};
+        if (!free({p.x-.01,p.y-.01,p.z-.01,p.x+.01,p.y+.01,p.z+.01})) return false;
+    }
+    return true;
+}
 void Game::stepEntities() {
     std::vector<std::pair<V,Stack>> loot;
     for (std::size_t i=0;i<entities.size();++i) {
@@ -511,9 +519,17 @@ void Game::stepEntities() {
             }
         } else {
             const double dx=body.at.x-b.at.x,dz=body.at.z-b.at.z,flat=std::hypot(dx,dz);
-            const bool hostile=(e.type&0x800)!=0;
+            const bool neutral=e.type==Enderman||e.type==ZombiePigman, hostile=(e.type&0x800)!=0&&(!neutral||e.angry);
+            const double apart=std::hypot(flat,body.at.y-b.at.y);
             double speed=0;
-            if (hostile&&flat<24&&flat>.6) {e.heading=std::atan2(-dx,dz);speed=.1;}
+            if (e.type==Skeleton&&apart<15&&clear({b.at.x,b.at.y+1.6,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
+                // Shoots from a distance and backs off when approached.
+                e.heading=flat<4?std::atan2(dx,-dz):std::atan2(-dx,dz);speed=flat<4||flat>10?.07:0;
+                if (!e.cooldown) {e.cooldown=40;if (random()%10<7) hurt(3,"arrow");}
+            } else if (e.type==Creeper&&(e.fuse>0||apart<3)) {
+                e.fuse=apart<7?e.fuse+1:0;
+                if (e.fuse>30) {if (apart<7) hurt(std::ceil(24*(1-apart/7)),"creeper");e.health=0;continue;}
+            } else if (hostile&&flat<24&&flat>.6) {e.heading=std::atan2(-dx,dz);speed=.1;}
             else if (e.panic) {e.heading=std::atan2(dx,-dz);speed=.12;}
             else if (!hostile) {if (e.age%100==0) e.heading=double(random()%628)/100;speed=e.age%100<30?.05:0;}
             if (b.grounded||water) {b.speed.x+=-std::sin(e.heading)*speed*.5;b.speed.z+=std::cos(e.heading)*speed*.5;}
@@ -521,8 +537,8 @@ void Game::stepEntities() {
             if (water) b.speed.y=std::min(b.speed.y+.1,.1);
             slide(b,.5625,!hostile);
             const double f=b.grounded?.546:.91;b.speed={b.speed.x*f,(b.speed.y-.08)*.98,b.speed.z*f};
-            if (hostile&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0) {
-                hurt(3,"mob attack");e.cooldown=20;
+            if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0) {
+                hurt(neutral?7:3,"mob attack");e.cooldown=20;
                 body.speed={-dx/std::max(flat,.1)*-.4,.36,-dz/std::max(flat,.1)*-.4};
             }
             if (e.health<=0) switch (e.type) {

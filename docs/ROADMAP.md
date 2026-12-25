@@ -16,7 +16,7 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 13 | Drops left behind or waited for too long | Walk to the item itself; mine again what was lost | Done in 1.6.25 |
 | 14 | Route planning did not know how long digging takes | Hardness and owned tools set the price | Done in 1.6.25 |
 | 15 | `farm` needed a block broken by hand first | Use the same held input as mining | Done in 1.6.25 |
-| 16 | Combat starts late and is interrupted by knockback | Engage earlier and keep fighting while the monster is near | Open |
+| 16 | Combat starts late and is interrupted by knockback | Engage earlier and keep fighting while the monster is near | Done in 1.6.26 |
 | 17 | Deep water is walked around, never crossed | Swim at the surface as part of a route | Open |
 | 8 | Player health is unknown, so the bot cannot retreat | Needs a verified health read for 1.26.60 | Blocked: device analysis |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |

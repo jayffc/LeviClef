@@ -37,6 +37,11 @@ public:
     void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump);
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
+    // The next cell of the current path.
+    std::optional<sdk::Vec3> heading() const {
+        if (!mPath || mEdgeIndex >= mPath->edges.size()) return {};
+        return sdk::blockCenter(mPath->edges[mEdgeIndex].dest);
+    }
 
 private:
     enum class Act { Move, Break, Place };

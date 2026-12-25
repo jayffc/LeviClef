@@ -31,7 +31,8 @@ struct Body {
 };
 
 struct Entity : levibatone::sdk::Actor {
-    int type = 0, age = 0, cooldown = 0, panic = 0, immune = 0;
+    int type = 0, age = 0, cooldown = 0, panic = 0, immune = 0, fuse = 0;
+    bool angry = false; // a neutral mob that was hit
     double health = 10, heading = 0;
     Stack stack;
     Body body;
@@ -40,7 +41,7 @@ struct Entity : levibatone::sdk::Actor {
 enum class Screen { None, Inventory, Table, Furnace, Other };
 
 enum Type { ItemType = 64, PlayerType = 319, Chicken = 4874, Cow = 4875, Pig = 4876, Sheep = 4877,
-            Zombie = 199456, Skeleton = 1116962, Spider = 264995 };
+            Zombie = 199456, Skeleton = 1116962, Spider = 264995, Creeper = 2849, Enderman = 2854, ZombiePigman = 68388 };
 
 struct Furnace { Stack input, fuel, output; int burning = 0, cooking = 0; };
 
@@ -129,6 +130,7 @@ private:
     void slide(Body& body, double stepUp, bool careful);
     bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
     bool free(const Box& box);
+    bool clear(V from, V to);
     std::vector<Box> solids(const Box& area);
 
     std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks;

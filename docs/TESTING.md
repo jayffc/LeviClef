@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.25-dev**.
+This document describes the experimental development branch through **1.6.26-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -456,3 +456,18 @@ Times come from the simulated game, 24 natural worlds unless stated.
 Device checks: run `!farm;` on a ripe field straight after joining a world; mine a
 few ores above a cave and compare the items with the number asked for; walk along
 a village path.
+
+## 1.6.26-dev combat
+
+Evidence is the simulated game: ores to mine with monsters about nine blocks away.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| Reacted only once a monster was within reach, so it was hit first | Turns towards monsters about 6 blocks away, skeletons 14 | One zombie: 14 of 20 health lost before, none now |
+| Each knockback ended the fight | Stays on guard for a second after the last monster is gone | Two zombies: no health lost |
+| Stood still next to the monster | Keeps just outside its reach; walks up to skeletons | Creeper: 5 health lost; skeleton: 5 or 6 |
+| Swung at whatever the game listed first | The nearest one in sight; never endermen, zombified piglins, or piglins while wearing gold | Neutral mobs scenario |
+| Would have stopped for every monster on a journey | Only for those in the way | 100 blocks past six zombies in 20 s |
+
+Device checks: mine at night with a sword on the hotbar and watch the health bar;
+walk past an enderman; check that the bot returns to the ore after a fight.

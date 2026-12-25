@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.25-dev**.
+This guide describes the experimental development branch through **1.6.26-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -72,6 +72,13 @@ world. It is not a complete worn-equipment report.
 | `!mine coal_ore 8;` | Mine the named block; direct mining is not a complete survival plan |
 | `!goto 100 64 -20;` | Travel toward an exact block position |
 | `!goto 100 -20;` | Travel toward X/Z coordinates without a fixed Y |
+| `!getto crafting_table;` | Walk to the nearest loaded block with that name |
+| `!farm;` | Harvest the crops nearby at any growth stage and replant them with owned seeds |
+| `!build house.litematic;` | Build a `.litematic` or `.mcstructure` file from the mod's data folder, starting at your position and using owned blocks. It raises no scaffolds and does not turn stairs or doors |
+| `!follow;` / `!follow name;` | Follow the nearest player, or the one whose name contains that text |
+| `!explore;` | Walk in widening directions until stopped |
+| `!status;` | Show the current task, goal and route |
+| `!settings;` / `!set followRadius 5;` | List or change settings |
 | `!food 16;` | Request 1–64 cooked meat items; default 16 |
 | `!diamonds 3;` | Request the supported diamond resource route; default 3 |
 | `!netherprep;` / `!nether;` | Supported Nether supply preparation |
@@ -280,12 +287,12 @@ must still verify the result; this is not a guarantee that every native recipe
 will execute successfully. The diagnostic includes the item and before/after
 counts.
 
-Pickup routes can anchor to nearby observed item-entity positions and replan up
-to three times when a drop moves or falls. The query uses the existing native
-actor API and never reads a guessed dropped-stack layout. Nearby unrelated drops
-can also be selected as route anchors; only an increase in the requested owned
-item confirms pickup. Drops in lava, unloaded terrain, deep water or inaccessible
-spaces may still require intervention. A full inventory can prevent pickup.
+After mining, the bot walks to the item it sees near the block. The query uses the
+existing native actor API and never reads a guessed dropped-stack layout, so an
+unrelated drop can be picked up first; only an increase in the requested owned
+item confirms the pickup. It gives a drop up on a long way round or after about
+20 seconds, and mines the same number again (since 1.6.25-dev). A full inventory
+can prevent pickup.
 
 
 ### Exact plank recipes in 1.6.9-dev
@@ -310,8 +317,7 @@ Explicit diagnostic/manual torch commands remain available when deliberately
 requested.
 
 A missing expected item is polled periodically without spending an execution
-retry. Drop movement retains the original attempt/excavation budget and search
-anchor; it cannot reset the budget by repeatedly replanning. Portable workstation
+retry. Portable workstation
 records are kept until their removal is observed. Checkpoint completion checks
 the requested tool type. Stopping clears pending state even if the HUD was idle.
 
@@ -334,6 +340,17 @@ If a cave waypoint is blocked, the hunter tries the preceding recorded waypoint.
 On the surface, it can search off-axis chunks and can approach more closely
 when a nearby animal is still outside attack range. The search has a limit of
 64 visited or attempted chunks, including the starting chunk.
+
+### Defense in 1.6.26-dev
+
+While a task is active the bot turns towards a monster about six blocks away,
+hits it as soon as it comes within reach and keeps just outside its reach. It
+walks up to skeletons it can see within 14 blocks. On a journey it only stops for
+monsters in its way. It never attacks endermen or zombified piglins, nor piglins
+while it wears gold armor. It uses the best sword, axe or pickaxe on the hotbar.
+After 20 seconds, or when it cannot reach the monster, it continues the task and
+does not defend itself for up to ten seconds. It does not know its own health and
+never flees. `!set v21Combat false;` turns the defense off.
 
 ### Automatic meals on Android
 

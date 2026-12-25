@@ -2145,38 +2145,114 @@ void Bot::tickLiquidEscape(sdk::Player* player,const BlockPos& feet){
     // Without a visible shore at least stay at the surface.
     mExecutor.steer(player,sdk::blockCenter(step?step->towards:feet),!step||step->next.y>=feet.y);
 }
-void Bot::resetV21Combat(){mHuntWeaponReady=false;if(mV21Combat){core::attack::release();core::attack::releaseUse();core::attack::keyUp();}mV21Combat=false;mV21CombatTicks=mV21CombatSwing=mV21CombatSlot=mV21CombatPoll=0;mV21CombatAim.resetTarget();}
+void Bot::resetV21Combat(){
+    mHuntWeaponReady=false;
+    if(mV21Combat){core::attack::release();core::attack::releaseUse();core::attack::keyUp();}
+    mV21Combat=false;mV21CombatPoll=0;mFight={};mV21CombatAim.resetTarget();
+}
+// Monsters around the player with a visible body, nearest first.
+std::vector<combat::Threat> Bot::threats(sdk::Player* player){
+    std::vector<combat::Threat> found;
+    const sdk::Vec3 near{8.f,4.f,8.f},far{14.f,6.f,14.f};
+    const auto isPlayer=sdk::actorIsPlayer();
+    const auto valid=[](const sdk::NearbyActors& a){return a.begin&&a.end>=a.begin&&a.end-a.begin<=128;};
+    std::vector<std::pair<void*,bool>> bodies;
+    const auto gather=[&](const sdk::Vec3& range,int type,bool shoots){
+        const sdk::NearbyActors actors(player,range,type);
+        if(!valid(actors))return;
+        for(auto it=actors.begin;it!=actors.end;++it)
+            if(it->mActor&&it->mActor!=player&&!isPlayer(it->mActor)&&
+               std::none_of(bodies.begin(),bodies.end(),[&](const auto& b){return b.first==it->mActor;}))bodies.push_back({it->mActor,shoots});
+    };
+    gather(far,combat::kSkeletons,true);
+    gather(near,combat::kMonsters,false);
+    if(bodies.empty())return found;
+    const auto spare=[&](int type){
+        const sdk::NearbyActors actors(player,far,type);
+        if(valid(actors))for(auto it=actors.begin;it!=actors.end;++it)std::erase_if(bodies,[&](const auto& b){return b.first==it->mActor;});
+    };
+    for(const int type:combat::kPeaceful)spare(type);
+    // Piglins leave anyone wearing gold alone.
+    if(std::any_of(mVerifiedArmor.begin(),mVerifiedArmor.end(),[](const auto& a){return a.second>0&&a.first.starts_with("golden_");}))spare(combat::kPiglin);
+    const auto eye=eyePosition(player->position());
+    for(const auto& [actor,shoots]:bodies){
+        const auto at=static_cast<sdk::Actor*>(actor)->position();
+        // Swings that keep missing may be going over something very small.
+        for(const float height:mFight.swings%6<4?std::array{.8f,1.4f,.25f}:std::array{.25f,.8f,1.4f}){
+            const sdk::Vec3 aim{at.x,at.y+height,at.z};
+            const float dx=aim.x-eye.x,dy=aim.y-eye.y,dz=aim.z-eye.z,range=std::sqrt(dx*dx+dy*dy+dz*dz);
+            if(!std::isfinite(range)||range<.2f)continue;
+            const int samples=int(range*4)+1;bool clear=true;
+            for(int i=1;i<samples&&clear;++i){
+                const float t=float(i)/samples;
+                clear=World::get().canWalkThrough(feetBlock({eye.x+dx*t,eye.y+dy*t,eye.z+dz*t}));
+            }
+            if(clear){found.push_back({aim,range,std::hypot(dx,dz),shoots});break;}
+        }
+    }
+    std::sort(found.begin(),found.end(),[](const auto& a,const auto& b){return a.range<b.range;});
+    return found;
+}
 bool Bot::tickV21Combat(sdk::Player* player){
-    auto end=[&](){if(mV21Combat){resetV21Combat();mV12Selected=false;mV12ToolDelay=0;mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();log("V21 defense ended; resuming task");}return false;};
-    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos)return end();
-    if(!mV21Combat&&++mV21CombatPoll<10)return false;mV21CombatPoll=0;
-    auto isPlayer=sdk::actorIsPlayer();if(!sdk::nearbyAvailable()||!isPlayer)return end();
-    sdk::Vec3 extent{3.5f,3.5f,3.5f};sdk::NearbyActors actors(player,extent,0xB00); // documented Monster category; native filter behavior experimental
-    if(!actors.begin||!actors.end||actors.end<actors.begin||actors.end-actors.begin>128)return end();
-    auto eye=eyePosition(player->position());std::optional<sdk::Vec3> target;
-    for(auto it=actors.begin;it!=actors.end;++it){if(!it->mActor||it->mActor==player||isPlayer(it->mActor))continue;
-        auto p=static_cast<sdk::Actor*>(it->mActor)->position();p.y+=.8f;float dx=p.x-eye.x,dy=p.y-eye.y,dz=p.z-eye.z;float d=std::sqrt(dx*dx+dy*dy+dz*dz);
-        if(!std::isfinite(d)||d<.2f||d>3.0f)continue;
-        bool clear=true;for(int j=1;j<12;++j){float t=j/12.f;if(!World::get().canWalkThrough(feetBlock({eye.x+dx*t,eye.y+dy*t,eye.z+dz*t}))){clear=false;break;}}
-        if(clear){target=p;break;}}
-    if(!target)return end();
-    if(!mV21Combat){std::string err;if(!refreshV13(player,err))return false;int slot=v12::choose(mV12Hotbar,{"sword",1});
-        if(slot<1)slot=v12::choose(mV12Hotbar,{"axe",1});
-        if(slot<1)slot=v12::choose(mV12Hotbar,{"pickaxe",1});
-        if(slot<1)slot=1; // Last resort: do not ignore a monster because no sword exists yet.
-        mExecutor.reset(player);core::attack::release();mV11Primed=false;mV11HeldTicks=0;mV21Combat=true;mV21CombatTicks=0;mV21CombatSlot=slot;mV21CombatAim.resetTarget();
-        if(!core::attack::selectSlot(slot))return end();log("V21 nearby monster; defending");return true;}
-    if(++mV21CombatTicks>240){end();mV21CombatPoll=-200;log("V21 combat timeout; moving on with the task");return false;}
-    if(mV21CombatTicks<6)return true;
-    auto rot=player->rotation(),desired=AimController::angles(eye,*target);auto a=mV21CombatAim.tick(rot,desired);
-    if(a.state==AimController::State::Failed){end();mV21CombatPoll=-60;log("V21 combat aim failed; moving on with the task");return false;}
-    if(a.delta.x||a.delta.y){if(core::actions.applyTurnDelta)core::actions.applyTurnDelta(player,a.delta);}
-    bool aligned=std::abs(rot.x-desired.x)<7.f&&std::abs(AimController::wrap(rot.y-desired.y))<7.f;
-    int cycle=mV21CombatSwing++%12;
-    if(cycle==0){core::attack::release();} // lower shield one full tick before swing
-    else if(cycle==1){if(aligned)core::attack::press();}
-    else if(cycle==2){core::attack::release();}
-    else {if(Settings::get().getBool("v21ShieldUse",false))core::attack::pressUse();else core::attack::keyDown(16);}
+    const auto end=[&](const char* why,int pause=0){
+        if(mV21Combat){
+            resetV21Combat();mV12Selected=false;mV12ToolDelay=0;mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();
+            // The fight may have moved the player: walk back before digging on.
+            if(!mRecoveringPortableStation){mDirectBreakTarget.reset();mV14RouteDig=false;mV14EdgeDest.reset();}
+            mExecutor.reset(player);log(why);
+        }
+        mV21CombatPoll=-pause;return false;
+    };
+    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos||
+       !sdk::nearbyAvailable()||!sdk::actorIsPlayer())return end("V21 defense ended; resuming task");
+    if(!mV21Combat&&++mV21CombatPoll<4)return false;
+    mV21CombatPoll=0;
+    const auto seen=threats(player);
+    const auto me=feetPosition(player->position());
+    if(!mV21Combat){
+        const bool travelling=!mDirectBreakTarget&&(mExecutor.hasPath()||mMode==Mode::Goto||mMode==Mode::Explore||mMode==Mode::Follow||mMode==Mode::GotoBlock);
+        const auto ahead=mExecutor.heading();
+        if(std::none_of(seen.begin(),seen.end(),[&](const auto& t){return combat::worthStopping(t,me,travelling,ahead);}))return false;
+        std::string error;if(!refreshV13(player,error))return false;
+        int slot=-1;for(const char* kind:{"sword","axe","pickaxe"})if(slot<1)slot=v12::choose(mV12Hotbar,{kind,1});
+        mExecutor.reset(player);core::attack::release();mV11Primed=false;mV11HeldTicks=0;
+        if(!core::attack::selectSlot(std::max(slot,1)))return false; // Bare hands are better than ignoring it.
+        mFight={};mV21Combat=true;mV21CombatAim.resetTarget();
+        log("V21 nearby monster; defending");return true;
+    }
+    if(++mFight.ticks>400)return end("V21 combat timeout; moving on with the task",200);
+    if(mFight.pressed){core::attack::release();mFight.pressed=false;}
+    if(mFight.wait>0)--mFight.wait;
+    const auto target=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.flat<=7.f||t.shoots;});
+    if(target==seen.end()){ // A knocked back monster returns within a second.
+        core::attack::keyUp();mExecutor.pause(player);
+        return ++mFight.quiet<20?true:end("V21 defense ended; resuming task");
+    }
+    mFight.quiet=0;
+    const auto eye=eyePosition(player->position());
+    const auto rotation=player->rotation(),desired=AimController::angles(eye,target->aim);
+    const auto aim=mV21CombatAim.tick(rotation,desired);
+    if(aim.state==AimController::State::Failed)return end("V21 combat aim failed; moving on with the task",60);
+    if((aim.delta.x||aim.delta.y)&&core::actions.applyTurnDelta)core::actions.applyTurnDelta(player,aim.delta);
+    const auto off=AimController::error(desired,rotation);
+    const float width=std::max(5.f,16.f/std::max(target->range,.5f)); // half a body, in degrees
+    if(!mFight.wait&&mFight.ticks>4&&target->range<=combat::kReach+.2f&&std::abs(off.x)<width&&std::abs(off.y)<width){
+        core::attack::keyUp(); // lowers the shield
+        if(core::attack::press()){mFight.pressed=true;mFight.wait=combat::kSwing;++mFight.swings;mFight.apart=0;}
+    }
+    // Stay just out of its reach, and go after what keeps its distance.
+    const auto here=standingBlock(player);
+    std::optional<combat::Step> step;
+    if(target->flat<combat::kPersonal)step=combat::step(World::get(),here,target->aim,true);
+    else if(target->range>combat::kReach+.2f&&++mFight.apart>(target->shoots?0:30)){
+        step=combat::step(World::get(),here,target->aim,false);
+        if(!step&&mFight.apart>60)return end("V21 monster out of reach; moving on with the task",200);
+    }
+    if(step){core::attack::keyUp();mExecutor.steer(player,sdk::blockCenter(step->cell),step->jump);return true;}
+    mExecutor.pause(player);
+    if(!mFight.pressed&&target->flat<combat::kPersonal){ // Cornered: a shield in the other hand helps.
+        if(Settings::get().getBool("v21ShieldUse",false))core::attack::pressUse();else core::attack::keyDown(16);
+    }
     return true;
 }
 void Bot::resetV22Smelt(){

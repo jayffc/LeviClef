@@ -24,7 +24,7 @@ beat Minecraft automatically.**
 | Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
 | Loader | LeviLauncher with its compatible native mod runtime |
 | Default branch | `leviclef-20261129-232203`; earlier V40-based code |
-| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.25-dev** |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.26-dev** |
 | Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
 | Validation | Host tests and Android cross-compilation; game validation remains necessary |
 
@@ -108,7 +108,8 @@ Use item IDs such as `iron_ingot`, not translated display names.
 - Wood collection in batches; survival goals no longer request or place torches.
 - Cave-return breadcrumbs, terrain excavation, adjacent stair construction and
   bounded recovery from failed food-search routes.
-- Nearby-monster defense during supported active tasks.
+- Defense against nearby monsters during active tasks, without hitting endermen
+  or zombified piglins.
 
 These are implementation goals with local regression coverage, **not guarantees
 of successful survival**. See [the detailed guide](docs/USAGE.md) for prerequisites

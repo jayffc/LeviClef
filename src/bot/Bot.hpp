@@ -29,7 +29,7 @@
 #include "RoutePlanner.hpp"
 #include "BuildApproach.hpp"
 #include "BlockScan.hpp"
-#include <chrono>
+#include "Combat.hpp"
 #include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
@@ -304,7 +304,9 @@ private:
     bool tickV21Combat(sdk::Player*);
     void resetV21Combat();
     bool mV21Combat=false;
-    int mV21CombatPoll=0,mV21CombatTicks=0,mV21CombatSwing=0,mV21CombatSlot=0;
+    int mV21CombatPoll=0;
+    struct Fight { int ticks=0,wait=0,swings=0,quiet=0,apart=0; bool pressed=false; } mFight;
+    std::vector<combat::Threat> threats(sdk::Player*);
     AimController mV21CombatAim;
 
     std::vector<BlockPos> mV18FailedOres;

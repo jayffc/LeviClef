@@ -4,6 +4,7 @@
 //   natural_worlds TASK SEED watch one run with the bot's messages and the terrain at the end
 #include "sim/Game.hpp"
 #include "sim/Nature.hpp"
+#include "sim/Plan.hpp"
 #include "bot/Bot.hpp"
 
 #include <cstdio>
@@ -28,6 +29,7 @@ const std::vector<Task> tasks{
     {"hands", {}, "goto -120 90", "", 0, 300},
     {"stone_pickaxe", {}, "supply stone_pickaxe 1", "stone_pickaxe", 1, 600},
     {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
+    {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 
 struct Result { double seconds = 0, walked = 0, slowest = 0, health = 20; int mined = 0, got = 0; bool ok = false; char last[150]{}; };
@@ -56,9 +58,10 @@ Result run(const Task& task, unsigned seed, bool watch) {
     nature::enter(g, seed);
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     std::string why;
-    const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4);
+    const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
+    Plan plan = hut();
     try {
-        g.command(task.command);
+        if (build) plan.command(g); else g.command(task.command);
         g.run(task.limit, [&] { return supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
@@ -68,6 +71,9 @@ Result run(const Task& task, unsigned seed, bool watch) {
         int x = 0, z = 0; std::sscanf(task.command, "goto %d %d", &x, &z);
         r.got = std::abs(g.feet().x - x) + std::abs(g.feet().z - z);
         r.ok = why.empty() && r.got <= 1;
+    } else if (build) {
+        r.got = plan.wrong(g);
+        r.ok = why.empty() && !r.got && Bot::get().mode() == Bot::Mode::Idle;
     } else {
         r.got = *task.item ? g.count(task.item) : g.count("oak_log") + g.count("birch_log");
         r.ok = why.empty() && r.got >= task.want;

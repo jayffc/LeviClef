@@ -502,6 +502,35 @@ static void blueprintTests(){
  CHECK(blueprint::scaffoldItem({{"dirt",2},{"cobblestone",9},{"stone_pickaxe",1}},3)=="cobblestone");
  CHECK(blueprint::scaffoldItem({{"oak_planks",4},{"sand",64},{"glass",64}},4)=="oak_planks");
 
+ // A flower is narrower than its cell, and what lies flat needs an exact look.
+ CHECK(!terrain14::partial("stone")&&!terrain14::partial("oak_leaves"));
+ CHECK(terrain14::partial("poppy")->tolerance>.5f&&terrain14::partial("snow_layer")->tolerance<.5f&&terrain14::partial("wheat")->tolerance<.5f);
+ testworld::reset();testworld::put({2,0,0},"poppy");
+ CHECK(blueprint::visibleBlock(world,{.5f,1.62f,.5f},{2,0,0}));
+ testworld::put({1,0,0},"stone");CHECK(!blueprint::visibleBlock(world,{.5f,1.62f,.5f},{2,0,0}));
+
+ blueprint::Plan plan;
+ plan.add({1,2,0},"glass");plan.add({0,0,0},"stone");plan.add({0,1,0},"air");plan.sort();
+ CHECK(plan.at({1,2,0})=="glass"&&plan.at({0,1,0})=="air"&&plan.at({5,5,5}).empty());
+ CHECK(plan.solid({0,0,0})&&!plan.solid({0,1,0})&&!plan.solid({5,5,5}));
+ int cells=0;plan.each([&](const BlockPos& p,std::string_view){CHECK(p.y==cells);++cells;});CHECK(cells==3);
+
+ testworld::put({4,1,0},"oak_leaves");testworld::put({4,2,0},"oak_leaves");testworld::put({4,0,1},"oak_log");
+ // The closest first, and only then what grows further away.
+ testworld::put({5,0,1},"poppy");testworld::put({6,0,0},"poppy");testworld::put({6,1,0},"oak_leaves");
+ CHECK(blueprint::coverAround(world,{4,0,0},none).size()==3);
+ CHECK(blueprint::coverAround(world,{4,0,0},[](const BlockPos& p){return p.x<6;})==(std::vector<BlockPos>{{6,1,0}}));
+
+ // Shut in by finished work: the only way out is through what may be dug.
+ testworld::reset();
+ for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)for(int y=0;y<4;++y)if(x||z||y>2)testworld::put({x,y,z},"dirt");
+ Pathfinder::Budget dig;dig.digTerrain=true;dig.maxNodes=2000;
+ CHECK(Pathfinder::calculate(feet,Goal::any(feet,{{4,0,0}}),dig)->complete);
+ dig.keep=[](const BlockPos& p){return p.x!=-1||p.z;};
+ const auto out=Pathfinder::calculate(feet,Goal::any(feet,{{4,0,0}}),dig);CHECK(out&&out->complete);
+ for(const auto& edge:out->edges)for(const auto& p:edge.toBreak)CHECK(p.y<0||(p.x==-1&&p.z==0));
+ CHECK(terrain14::building("cobblestone")&&terrain14::building("red_sandstone")&&!terrain14::building("stone")&&!terrain14::building("dirt"));
+
  using Passes=blueprint::Passes<int>;Passes passes;
  CHECK(passes.finished()==Passes::Next::Done);
  passes.defer(1);CHECK(passes.finished()==Passes::Next::Done&&passes.pending()==1);

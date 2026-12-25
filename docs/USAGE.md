@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.28-dev**.
+This guide describes the experimental development branch through **1.6.29-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -366,7 +366,7 @@ the bot swims to the nearest shore. With no shore in sight it stays at the surfa
 until you use `!stop;`, which hands you the controls. `!set allowSwim false;` keeps
 routes out of deep water.
 
-### Building in 1.6.28-dev
+### Building since 1.6.28-dev
 
 `!build` places everything it can reach before it walks, and continues with the
 closest cell of the layer. For a part it cannot reach from the ground it looks
@@ -379,6 +379,12 @@ Cobblestone, netherrack and similar stone count only with a pickaxe, and wooden
 planks are used last. Without any, the build goes on with the rest and then shows
 `Build waiting for: 3 dirt to climb on`. `!set buildScaffold false;` keeps the bot
 on the ground, as in older versions.
+
+The bot first digs out the whole space of the plan from the top, together with
+anything that stands there, so check the place before you start. On the way it may
+dig earth, stone and leaves around the site, but not cobblestone, sandstone or
+terracotta outside of the plan. At the end it compares the building with the plan
+and repairs what is missing.
 
 The bot interrupts building to defend itself. It does not open doors, so leave the
 door out of the plan if rooms still have to be finished from inside. Stairs, doors

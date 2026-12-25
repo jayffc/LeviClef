@@ -1,6 +1,8 @@
 #pragma once
 #include "World.hpp"
 #include "Plants.hpp"
+#include <optional>
+#include <string>
 #include <string_view>
 namespace levibatone::bot::terrain14 {
 inline std::string_view name(const auto& w, const BlockPos& p) {
@@ -10,6 +12,15 @@ inline std::string_view name(const auto& w, const BlockPos& p) {
 inline bool leaves(std::string_view n){return n=="leaves"||n=="leaves2"||n.ends_with("_leaves");}
 inline bool disposable(std::string_view n){
     return n=="snow_layer"||smallPlant(n);
+}
+// Where to aim at something that fills only part of its cell, and how exactly in
+// degrees: a look past a flower digs up what stands behind it.
+struct Partial{float height,tolerance;};
+inline std::optional<Partial> partial(std::string_view n){
+    if(n=="snow_layer"||World::isCropName(std::string(n)))return Partial{.0625f,.12f};
+    for(auto k:{"leaf_litter","wildflowers","pink_petals","nether_sprouts","resin_clump"})if(n==k)return Partial{.03f,.12f};
+    if(smallPlant(n))return Partial{.25f,1.f};
+    return {};
 }
 inline bool falling(std::string_view n){
     return n=="sand"||n=="red_sand"||n=="gravel"||n.ends_with("concrete_powder");
@@ -21,6 +32,10 @@ inline bool natural(std::string_view n){
                 "sand","red_sand","gravel","sandstone","red_sandstone","clay","mud","podzol","mycelium","dirt_with_roots","rooted_dirt","moss_block","pale_moss_block","hardened_clay","dripstone_block",
                 "soul_sand","soul_soil","crimson_nylium","warped_nylium"})if(n==k)return true;
     return false;
+}
+// Natural blocks that are just as often part of a wall.
+inline bool building(std::string_view n){
+    return n.ends_with("cobblestone")||n.ends_with("sandstone")||n.ends_with("terracotta")||n=="cobbled_deepslate"||n=="hardened_clay";
 }
 inline bool hazard(const auto& w,const BlockPos& p){
     auto c=w.classify(p);return c==World::Class::Liquid||c==World::Class::Dangerous||c==World::Class::Unknown;

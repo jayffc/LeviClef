@@ -58,7 +58,9 @@ inline std::vector<Box> collision(std::string_view n) {
 inline std::vector<Box> outline(std::string_view n) {
     if (isAir(n) || isLiquid(n) || any(n, {"portal", "end_portal", "fire"})) return {};
     if (isCrop(n)) return {{0,0,0,1,.9,1}};
-    if (isPlant(n)) return {{.1,0,.1,.9,.8,.9}};
+    if (any(n, {"leaf_litter", "wildflowers", "pink_petals"})) return {{0,0,0,1,.0625,1}};
+    if (isPlant(n) && (n.find("grass") != n.npos || ends(n, {"fern", "bush"}))) return {{.125,0,.125,.875,.8125,.875}};
+    if (isPlant(n)) return {{.3125,0,.3125,.6875,.625,.6875}};
     if (ends(n, {"torch"})) return {{.4,0,.4,.6,.6,.6}};
     if (n == "snow_layer") return {{0,0,0,1,.125,1}};
     if (isFlat(n)) return {{0,0,0,1,.125,1}};

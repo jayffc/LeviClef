@@ -49,6 +49,10 @@ inline std::optional<PlaceTask> visibleFace(const World& world, sdk::Vec3 eye, c
 
 inline bool visibleBlock(const World& world, sdk::Vec3 eye, const BlockPos& target) {
     const auto c = sdk::blockCenter(target);
+    if (const auto part = terrain14::partial(terrain14::name(world, target))) {
+        const auto hit = look(world, eye, {c.x, target.y + part->height, c.z});
+        return hit.valid && hit.pos == target;
+    }
     for (const auto& d : kFaces) {
         const auto hit = look(world, eye, {c.x + .3f * d[0], c.y + .3f * d[1], c.z + .3f * d[2]});
         if (hit.valid && hit.pos == target) return true;
@@ -103,6 +107,46 @@ inline std::string scaffoldItem(const v12::Stock& stock, int blocks) {
 // Layer by layer from the bottom.
 inline bool lower(const BlockPos& a, const BlockPos& b) {
     return a.y != b.y ? a.y < b.y : a.x != b.x ? a.x < b.x : a.z < b.z;
+}
+
+inline bool isAir(std::string_view id) { return id == "air" || id == "cave_air" || id == "void_air"; }
+
+// The finished building, kept beside the list of cells that are still open.
+class Plan {
+public:
+    void clear() { *this = {}; }
+    void add(const BlockPos& pos, std::string_view id) {
+        const auto [entry, isNew] = index.try_emplace(std::string(id), static_cast<std::uint32_t>(ids.size()));
+        if (isNew) ids.push_back(entry->first);
+        cells.push_back({pos, entry->second});
+    }
+    void sort() { std::stable_sort(cells.begin(), cells.end(), [](const Cell& a, const Cell& b) { return lower(a.pos, b.pos); }); }
+    // What belongs there, or nothing outside of the plan.
+    std::string_view at(const BlockPos& pos) const {
+        const auto cell = std::lower_bound(cells.begin(), cells.end(), pos, [](const Cell& c, const BlockPos& p) { return lower(c.pos, p); });
+        return cell != cells.end() && cell->pos == pos ? std::string_view(ids[cell->id]) : std::string_view{};
+    }
+    bool solid(const BlockPos& pos) const { const auto id = at(pos); return !id.empty() && !isAir(id); }
+    void each(const auto& visit) const { for (const Cell& cell : cells) visit(cell.pos, std::string_view(ids[cell.id])); }
+private:
+    struct Cell { BlockPos pos; std::uint32_t id; };
+    std::vector<Cell> cells;
+    std::vector<std::string> ids;
+    std::map<std::string, std::uint32_t, std::less<>> index;
+};
+
+// Plants and leaves around a cell that has no place to work from, and the ground
+// right above it. Without them there is a view of it, and room for a scaffold.
+inline std::vector<BlockPos> coverAround(const World& world, const BlockPos& target, const auto& skip) {
+    std::vector<BlockPos> result;
+    for (int r = 1; r <= 2 && result.empty(); ++r)
+        for (int dy = r + 1; dy >= -r; --dy) for (int dx = -r; dx <= r; ++dx) for (int dz = -r; dz <= r; ++dz) {
+            const BlockPos p{target.x + dx, target.y + dy, target.z + dz};
+            const auto id = terrain14::name(world, p);
+            const bool covers = !dx && !dz && dy > 0 && terrain14::natural(id) && !terrain14::building(id);
+            if (p != target && (covers || terrain14::leaves(id) || (r == 1 && terrain14::disposable(id))) && !skip(p)) result.push_back(p);
+        }
+    return result;
 }
 
 // Cells that could not be done yet are tried again once other blocks exist.

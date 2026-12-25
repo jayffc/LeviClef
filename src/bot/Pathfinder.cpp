@@ -595,6 +595,7 @@ struct Pathfinder::Search::State {
                 return std::find(budget.protectedCells.begin(), budget.protectedCells.end(), p) != budget.protectedCells.end();
             };
             if (std::any_of(edge.toBreak.begin(), edge.toBreak.end(), protectedCell) ||
+                (budget.keep && std::any_of(edge.toBreak.begin(), edge.toBreak.end(), budget.keep)) ||
                 std::any_of(edge.toPlace.begin(), edge.toPlace.end(),
                             [&](const PlaceTask& p) { return protectedCell(p.target); })) continue;
             const std::uint64_t nextKey = nodeKey(edge.dest);

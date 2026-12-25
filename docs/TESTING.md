@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.28-dev**.
+This document describes the experimental development branch through **1.6.29-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -504,3 +504,20 @@ Buttons in the simulated game can arrive late. All scenarios pass with a delay o
 Device checks, on a flat test world with a small plan: a wall four blocks high with
 ten dirt on the hotbar. Watch whether each jump puts exactly one block under the
 player and whether all of them are gone at the end.
+
+## 1.6.29-dev building on natural ground
+
+A hut of 71 blocks, built where the player stands in generated worlds with hills,
+trees and flowers. Complete without a wrong block: 4 of 24 worlds with 1.6.28,
+48 of 48 now, in 109 s on average.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| A break aimed at the cell of a flower could hit the block behind it, for all tasks | Aims at the plant itself | Flower scenario, unit test |
+| Leaves in front of the door shut the bot in | Routes of `build` may dig, but never finished blocks | Tree scenario, unit test |
+| Earth in a corner was hidden by the new walls | Digs out the site first, from the top | Hillside scenario |
+| A cell hidden by leaves, flowers or earth above it was given up | Clears them once, the closest first | Tree, flower and hillside scenarios |
+| A block lost after its layer was finished stayed missing | Compares the building with the plan at the end | Natural worlds |
+| `.litematic` files with several regions were not built layer by layer | Sorted like `.mcstructure` files | Compiled only |
+
+Device check: a small hut on uneven ground with flowers and a tree next to it.

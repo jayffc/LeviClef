@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -83,6 +84,7 @@ public:
         std::optional<BlockPos> avoidFirst;
         std::vector<std::pair<BlockPos,BlockPos>> avoidEdges;
         std::vector<BlockPos> protectedCells;
+        std::function<bool(const BlockPos&)> keep; // blocks no route may dig; the same as long as the goal is
         bool allowShallowWater = false;
         Swim swim = Swim::Never;
         bool bridgeTerrain = false;

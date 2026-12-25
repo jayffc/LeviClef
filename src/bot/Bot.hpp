@@ -126,6 +126,7 @@ private:
     struct BuildCell {
         BlockPos pos;
         std::string name; // full name incl. namespace, or "minecraft:air"
+        bool clearing = false; // not part of the plan, only in the way
     };
     bool loadBuild(const std::string &file, const BlockPos &origin, std::vector<BuildCell>& cellsOut);
     void tickBuild(sdk::Player *player);
@@ -346,7 +347,10 @@ private:
     int mBuildSkipped = 0;
     int mBuildCooldown = 0;
     blueprint::Passes<BuildCell> mBuildPasses;
-    std::vector<BlockPos> mBuildPlan; // cells that will hold a block, sorted by blueprint::lower
+    blueprint::Plan mBuildPlan;
+    std::vector<BlockPos> mBuildCleared;  // cut to reach a cell; each one only once
+    int mBuildChecks = 0;                 // times the finished building was compared with the plan
+    bool mBuildSurveyed = false;
     bool mBuildCleaning = false;      // the plan is done, scaffolds are not
     struct Site {                     // where to work on the current cell from
         bool walking = false, chosen = false;
@@ -369,6 +373,10 @@ private:
     int scaffoldHeight(const BlockPos& feet) const;
     bool workNearby(sdk::Player*, int raise);
     bool nearestCellFirst(sdk::Player*);
+    void abandonSite(const std::string& why);
+    bool cellFinished(const BlockPos& pos) const;
+    bool clearAroundCell();
+    void clearSiteFirst(sdk::Player*);
     bool ownScaffold(const BlockPos&) const;
     bool beginTower(sdk::Player*, int blocks);
     bool tickTower(sdk::Player*);

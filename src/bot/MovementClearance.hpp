@@ -16,6 +16,16 @@ inline bool bodyCellOpen(const auto& world, const BlockPos& p, bool mayWade) {
     return c == World::Class::Air || c == World::Class::Passable || c == World::Class::Climbable;
 }
 
+// Slabs, soul sand, chests and similar blocks are lower than one block, so the
+// feet are inside their cell. Routes count the player as standing above them.
+inline Vec3 standingPosition(const World& world, Vec3 feet) {
+    const float cell = std::floor(feet.y);
+    if (feet.y - cell > .05f &&
+        world.canWalkOn({static_cast<int>(std::floor(feet.x)), static_cast<int>(cell), static_cast<int>(std::floor(feet.z))}))
+        feet.y = cell + 1;
+    return feet;
+}
+
 inline bool landingOpen(const World& world, const PathEdge& edge, bool mayWade) {
     const auto& p = edge.dest;
     const BlockPos head{p.x, p.y + 1, p.z};

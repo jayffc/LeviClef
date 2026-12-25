@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.18-dev**.
+This document describes the experimental development branch through **1.6.20-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -341,3 +341,20 @@ Use a copied survival world and the default **Q** drop binding. `!discardstone o
 3. Repeat with only protected items or without expendable stone in the hotbar. It should pause, then continue when you free a slot. Moving available surplus stone to the hotbar also lets it retry.
 4. Repeat during `!endprep;` near the 128-block stock threshold. Do not discard a stack that would consume the reserve; retain 24 cobblestone if available for scaffolding.
 5. Remap Q or interrupt selection by opening the inventory. The bot must not repeat a failed drop indefinitely. Restore your binding and free space, or disable disposal.
+
+## 1.6.20-dev route planning
+
+| Problem | Change | Host evidence |
+| --- | --- | --- |
+| Searches stopped at 512 nodes regardless of `maxNodes`, so a wide wall was a dead end | The search continues over later ticks, up to `maxNodes` (15000 by default; 5000 for modes with other targets, 2048 for follow) | A pocket that defeats a 512-node search is left and the goal is reached |
+| Routes were recalculated every few steps and a detour could be forgotten | The route is kept until its goal, limits or terrain change | Reuse, changed-block and already-dug-block tests |
+| Feet on slabs or soul sand never matched the planned cell | Partial blocks count as standing in the cell above | Soul sand and slab walks finish |
+| Block scans read 128 cells per tick | Up to 4096 cells within 3 ms per tick | Compiled only |
+| Newer plants counted as walls; sand and gravel were not footing | Updated block lists; loose ground counts only while supported | Classification tests |
+| Shallow water stopped every task except food search | All ordinary routes may wade through still, one-block-deep water | Existing water tests |
+| One ore beside water stopped mining; follow, getto, farm and explore repeated a blocked step | Skip the ore; remember the blocked step and try another target or direction | Compiled only |
+
+Device checks: use `goto` with a long wall in between; walk over slabs and soul
+sand; cross a shallow pond; mine near water; run `follow` and `explore` past
+obstacles. Watch the frame rate while the HUD says "Looking for a longer way
+around", because the search uses up to 12 ms of each tick.

@@ -325,8 +325,8 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
         clearInput(player);
         return {}; // No movement or stuck budget spent on a bad frame.
     }
-    const sdk::Vec3 pos = feetPosition(raw);
     const World &world = World::get();
+    const sdk::Vec3 pos = standingPosition(world, feetPosition(raw));
 
     if (mEdgeIndex >= mPath->edges.size()) {
         reset(player);

@@ -1,5 +1,6 @@
 #pragma once
 #include "World.hpp"
+#include "Plants.hpp"
 #include <string_view>
 namespace levibatone::bot::terrain14 {
 inline std::string_view name(const auto& w, const BlockPos& p) {
@@ -8,12 +9,18 @@ inline std::string_view name(const auto& w, const BlockPos& p) {
 }
 inline bool leaves(std::string_view n){return n=="leaves"||n=="leaves2"||n.ends_with("_leaves");}
 inline bool disposable(std::string_view n){
-    return n=="snow_layer"||n=="short_grass"||n=="tall_grass"||n=="tallgrass"||
-        n=="grass"||n=="fern"||n=="large_fern"||n=="dead_bush"||n=="deadbush";
+    return n=="snow_layer"||smallPlant(n);
+}
+inline bool falling(std::string_view n){
+    return n=="sand"||n=="red_sand"||n=="gravel"||n.ends_with("concrete_powder");
 }
 inline bool natural(std::string_view n){
     if(disposable(n)||leaves(n)||n=="snow")return true;
-    for(auto k:{"stone","granite","diorite","andesite","deepslate","cobbled_deepslate","tuff","calcite","dirt","grass_block","coarse_dirt","cobblestone","netherrack","blackstone","basalt","smooth_basalt","end_stone"})if(n==k)return true;return false;
+    if(n.ends_with("_terracotta")&&!n.ends_with("_glazed_terracotta"))return true;
+    for(auto k:{"stone","granite","diorite","andesite","deepslate","cobbled_deepslate","tuff","calcite","dirt","grass_block","coarse_dirt","cobblestone","netherrack","blackstone","basalt","smooth_basalt","end_stone",
+                "sand","red_sand","gravel","sandstone","red_sandstone","clay","mud","podzol","mycelium","dirt_with_roots","rooted_dirt","moss_block","pale_moss_block","hardened_clay","dripstone_block",
+                "soul_sand","soul_soil","crimson_nylium","warped_nylium"})if(n==k)return true;
+    return false;
 }
 inline bool hazard(const auto& w,const BlockPos& p){
     auto c=w.classify(p);return c==World::Class::Liquid||c==World::Class::Dangerous||c==World::Class::Unknown;
@@ -29,12 +36,21 @@ inline bool diggable(const auto& w,const BlockPos& p){
     static constexpr int ds[6][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
     for(auto& d:ds){BlockPos q{p.x+d[0],p.y+d[1],p.z+d[2]};auto c=w.classify(q);
         if(c==World::Class::Unknown||c==World::Class::Dangerous||c==World::Class::Liquid)return false;
-        if(d[1]==1){auto n=name(w,q);if(n=="sand"||n=="red_sand"||n=="gravel"||n.ends_with("concrete_powder"))return false;}
+        if(d[1]==1){auto n=name(w,q);if(falling(n))return false;}
     }return true;
 }
 // A vertical cut is a single-block descent, never an unverified shaft.
 inline bool fullSupport26(const auto& w,const BlockPos& p){
     auto n=name(w,p);
+    if(falling(n)){
+        // Loose ground is only as good as what holds it up.
+        for(int depth=1;depth<=4;++depth){
+            const BlockPos below{p.x,p.y-depth,p.z};
+            if(!w.canWalkOn(below))return false;
+            if(!falling(name(w,below)))return true;
+        }
+        return true;
+    }
     return !leaves(n)&&w.canWalkOn(p)&&(natural(n)||n=="bedrock"||n=="obsidian"||n=="ancient_debris"||n.ends_with("_ore"));
 }
 inline bool safeVertical26(const auto& w,const BlockPos& feet,const BlockPos& target){
@@ -43,7 +59,7 @@ inline bool safeVertical26(const auto& w,const BlockPos& feet,const BlockPos& ta
     const BlockPos support{target.x,target.y-1,target.z};
     if(!fullSupport26(w,support))return false;
     const auto above=name(w,feet);
-    if(above=="sand"||above=="red_sand"||above=="gravel"||above.ends_with("concrete_powder"))return false;
+    if(falling(above))return false;
     return !hazard(w,feet)&&!hazard(w,{feet.x,feet.y+1,feet.z});
 }
 }

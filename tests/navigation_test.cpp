@@ -1,6 +1,7 @@
 #include "bot/Executor.hpp"
 #include "bot/MovementClearance.hpp"
 #include "bot/PlayerPosition.hpp"
+#include "bot/RoutePlanner.hpp"
 #include "bot/Settings.hpp"
 #include "bot/StrongholdSurvey.hpp"
 #include "bot/EndRecon.hpp"
@@ -320,9 +321,112 @@ static void endReconTests(){
 
 }
 
+// Follows the planner the way Bot::requestPath does: a few committed steps,
+// then another request from the new cell. Returns the number of requests.
+static int follow(RoutePlanner& planner, BlockPos& at, const Goal& goal, const Pathfinder::Budget& b, std::size_t batch) {
+    for (int requests=1; requests<=600; ++requests) {
+        if (goal.isInGoal(at)) return requests;
+        auto step=planner.next(at,goal,b,50);
+        if (step.status==RoutePlanner::Status::Searching) continue;
+        if (step.status==RoutePlanner::Status::NoRoute) return -1;
+        CHECK(step.path->start==at);
+        at=step.path->edges[std::min(batch,step.path->size())-1].dest;
+    }
+    return -2;
+}
+
+static void detourTests() {
+    testworld::reset();
+    // A deep U-shaped pocket open to the west: the direct way east is a dead end.
+    for (int y=0; y<=3; ++y) {
+        for (int z=-14; z<=14; ++z) testworld::put({10,y,z},"bedrock");
+        for (int x=-14; x<=10; ++x) { testworld::put({x,y,-14},"bedrock"); testworld::put({x,y,14},"bedrock"); }
+    }
+    const Goal goal{Goal::Type::Block,16,0,0};
+    auto b=budget(); b.maxNodes=512;
+    auto shortSighted=Pathfinder::calculate({8,0,0},goal,b);
+    CHECK(!shortSighted->complete); // This is the search the bot used to stop at.
+    b.maxNodes=15000;
+    RoutePlanner planner; BlockPos at{8,0,0};
+    CHECK(follow(planner,at,goal,b,4)>0 && at==BlockPos{16,0,0});
+
+    // An enclosed start ends quickly without a route.
+    testworld::reset();
+    for (int y=-1; y<=3; ++y) for (int x=-2; x<=2; ++x) for (int z=-2; z<=2; ++z)
+        if (y==-1||y==3||std::abs(x)==2||std::abs(z)==2) testworld::put({x,y,z},"bedrock");
+    planner.clear(); at={0,0,0};
+    CHECK(planner.next(at,{Goal::Type::XZ,0,0,20},b,50).status!=RoutePlanner::Status::Searching);
+}
+
+static void reusedPlanTests() {
+    testworld::reset();
+    const Goal goal{Goal::Type::Block,6,0,0};
+    auto b=budget(); RoutePlanner planner;
+    CHECK(!planner.next({0,0,0},goal,b,50).reused);
+    auto next=planner.next({2,0,0},goal,b,50);
+    CHECK(next.reused && next.path->size()==4 && next.path->complete);
+    testworld::put({3,0,0},"bedrock"); // A block appears on the kept route.
+    next=planner.next({2,0,0},goal,b,50);
+    CHECK(next.status==RoutePlanner::Status::Ready && !next.reused && next.path->edges.front().dest!=BlockPos{3,0,0});
+    b.avoidEdges.push_back({{2,0,0},next.path->edges.front().dest});
+    CHECK(!planner.next({2,0,0},goal,b,50).reused);
+
+    // A dug block leaves the plan and is not requested twice.
+    testworld::reset(); planner.clear(); b=budget(); b.digTerrain=true;
+    for (int z=-32; z<=32; ++z) for (int y=0; y<=5; ++y) testworld::put({1,y,z},"stone");
+    const Goal behind{Goal::Type::Block,2,0,0};
+    auto dig=planner.next({0,0,0},behind,b,50);
+    CHECK(dig.path && dig.path->edges.front().toBreak.size()==2);
+    const auto cut=dig.path->edges.front().toBreak.front();
+    testworld::put(cut,"air");
+    dig=planner.next({0,0,0},behind,b,50);
+    CHECK(dig.reused && dig.path->edges.front().toBreak.size()==1 && dig.path->edges.front().toBreak.front()!=cut);
+}
+
+static void partialBlockTests() {
+    for (auto [block,height] : {std::pair{"soul_sand",.875f},{"oak_slab",.5f}}) {
+        Walker w;
+        for (int x=0; x<=4; ++x) for (int z=-1; z<=1; ++z) testworld::put({x,-1,z},block);
+        const float y=height-1;
+        CHECK(standingPosition(World::get(),{.5f,y,.5f}).y==0.f);
+        CHECK(standingPosition(World::get(),{9.5f,.6f,.5f}).y==.6f); // jumping over open ground
+        auto path=route({0,0,0},{3,0,0},budget());
+        CHECK(path->complete);
+        w.executor.setPath(path);
+        for (float x=.5f; x<=3.5f; x+=1) { w.at(x,y,.5f); CHECK(!w.tick()); }
+        CHECK(!w.executor.hasPath() && w.neutral());
+    }
+}
+
+static void blockKnowledgeTests() {
+    testworld::reset();
+    const auto& world=World::get();
+    const BlockPos p{1,0,0};
+    for (auto id : {"minecraft:red_tulip","minecraft:bush","minecraft:leaf_litter","minecraft:short_dry_grass",
+                    "minecraft:wildflowers","minecraft:crimson_roots"}) {
+        testworld::put(p,id);
+        CHECK(world.canWalkThrough(p) && !world.canWalkOn(p));
+    }
+    for (auto id : {"minecraft:web","minecraft:wooden_door","minecraft:cake","minecraft:bamboo","minecraft:reeds"}) {
+        testworld::put(p,id);
+        CHECK(!world.canWalkThrough(p) && !world.canWalkOn(p) && world.isSolid(p)); // still minable
+    }
+    testworld::put(p,"minecraft:oak_trapdoor"); CHECK(world.canWalkOn(p));
+    CHECK(!terrain14::disposable("reeds") && terrain14::disposable("poppy"));
+    CHECK(terrain14::natural("orange_terracotta") && !terrain14::natural("orange_glazed_terracotta"));
+
+    // Sand is footing only while something holds it up.
+    testworld::put({1,-1,0},"sand"); CHECK(terrain14::fullSupport26(world,{1,-1,0}));
+    testworld::put({1,-2,0},"air");  CHECK(!terrain14::fullSupport26(world,{1,-1,0}));
+    testworld::reset();
+    testworld::put({1,-1,0},"sand"); testworld::put(p,"water");
+    CHECK(shallowWater(world,p)); // the usual river bed
+}
+
 int main() {
     try {
         endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        detourTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

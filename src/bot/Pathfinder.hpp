@@ -83,7 +83,28 @@ public:
     // Call synchronously on the game thread while the current BlockSource is valid.
     static std::shared_ptr<const Path> calculate(const BlockPos &start, const Goal &goal, const Budget &budget);
 
-    // Filled in by the last calculate() call for HUD display.
+    // The same search, resumable over several game ticks so that a wide detour
+    // does not have to fit inside one frame. Game thread only.
+    class Search {
+    public:
+        Search(const BlockPos &start, const Goal &goal, const Budget &budget);
+        ~Search();
+        bool loaded() const;
+        // Continues until `nodeLimit` total expansions or the time slice ends.
+        // Returns true once the search is over (goal, dead end or maxNodes).
+        bool run(int nodeLimit, int milliseconds);
+        int nodesConsidered() const;
+        bool foundStep() const;
+        double blocksGained() const; // how much closer the best endpoint is
+        std::shared_ptr<const Path> result() const;
+
+    private:
+        friend class Pathfinder;
+        struct State;
+        std::unique_ptr<State> mState;
+    };
+
+    // Filled in by the last calculate() or Search::result() call for HUD display.
     struct Stats {
         int nodesConsidered = 0;
         bool partial = false;

@@ -1,5 +1,6 @@
 #include "World.hpp"
 #include "SurvivalTasks.hpp"
+#include "Plants.hpp"
 
 #include <algorithm>
 #include <string_view>
@@ -46,6 +47,16 @@ World::Class classifyName(std::string_view name) {
         return World::Class::Dangerous;
     }
 
+    if (smallPlant(name)) return World::Class::Passable;
+
+    // Collision shapes that are neither open nor a full landing surface. Webs
+    // have no collision but hold the player for many seconds.
+    if (isOneOf(name, {"web", "cobweb", "flower_pot", "cake", "turtle_egg", "sniffer_egg", "chain",
+                       "iron_chain", "lightning_rod", "end_rod", "azalea", "flowering_azalea",
+                       "bamboo", "reeds"}) || hasSuffix(name, {"_door"})) {
+        return World::Class::Obstacle;
+    }
+
     if (isOneOf(name, {"iron_bars", "glass_pane", "fence", "fence_gate", "cobblestone_wall"}) ||
         hasSuffix(name, {"_fence", "_fence_gate", "_wall", "_glass_pane"})) {
         return World::Class::Obstacle;
@@ -64,16 +75,19 @@ World::Class classifyName(std::string_view name) {
                        "redstone_torch", "redstone_wire", "repeater", "comparator", "lever",
                        "tripwire", "tripwire_hook", "string", "snow_layer", "rail",
                        "powered_rail", "detector_rail", "activator_rail", "wheat", "carrots",
-                       "potatoes", "beetroot", "beetroots", "nether_wart", "cobweb", "scaffolding", "sculk_vein",
+                       "potatoes", "beetroot", "beetroots", "nether_wart", "scaffolding", "sculk_vein",
                        "moss_carpet", "pale_moss_carpet", "big_dripleaf", "small_dripleaf",
-                       "hanging_roots", "spore_blossom", "azalea", "flowering_azalea", "lily_pad",
+                       "hanging_roots", "spore_blossom", "lily_pad",
                        "pitcher_plant", "pitcher_crop", "torchflower_crop", "frogspawn",
-                       "sea_pickle", "turtle_egg", "sniffer_egg", "cake", "flower_pot", "skull",
+                       "sea_pickle", "skull",
                        "head", "sign", "wall_sign", "banner", "wall_banner", "amethyst_cluster",
                        "amethyst_cluster_large", "amethyst_cluster_medium", "amethyst_cluster_small",
                        "cave_vines", "cave_vines_plant", "glow_berries", "cocoa", "farmland",
-                       "grass_path", "dirt_path", "end_rod", "lightning_rod", "chain",
-                       "waterlily"})) {
+                       "grass_path", "dirt_path",
+                       "waterlily", "trip_wire", "unpowered_repeater", "powered_repeater",
+                       "unpowered_comparator", "powered_comparator", "golden_rail",
+                       "unlit_redstone_torch", "cave_vines_body_with_berries",
+                       "cave_vines_head_with_berries"})) {
         return World::Class::Passable;
     }
 

@@ -26,6 +26,7 @@
 #include "InventoryPressure.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
+#include "RoutePlanner.hpp"
 #include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
@@ -85,6 +86,9 @@ private:
 
     void tickImpl(sdk::Player *player);
     void requestPath(sdk::Player *player);
+    bool nextExploreDirection();
+    RoutePlanner mRoutePlanner;
+    int mExploreFailures = 0;
     void adoptPendingPath();
     void requestScan(const BlockPos &feet);
     void adoptPendingScan(const BlockPos &feet, sdk::Player *player);

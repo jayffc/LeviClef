@@ -81,8 +81,8 @@ struct MovementCandidate {
 
 const Settings &settings() { return Settings::get(); }
 
-// Each calculate() call observes terrain synchronously on the game thread. Adjacent
-// A* edges share cells. Discard these observations before movement or the next plan.
+// Terrain is observed synchronously on the game thread and shared by adjacent A*
+// edges. A search may span a few ticks, so movement always rechecks the live world.
 class SearchTerrain {
 public:
     explicit SearchTerrain(const Pathfinder::Budget& budget)
@@ -497,63 +497,53 @@ std::shared_ptr<const Path> Path::prefix(std::size_t length) const {
 namespace { thread_local Pathfinder::Stats gLastStats; }
 Pathfinder::Stats Pathfinder::lastStats() { return gLastStats; }
 
-std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const Goal &goal, const Budget &budget) {
-    const double weight = heuristicWeight();
-    const auto startTime = std::chrono::steady_clock::now();
-    const auto elapsedMs = [&] {
-        return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now() - startTime)
-                                    .count());
-    };
-
-    const SearchTerrain world(budget);
-    gLastStats = {};
-    if (!world.getBlock(start)) return nullptr; // not in a loaded chunk
-
-    std::unordered_map<std::uint64_t, NodeInfo> nodes;
-    nodes.reserve(std::clamp(budget.maxNodes, 1, 4096));
-
+struct Pathfinder::Search::State {
     using QueueEntry = std::tuple<double, std::uint64_t, double>; // f, key, g at insertion
-    std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
 
-    const std::uint64_t startKey = nodeKey(start);
-    nodes[startKey] = NodeInfo{0.0, 0, PathEdge{}, false};
-    double bestH = goalHeuristic(goal, start, weight);
-    open.emplace(bestH, startKey, 0.0);
+    State(const BlockPos& from, const Goal& to, const Budget& limits)
+        : start(from), goal(to), budget(limits), weight(heuristicWeight()), world(budget),
+          startKey(nodeKey(from)), bestKey(startKey) {
+        startH = bestH = goalHeuristic(goal, start, weight);
+        loaded = world.getBlock(start) != nullptr;
+        if (!loaded) return;
+        nodes.reserve(std::clamp(budget.maxNodes, 1, 4096));
+        nodes[startKey] = NodeInfo{};
+        candidates.reserve(24);
+        open.emplace(bestH, startKey, 0.0);
+    }
 
-    std::uint64_t bestKey = startKey;
-    int considered = 0;
-    std::vector<MovementCandidate> candidates;
-    candidates.reserve(24);
-    const int failureTimeout = std::max(budget.failureTimeoutMs, budget.timeoutMs);
-    while (!open.empty() && considered < budget.maxNodes) {
-        const int elapsed = elapsedMs();
-        if (elapsed >= failureTimeout || (bestKey != startKey && elapsed >= budget.timeoutMs)) break;
-
+    // Expands at most one node. Returns true when no more work is possible.
+    bool advance() {
+        if (finished) return true;
+        if (open.empty() || considered >= budget.maxNodes) return finished = true;
         const auto [f, key, currentG] = open.top();
         open.pop();
-        if (currentG != nodes.at(key).g) continue; // Superseded entry uses no expansion budget.
+        if (currentG != nodes.at(key).g) return false; // Superseded entry uses no expansion budget.
         const BlockPos pos = keyPos(key);
         if (inGoal(goal, pos)) {
             bestKey = key;
-            break;
+            return finished = true;
         }
         ++considered;
 
         successors(world, pos, candidates);
         for (auto &candidate : candidates) {
-            if(key==startKey && budget.avoidFirst && candidate.edge.dest==*budget.avoidFirst)continue;
-            if(std::any_of(budget.avoidEdges.begin(),budget.avoidEdges.end(),[&](const auto& edge){
-                return edge.first==pos&&edge.second==candidate.edge.dest;
-            }))continue;
-            auto protectedCell=[&](const BlockPos& p){return std::find(budget.protectedCells.begin(),budget.protectedCells.end(),p)!=budget.protectedCells.end();};
-            if(std::any_of(candidate.edge.toBreak.begin(),candidate.edge.toBreak.end(),protectedCell)||
-               std::any_of(candidate.edge.toPlace.begin(),candidate.edge.toPlace.end(),[&](const PlaceTask& p){return protectedCell(p.target);}))continue;
-            const std::uint64_t nextKey = nodeKey(candidate.edge.dest);
-            const double g = currentG + candidate.edge.cost;
+            const auto& edge = candidate.edge;
+            if (key == startKey && budget.avoidFirst && edge.dest == *budget.avoidFirst) continue;
+            if (std::any_of(budget.avoidEdges.begin(), budget.avoidEdges.end(), [&](const auto& avoided) {
+                    return avoided.first == pos && avoided.second == candidate.edge.dest;
+                })) continue;
+            auto protectedCell = [&](const BlockPos& p) {
+                return std::find(budget.protectedCells.begin(), budget.protectedCells.end(), p) != budget.protectedCells.end();
+            };
+            if (std::any_of(edge.toBreak.begin(), edge.toBreak.end(), protectedCell) ||
+                std::any_of(edge.toPlace.begin(), edge.toPlace.end(),
+                            [&](const PlaceTask& p) { return protectedCell(p.target); })) continue;
+            const std::uint64_t nextKey = nodeKey(edge.dest);
+            const double g = currentG + edge.cost;
             auto &next = nodes[nextKey];
             if (nextKey == startKey || (next.hasParent && next.g <= g)) continue;
-            const double h = goalHeuristic(goal, candidate.edge.dest, weight);
+            const double h = goalHeuristic(goal, edge.dest, weight);
             next.g = g;
             next.parent = key;
             next.edge = std::move(candidate.edge);
@@ -566,32 +556,75 @@ std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const G
                 bestKey = nextKey;
             }
         }
+        return false;
     }
 
-    auto path = std::make_shared<Path>();
-    path->start = start;
-    path->complete = inGoal(goal, keyPos(bestKey));
-    path->allowShallowWater = budget.allowShallowWater;
+    const BlockPos start;
+    const Goal goal;
+    const Budget budget; // SearchTerrain refers to this copy.
+    const double weight;
+    const SearchTerrain world;
+    const std::uint64_t startKey;
+    std::uint64_t bestKey;
+    double startH = 0, bestH = 0;
+    bool loaded = false, finished = false;
+    int considered = 0;
+    std::unordered_map<std::uint64_t, NodeInfo> nodes;
+    std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
+    std::vector<MovementCandidate> candidates;
+};
 
-    std::vector<std::uint64_t> chain;
-    for (std::uint64_t key = bestKey; key != startKey;) {
-        const auto it = nodes.find(key);
-        if (it == nodes.end() || !it->second.hasParent) break;
-        chain.push_back(key);
+Pathfinder::Search::Search(const BlockPos& start, const Goal& goal, const Budget& budget)
+    : mState(std::make_unique<State>(start, goal, budget)) {}
+Pathfinder::Search::~Search() = default;
+
+bool Pathfinder::Search::loaded() const { return mState->loaded; }
+int Pathfinder::Search::nodesConsidered() const { return mState->considered; }
+bool Pathfinder::Search::foundStep() const { return mState->bestKey != mState->startKey; }
+double Pathfinder::Search::blocksGained() const { return (mState->startH - mState->bestH) / mState->weight; }
+
+bool Pathfinder::Search::run(int nodeLimit, int milliseconds) {
+    if (!mState->loaded) return true;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+    while (mState->considered < nodeLimit) {
+        if (std::chrono::steady_clock::now() >= deadline) break;
+        if (mState->advance()) return true;
+    }
+    return mState->finished;
+}
+
+std::shared_ptr<const Path> Pathfinder::Search::result() const {
+    const State& s = *mState;
+    if (!s.loaded) return nullptr;
+    auto path = std::make_shared<Path>();
+    path->start = s.start;
+    path->complete = inGoal(s.goal, keyPos(s.bestKey));
+    path->allowShallowWater = s.budget.allowShallowWater;
+    for (std::uint64_t key = s.bestKey; key != s.startKey;) {
+        const auto it = s.nodes.find(key);
+        if (it == s.nodes.end() || !it->second.hasParent) break;
+        path->edges.push_back(it->second.edge);
         key = it->second.parent;
     }
-    std::reverse(chain.begin(), chain.end());
-    path->edges.reserve(chain.size());
-    double total = 0.0;
-    for (const std::uint64_t key : chain) {
-        auto& edge = nodes.at(key).edge;
-        total += edge.cost;
-        path->edges.push_back(std::move(edge));
-    }
-    path->cost = total;
-
-    gLastStats = Stats{considered, !path->complete};
+    std::reverse(path->edges.begin(), path->edges.end());
+    for (const auto& edge : path->edges) path->cost += edge.cost;
+    gLastStats = Stats{s.considered, !path->complete};
     return path;
+}
+
+std::shared_ptr<const Path> Pathfinder::calculate(const BlockPos &start, const Goal &goal, const Budget &budget) {
+    const auto startTime = std::chrono::steady_clock::now();
+    gLastStats = {};
+    Search search(start, goal, budget);
+    if (!search.loaded()) return nullptr; // not in a loaded chunk
+    const int failureTimeout = std::max(budget.failureTimeoutMs, budget.timeoutMs);
+    while (true) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - startTime).count();
+        if (elapsed >= failureTimeout || (search.foundStep() && elapsed >= budget.timeoutMs)) break;
+        if (search.mState->advance()) break;
+    }
+    return search.result();
 }
 
 }

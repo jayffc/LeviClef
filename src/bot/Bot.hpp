@@ -118,7 +118,7 @@ private:
     std::vector<BlockPos> mV16Visited;
     std::optional<BlockPos> mV16AvoidStart,mV16AvoidDest;
     bool mV16InventoryAuto=true;
-    bool mV14RouteDig=false;
+    bool mV14RouteDig=false,mLooseAbove=false;
     int mV14RouteBlocks=0;
     std::optional<BlockPos> mV14EdgeDest;
 
@@ -270,10 +270,12 @@ private:
     bool placementSupport(PlaceKind,const BlockPos&)const;
     PlacementProgress mPlaceProgress;
     std::string mLastPlaceFailure;
-    std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices;
+    std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices,mStationStands,mStationTried;
     std::optional<BlockPos> mStationApproachGoal;
+    std::unique_ptr<Pathfinder::Search> mStationSearch;
+    BlockPos mStationFrom{};
     bool mStationSeeking=false,mStationTravelling=false,mStationTerrainTravelling=false;
-    int mStationSearchPass=0,mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
+    int mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
     int approachStation(sdk::Player*);
     void resetStationRecovery();
     void failStationRecovery(sdk::Player*,const std::string&);

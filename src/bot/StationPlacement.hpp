@@ -5,6 +5,7 @@
 #include "Ray18.hpp"
 #include "AimController.hpp"
 #include <algorithm>
+#include <memory>
 #include <vector>
 namespace levibatone::bot::station {
 inline bool support(const World& world,const BlockPos& p){
@@ -53,18 +54,24 @@ inline bool canStand(const World& world,const BlockPos& p){
  return world.canWalkThrough(p)&&world.canWalkThrough({p.x,p.y+1,p.z})&&
   support(world,{p.x,p.y-1,p.z})&&!terrain14::hazard(world,p)&&!terrain14::hazard(world,{p.x,p.y+1,p.z});
 }
-inline std::shared_ptr<const Path> approachPath(const World& world,const BlockPos& start,const BlockPos& stand,bool terrain,bool dig,bool place){
- if(start==stand||!canStand(world,stand))return {};
- auto choices=placements(world,stand,{},2);sdk::Vec3 eye{stand.x+.5f,stand.y+1.62f,stand.z+.5f};
- if(std::none_of(choices.begin(),choices.end(),[&](const PlaceTask& task){return visible(world,eye,task);})&&clearableTargets(world,stand,{}).empty())return {};
- Goal goal;goal.type=Goal::Type::Block;goal.x=stand.x;goal.y=stand.y;goal.z=stand.z;
- Pathfinder::Budget budget;budget.maxNodes=terrain?1024:256;
- budget.timeoutMs=budget.failureTimeoutMs=terrain?8:4;
- budget.digTerrain=terrain&&dig;budget.bridgeTerrain=terrain&&place;
- auto path=Pathfinder::calculate(start,goal,budget);
- if(!path||!path->complete||path->edges.empty()||path->edges.size()>32)return {};
- if(!terrain&&std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return !e.toBreak.empty()||!e.toPlace.empty();}))return {};
- return path;
+// Could a workstation be put down from here?
+inline bool usefulStand(const World& world,const BlockPos& stand){
+ if(!canStand(world,stand))return false;
+ const sdk::Vec3 eye{stand.x+.5f,stand.y+1.62f,stand.z+.5f};
+ const auto choices=placements(world,stand,{},2);
+ return std::any_of(choices.begin(),choices.end(),[&](const PlaceTask& task){return visible(world,eye,task);})||
+  !clearableTargets(world,stand,{}).empty();
+}
+// One search for the nearest of all `stands`. It may go on for several ticks:
+// a time limit would make a slow device miss a way that a fast one finds.
+inline std::unique_ptr<Pathfinder::Search> approachSearch(const BlockPos& start,std::vector<BlockPos> stands,bool dig,bool place,const DigTools& tools={}){
+ Pathfinder::Budget budget;budget.maxNodes=4096;budget.allowShallowWater=true;
+ budget.digTerrain=dig;budget.bridgeTerrain=place;budget.tools=tools;
+ return std::make_unique<Pathfinder::Search>(start,Goal::any(start,std::move(stands)),budget);
+}
+inline std::shared_ptr<const Path> approachPath(const Pathfinder::Search& search){
+ auto path=search.result();
+ return path&&path->complete&&!path->edges.empty()&&path->edges.size()<=32?path:nullptr;
 }
 inline bool walkingOnly(const Path& path){
  return path.complete&&!path.edges.empty()&&std::none_of(path.edges.begin(),path.edges.end(),[](const PathEdge& e){return !e.toBreak.empty()||!e.toPlace.empty();});

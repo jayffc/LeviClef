@@ -109,6 +109,14 @@ public:
         return c.breakCost;
     }
 
+    // Digging what comes down from above afterwards, one block after the other.
+    double looseCost(const BlockPos& p) const {
+        double cost = 0;
+        for (int n = terrain14::looseAbove(*this, p); n > 0; --n)
+            cost += digTicks(terrain14::name(*this, {p.x, p.y + n, p.z}), rules.tools) + terrain14::kSettleTicks;
+        return cost;
+    }
+
     const World& live;
     const Pathfinder::Budget& rules;
     const bool allowBreak, allowDownward, verticalDig, parkour, sprint;
@@ -149,7 +157,8 @@ World::Class classAt(const SearchTerrain& world, const BlockPos& pos) {
 
 // Cost to make `pos` passable: 0 when already passable, break cost when solid
 // and breakable, COST_INF otherwise. Appends to toBreak when breaking.
-double clearCost(const SearchTerrain &world, const BlockPos &pos, std::vector<BlockPos> &toBreak) {
+// Nothing may come down on the player, who stands below when it is `overhead`.
+double clearCost(const SearchTerrain &world, const BlockPos &pos, std::vector<BlockPos> &toBreak, bool overhead = false) {
     const World::Class klass = classAt(world, pos);
     if (klass == World::Class::Air || klass == World::Class::Liquid ||
         klass == World::Class::Passable || klass == World::Class::Climbable) {
@@ -157,8 +166,15 @@ double clearCost(const SearchTerrain &world, const BlockPos &pos, std::vector<Bl
     }
     if (klass == World::Class::Dangerous || klass == World::Class::Unknown) return kCostInf;
     const double cost = breakCost(world, pos);
-    if (cost < kCostInf) toBreak.push_back(pos);
-    return cost;
+    if (cost >= kCostInf) return kCostInf;
+    const double loose = world.looseCost(pos);
+    if (overhead && loose > 0) return kCostInf;
+    // Count a loose column only once for two cells of an edge above each other.
+    const BlockPos last = toBreak.empty() ? BlockPos{} : toBreak.back();
+    const int apart = !toBreak.empty() && last.x == pos.x && last.z == pos.z ? pos.y - last.y : 0;
+    toBreak.push_back(pos);
+    if (apart == 1 && terrain14::falling(terrain14::name(world, pos))) return 0;
+    return cost + (apart == -1 ? 0 : loose);
 }
 
 // Cost when `pos` must be a safe surface to stand on.
@@ -226,7 +242,7 @@ MovementCandidate ascendEdge(const SearchTerrain &world, const BlockPos &from, i
     cost += clearCost(world, {dest.x, dest.y + 1, dest.z}, toBreak);
     if (cost >= kCostInf) return candidate;
     // Jump arc needs headroom above the current head block.
-    cost += clearCost(world, {from.x, from.y + 2, from.z}, toBreak);
+    cost += clearCost(world, {from.x, from.y + 2, from.z}, toBreak, true);
     if (cost >= kCostInf) return candidate;
 
     cost += kWalkOneBlock + kJumpOneBlock + world.jumpPenalty;
@@ -313,7 +329,7 @@ MovementCandidate ladderUpEdge(const SearchTerrain &world, const BlockPos &from)
     if (world.classify(dest) != World::Class::Climbable) return candidate;
     if (world.classify(from) != World::Class::Climbable) return candidate;
     std::vector<BlockPos> toBreak;
-    double cost = clearCost(world, {dest.x, dest.y + 1, dest.z}, toBreak);
+    double cost = clearCost(world, {dest.x, dest.y + 1, dest.z}, toBreak, true);
     if (cost >= kCostInf) return candidate;
     cost += kLadderUpOne;
     candidate.edge.dest = dest;

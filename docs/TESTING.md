@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.30-dev**.
+This document describes the experimental development branch through **1.6.31-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -533,3 +533,22 @@ simulated game can delay them: `SIM_LAG=3 build/host-tests/scenarios`.
 With buttons up to 3 ticks (0.15 s) late all 59 scenarios pass. The survival tasks
 in natural worlds pass with 4 ticks as well (120 of 120 runs), but then a fight
 against two zombies at once still costs 14 of 20 health.
+
+## 1.6.31-dev sand, gravel and the place for the crafting table
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| No route could dig below sand or gravel. In a river bed the bot shut itself in and `mine` gave up after six minutes | Digs what comes down too, up to five blocks, but not where water or lava could follow and not above its own head | World 56, sand pit and gravel scenarios, unit tests |
+| Would have started on an ore while sand was still falling in front of it, and then skipped it for good | Waits until it has settled | Iron in world 4: 120 s without the wait, 47 s with it |
+| Where no table or furnace could stand, every place nearby got a search of its own, each cut off after 4 or 8 ms. Shallow water counted as a wall | A single search for the nearest place that will do, continued in the next tick | `craft_` scenarios: on leaves 37 s before, 17 s now; in shallow water and behind a wall it failed before, 19 s now |
+| Three searches for the way to a portal were cut off after 8 ms as well | 30 ms | Not simulated |
+
+The time limit also made the host test `placement` fail now and then (3 of 12
+runs with sanitizers); its result no longer depends on the speed of the machine.
+
+Five tasks in 36 worlds that were not used during development: 179 of 180 before
+this version, the failure being world 56; 180 of 180 with it.
+
+Device check: `!mine` or `!goto` through a gravel pocket or below a desert, with
+the health bar in view. `!supply wooden_pickaxe 1` with logs, standing in shallow
+water.

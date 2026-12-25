@@ -482,7 +482,7 @@ void Game::stepWorld() {
     while (!updates.empty()&&updates.begin()->first<=tick) {due.push_back(updates.begin()->second);updates.erase(updates.begin());}
     for (const auto& p:due) {
         const auto name=at(p);const BlockPos under{p.x,p.y-1,p.z},over{p.x,p.y+1,p.z};
-        if (falls(name)&&replaceable(at(under))) {put(under,name);put(p,"air");update(p,3);update(under,3);continue;}
+        if (falls(name)&&replaceable(at(under))) {put(under,name);put(p,"air");update(p,2);update(under,8);continue;} // about 0.5 s a block
         if (isFlat(name)&&collision(at(under)).empty()&&!name.ends_with("torch")) {
             put(p,"air");for (auto& s:drops(name,int(random()%1000))) drop({p.x+.5,p.y+.3,p.z+.5},s);update(p,2);continue;
         }

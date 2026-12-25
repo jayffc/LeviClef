@@ -47,8 +47,8 @@ void surroundings(Game& g) {
             for (int x = feet.x - 5; x <= feet.x + 5; ++x) {
                 const std::string name(g.at({x, y, z}));
                 const bool body = x == feet.x && z == feet.z && (y == feet.y || y == feet.y + 1);
-                std::putchar(body ? '@' : name == "air" ? '.' : name == "water" ? '~' : name == "lava" ? '!' :
-                             name.find("ore") != name.npos ? 'O' : name.find("log") != name.npos ? 'L' : name[0]);
+                std::putchar(body ? '@' : name == "air" ? '.' : name == "water" ? '~' : name == "lava" ? '!' : name == "sand" ? ':' :
+                             name == "gravel" ? ';' : name.find("ore") != name.npos ? 'O' : name.find("log") != name.npos ? 'L' : name[0]);
             }
             std::putchar('\n');
         }

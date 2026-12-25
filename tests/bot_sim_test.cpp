@@ -138,6 +138,24 @@ SCENARIO(goto_tunnel_dig) { // A hill in the way; digging through is allowed.
     finish(g, 60);
     CHECK(atXZ(g, 16, 0)); unharmed(g);
 }
+SCENARIO(goto_through_gravel) { // What is above comes down several times.
+    g.fill({-12, 60, -12}, {16, 63, 12}, "bedrock"); g.fill({4, 64, -12}, {16, 76, 12}, "bedrock");
+    g.fill({4, 64, -1}, {16, 69, 1}, "stone");
+    g.fill({7, 64, -1}, {13, 68, 1}, "gravel");
+    g.fill({-12, 64, -12}, {3, 76, -12}, "bedrock"); g.fill({-12, 64, 12}, {3, 76, 12}, "bedrock"); g.fill({-12, 64, -12}, {-12, 76, 12}, "bedrock");
+    g.give("stone_pickaxe"); g.give("stone_shovel");
+    g.command("goto 19 64 0");
+    finish(g, 150);
+    CHECK(atXZ(g, 19, 0) && g.mined >= 20); unharmed(g); // Through the hill, not around it.
+}
+SCENARIO(mine_from_sand_pit) { // Shut in by sand: every way out is below more of it.
+    g.fill({-8, 64, -8}, {8, 67, 8}, "sand"); g.fill({0, 64, 0}, {0, 67, 0}, "air");
+    g.fill({4, 64, 0}, {4, 64, 2}, "iron_ore");
+    g.give("stone_pickaxe");
+    g.command("mine iron_ore 3");
+    finish(g, 150);
+    CHECK(g.count("raw_iron") >= 3); unharmed(g);
+}
 SCENARIO(goto_unreachable) { // Must give up with a message instead of running forever.
     g.fill({20, 60, -3}, {26, 70, 3}, "bedrock");
     g.fill({22, 64, -1}, {24, 66, 1}, "air");
@@ -486,6 +504,26 @@ SCENARIO(craft_wooden_pickaxe) {
     g.command("supply wooden_pickaxe 1");
     g.run(60, [&] { return g.count("wooden_pickaxe") > 0; });
     CHECK(g.count("wooden_pickaxe") == 1); unharmed(g);
+}
+static void makesPickaxe(Game& g, double seconds) {
+    g.give("oak_log", 6);
+    g.command("supply wooden_pickaxe 1");
+    g.run(seconds, [&] { return g.count("wooden_pickaxe") > 0; });
+    CHECK(g.count("wooden_pickaxe") == 1); unharmed(g);
+}
+SCENARIO(craft_away_from_leaves) { // No table can stand on leaves: walk to firm ground.
+    g.fill({-5, 63, -5}, {5, 63, 5}, "oak_leaves");
+    makesPickaxe(g, 60);
+}
+SCENARIO(craft_behind_wall) { // The nearest ground is behind a wall, the way leads around it.
+    g.fill({-6, 63, -9}, {6, 63, 9}, "oak_leaves");
+    g.fill({-6, 64, -9}, {-3, 67, 9}, "bedrock"); g.fill({3, 64, -9}, {6, 67, 6}, "bedrock");
+    g.fill({-6, 64, -9}, {6, 67, -9}, "bedrock"); g.fill({-6, 64, 9}, {6, 67, 9}, "bedrock");
+    makesPickaxe(g, 60);
+}
+SCENARIO(craft_from_shallow_water) {
+    g.fill({-5, 63, -5}, {5, 63, 5}, "water");
+    makesPickaxe(g, 60);
 }
 
 }

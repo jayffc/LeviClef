@@ -8,6 +8,7 @@
 #include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/BuildApproach.hpp"
+#include <limits>
 #include <deque>
 #include "bot/RoutePlanner.hpp"
 #include "bot/Tower.hpp"
@@ -44,6 +45,38 @@ void progressTests(){
  int press=0,release=0;bool failed=false;
  for(int i=0;i<100;++i){auto action=progress.tick(o);press+=action==Action::Press;release+=action==Action::Release;if(action==Action::Failed){failed=true;break;}}
  CHECK(failed&&press==0&&release==1&&progress.reason()=="placement not observed after use");
+}
+void looseTests(){
+ // Sand above a block comes down, and nothing worse may follow it.
+ testworld::reset();auto& w=World::get();
+ const BlockPos p{2,0,0};testworld::put(p,"stone");
+ CHECK(terrain14::looseAbove(w,p)==0&&terrain14::diggable(w,p));
+ testworld::put({2,1,0},"sand");testworld::put({2,2,0},"gravel");
+ CHECK(terrain14::looseAbove(w,p)==2&&terrain14::diggable(w,p));
+ testworld::put({3,2,0},"water");CHECK(terrain14::looseAbove(w,p)==-1&&!terrain14::diggable(w,p));
+ testworld::put({3,2,0},"stone");testworld::put({2,3,0},"lava");CHECK(terrain14::looseAbove(w,p)==-1);
+ for(int y=1;y<=5;++y)testworld::put({2,y,0},"sand");CHECK(terrain14::looseAbove(w,p)==5);
+ testworld::put({2,6,0},"sand");CHECK(terrain14::looseAbove(w,p)==-1); // A dune, not a pocket.
+
+ // Shut in: the way out leads below sand, but never takes it down on the own head.
+ testworld::reset();
+ for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=0;y<4;++y)if(x||z||y>1)testworld::put({x,y,z},y==2?"stone":"sand");
+ Pathfinder::Budget dig;dig.digTerrain=true;dig.maxNodes=4000;
+ const auto out=Pathfinder::calculate({0,0,0},{Goal::Type::Block,6,0,0},dig);CHECK(out&&out->complete);
+ BlockPos from=out->start;
+ for(const auto& edge:out->edges){
+  for(const auto& b:edge.toBreak)CHECK(!(b.x==from.x&&b.z==from.z&&b.y>from.y&&terrain14::looseAbove(w,b)));
+  from=edge.dest;
+ }
+ // Each block that comes down costs another dig.
+ const auto cost=[&](const char* above){
+  testworld::reset();
+  for(int y=0;y<6;++y)for(int z=-1;z<=1;++z)if(z)for(int x=-1;x<=3;++x)testworld::put({x,y,z},"bedrock");
+  for(int y=0;y<6;++y){testworld::put({-1,y,0},"bedrock");testworld::put({1,y,0},y<2?"dirt":y==2?above:"stone");}
+  testworld::put({0,2,0},"bedrock");
+  return Pathfinder::calculate({0,0,0},{Goal::Type::Block,3,0,0},dig)->cost;
+ };
+ CHECK(cost("gravel")>cost("stone")+20);
 }
 void terrainTests(){
  CHECK(!World::nameMatches("minecraft:crying_obsidian","obsidian"));
@@ -207,13 +240,21 @@ void stationApproachTests(){
  testworld::reset();auto& world=World::get();
  for(int z=-32;z<=32;++z)for(int y=0;y<=2;++y)testworld::put({1,y,z},"stone");
  const BlockPos start{0,0,0},stand{2,0,0};
- CHECK(!station::approachPath(world,start,stand,false,false,false));
- CHECK(!station::approachPath(world,start,stand,true,false,false));
- auto path=station::approachPath(world,start,stand,true,true,false);
+ const auto wayTo=[&](std::vector<BlockPos> places,bool dig,bool place){
+  std::erase_if(places,[&](const BlockPos& p){return !station::usefulStand(world,p);});
+  if(places.empty())return std::shared_ptr<const Path>{};
+  auto search=station::approachSearch(start,std::move(places),dig,place);
+  while(!search->run(std::numeric_limits<int>::max(),1)){} // However many ticks it takes.
+  return station::approachPath(*search);
+ };
+ CHECK(!wayTo({stand},false,false));
+ auto path=wayTo({stand},true,false);
  CHECK(path&&path->complete);
  CHECK(std::any_of(path->edges.begin(),path->edges.end(),[](const PathEdge& edge){return !edge.toBreak.empty();}));
- testworld::put(stand,"lava");CHECK(!station::approachPath(world,start,stand,true,true,true));
- testworld::reset();CHECK(!station::approachPath(world,start,start,true,true,true));
+ path=wayTo({{-9,0,0},stand,{-3,0,0}},true,false); // The nearest, and no wall to dig through.
+ CHECK(path&&path->edges.back().dest==(BlockPos{-3,0,0})&&station::walkingOnly(*path));
+ testworld::put(stand,"lava");CHECK(!wayTo({stand},true,true));
+ testworld::reset();
  testworld::put({1,-1,0},"bedrock");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
@@ -599,4 +640,4 @@ static void towerTests(){
  tower.reset();o={};o.ready=o.aimed=true;CHECK(tower.tick(o)==Step::Jump);
  o.aimed=false;o.height=1.1f;CHECK(tower.tick(o)==Step::Wait);
 }
-int main(){try{liquidTests();blueprintTests();towerTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{liquidTests();blueprintTests();towerTests();activeNetherPortalTests();ringSurveyTests();progressTests();looseTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

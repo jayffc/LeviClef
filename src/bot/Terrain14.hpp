@@ -45,14 +45,26 @@ inline bool fluidAdjacent(const auto& w,const BlockPos& p){
     for(auto& d:ds)if(hazard(w,{p.x+d[0],p.y+d[1],p.z+d[2]}))return true;
     return false;
 }
+// How many loose blocks come down when the one at `p` is taken away, or -1 when
+// there are too many or something else could follow them.
+inline constexpr int kSettleTicks=12; // until the next loose block has come down
+inline int looseAbove(const auto& w,const BlockPos& p){
+    static constexpr int kMost=5;
+    for(int n=0;n<=kMost;++n){
+        const BlockPos q{p.x,p.y+1+n,p.z};
+        if(!falling(name(w,q)))return n&&hazard(w,q)?-1:n;
+        if(n==kMost)break;
+        for(const BlockPos d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})if(hazard(w,{q.x+d.x,q.y,q.z+d.z}))return -1;
+    }
+    return -1;
+}
 inline bool diggable(const auto& w,const BlockPos& p){
     auto klass=w.classify(p);auto id=name(w,p);
     if(!natural(id)||(klass!=World::Class::Solid&&!(klass==World::Class::Passable&&disposable(id))))return false;
     static constexpr int ds[6][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
     for(auto& d:ds){BlockPos q{p.x+d[0],p.y+d[1],p.z+d[2]};auto c=w.classify(q);
         if(c==World::Class::Unknown||c==World::Class::Dangerous||c==World::Class::Liquid)return false;
-        if(d[1]==1){auto n=name(w,q);if(falling(n))return false;}
-    }return true;
+    }return looseAbove(w,p)>=0;
 }
 // A vertical cut is a single-block descent, never an unverified shaft.
 inline bool fullSupport26(const auto& w,const BlockPos& p){

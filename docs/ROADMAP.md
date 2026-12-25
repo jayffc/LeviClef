@@ -21,6 +21,8 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 18 | `build` leaves out everything above two blocks | Climb on blocks of its own and remove them again | Done in 1.6.28 |
 | 20 | `build` leaves gaps on slopes, among flowers and under trees | Clear the site first; dig out of the way what blocks it | Done in 1.6.29 |
 | 19 | Placing a block came before defending | Fight first; no pause while a monster is close | Done in 1.6.28 |
+| 21 | Nothing below sand or gravel could be dug, so the bot got stuck in it | Dig what comes down as well, unless water could follow | Done in 1.6.31 |
+| 22 | No crafting table where the bot stood (shallow water, leaves, behind a wall): the recipe failed, or took 20 s longer | One search for the nearest place that will do, spread over ticks instead of cut off after 8 ms | Done in 1.6.31 |
 | 8 | Player health is unknown, so the bot cannot retreat | Needs a verified health read for 1.26.60 | Blocked: device analysis |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |

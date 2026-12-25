@@ -366,6 +366,7 @@ private:
     } mTower;
     std::vector<BlockPos> mScaffold;  // those that are still there
     int mTowerTrouble = 0;
+    std::optional<BlockPos> mTowerFailedAt; // no second attempt there
     struct SideJob {                  // a later cell done now because it is in reach
         bool active = false;
         std::vector<BlockPos> failed;

@@ -824,7 +824,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mBuildFile=file;
         mBuildCells=std::move(staged);
         mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
-        mBuildPasses.clear();mSite={};mTower.left=0;mScaffold.clear();mTowerTrouble=0;mBuildCleaning=false;mSideJob={};
+        mBuildPasses.clear();mSite={};mTower.left=0;mScaffold.clear();mTowerTrouble=0;mTowerFailedAt.reset();mBuildCleaning=false;mSideJob={};
         mBuildPlan.clear();mBuildCleared.clear();mBuildChecks=0;mBuildSurveyed=false;mV14RouteBlocks=0;
         for(const auto& cell:mBuildCells)mBuildPlan.add(cell.pos,buildBlockId(cell.name));
         mBuildPlan.sort();
@@ -1470,7 +1470,8 @@ bool Bot::approachBuildCell(sdk::Player* player,bool breaking) {
 
 bool Bot::beginTower(sdk::Player* player,int blocks) {
     std::string error;
-    if (!core::attack::gameplay()||!refreshV13(player,error)) return false;
+    const auto here=standingBlock(player);
+    if (mTowerFailedAt==here||!core::attack::gameplay()||!refreshV13(player,error)) return false;
     const auto item=blueprint::scaffoldItem(mV13Inventory.stock,blocks);
     if (item.empty()) {
         if (mBuildCleaning) return false;
@@ -1481,7 +1482,6 @@ bool Bot::beginTower(sdk::Player* player,int blocks) {
     mExecutor.reset(player);core::attack::release();
     if (!core::attack::selectSlot(static_cast<int>(slot-mV12Hotbar.begin())+1)) return false;
     mV12Selected=false;
-    const auto here=standingBlock(player);
     mSite.tried.push_back(here);
     mTower={};mTower.cell=here;mTower.item=item;mTower.left=blocks;
     return true;
@@ -1509,7 +1509,7 @@ bool Bot::tickTower(sdk::Player* player) {
     }
     const auto action=mTower.step.tick(now);
     if (action==TowerStep::Action::Raised) {
-        mScaffold.push_back(cell);
+        mScaffold.push_back(cell);mTowerTrouble=0;mTowerFailedAt.reset();
         ++mTower.cell.y;mTower.step.reset();
         if (--mTower.left==0) mExecutor.pause(player);
         return true;
@@ -1517,7 +1517,7 @@ bool Bot::tickTower(sdk::Player* player) {
     if (action==TowerStep::Action::Failed) {
         core::attack::releaseUse();mExecutor.reset(player);
         if (now.placed) mScaffold.push_back(cell);
-        mTower.left=0;++mTowerTrouble;
+        mTower.left=0;++mTowerTrouble;mTowerFailedAt=cell;
         log("scaffold given up: "+std::string(mTower.step.reason()));
         return true;
     }

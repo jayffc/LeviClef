@@ -33,12 +33,11 @@ public:
             enter(Stage::Rise);
             return Action::Jump;
         case Stage::Rise:
-            // The block only fits while the feet are above its top.
-            if (now.height >= 1.f && now.aimed) { enter(Stage::Place); return Action::Press; }
+            if (now.height >= pressHeight() && now.aimed) { enter(Stage::Place); return Action::Press; }
             if (mTicks > 20) return again("cannot jump here");
             return now.height < .4f ? Action::Jump : Action::Wait;
         case Stage::Place:
-            if (now.height >= 1.f && now.aimed && mTicks < 12) return Action::Wait;
+            if (now.height >= pressHeight() && now.aimed && mTicks < 12) return Action::Wait;
             enter(Stage::Fall);
             return Action::Release;
         case Stage::Fall:
@@ -54,6 +53,9 @@ public:
 
 private:
     enum class Stage { Ready, Rise, Place, Fall, Land };
+    // The block only fits while the feet are above its top. When that did not
+    // work, the button may take some time to arrive, so press on the way up.
+    float pressHeight() const { return mTries < 2 ? 1.f : mTries == 2 ? .7f : .4f; }
     void enter(Stage stage) { mStage = stage; mTicks = 0; }
     Action again(std::string_view why) {
         if (++mTries >= 4) return fail(why);

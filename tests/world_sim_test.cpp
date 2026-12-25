@@ -1,6 +1,7 @@
 // Ordinary survival tasks in generated natural worlds, one process per run.
 //   natural_worlds                 every task in two worlds; all must succeed
 //   natural_worlds TASK SEEDS      one task ("all" for every one) in more worlds, as a table
+//   SIM_LAG=3 natural_worlds       buttons reach the game three ticks late
 //   natural_worlds TASK SEED watch one run with the bot's messages and the terrain at the end
 #include "sim/Game.hpp"
 #include "sim/Nature.hpp"
@@ -8,6 +9,7 @@
 #include "bot/Bot.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <sys/wait.h>
@@ -55,6 +57,7 @@ void surroundings(Game& g) {
 
 Result run(const Task& task, unsigned seed, bool watch) {
     Game g(seed); g.verbose = watch;
+    if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     nature::enter(g, seed);
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     std::string why;

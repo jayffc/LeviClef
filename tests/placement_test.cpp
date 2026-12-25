@@ -564,6 +564,25 @@ static void towerTests(){
   }
   CHECK(done&&o.placed&&o.height==1&&presses==1);
  }
+ // A branch above cuts the jump short: a late button has to be pressed sooner.
+ for(int lag=0;lag<=4;++lag){
+  TowerStep tower;TowerStep::Observation o;o.aimed=true;std::deque<bool> sent;
+  float speed=0;bool use=false,done=false;
+  for(int t=0;t<400&&!done;++t){
+   o.ready=o.height==0;const auto action=tower.tick(o);CHECK(action!=Step::Failed);
+   if(action==Step::Press)use=true;
+   if(action==Step::Release)use=false;
+   done=action==Step::Raised;sent.push_back(use);bool arrived=false;
+   if(int(sent.size())>lag){arrived=sent.front();sent.pop_front();}
+   if(arrived&&o.height>=1)o.placed=true;
+   const float floor=o.placed?1.f:0.f;
+   if(action==Step::Jump&&o.height==floor)speed=.42f;
+   o.height+=speed;speed=(speed-.08f)*.98f;
+   if(o.height>=1.2f&&!o.placed){o.height=1.2f;speed=-.0784f;}
+   if(o.height<=floor){o.height=floor;speed=0;}
+  }
+  CHECK(done);
+ }
  // Nothing appears: four jumps, then it gives up. The button is never left held.
  TowerStep tower;TowerStep::Observation o;o.ready=o.aimed=true;
  float speed=0;int presses=0,releases=0;bool failed=false;

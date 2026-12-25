@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.29-dev**.
+This document describes the experimental development branch through **1.6.30-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -498,9 +498,6 @@ lake, and wait until the bot is ashore; watch the air bubbles.
 | Waited 0.25 s before every block | Only after changing the item | Solid block of 125: 87 s before, 57 to 65 s now |
 | Placing came before defending, and a fight ended after nine seconds with the camera "lost" | Defends first; keeps aiming; one second instead of three without defence | Wall attacked by pairs of zombies: died before, unhurt now |
 
-Buttons in the simulated game can arrive late. All scenarios pass with a delay of
-0, 2 and 4 ticks (`SIM_LAG=4 build/host-tests/scenarios`).
-
 Device checks, on a flat test world with a small plan: a wall four blocks high with
 ten dirt on the hotbar. Watch whether each jump puts exactly one block under the
 player and whether all of them are gone at the end.
@@ -521,3 +518,17 @@ trees and flowers. Complete without a wrong block: 4 of 24 worlds with 1.6.28,
 | `.litematic` files with several regions were not built layer by layer | Sorted like `.mcstructure` files | Compiled only |
 
 Device check: a small hut on uneven ground with flowers and a tree next to it.
+
+## 1.6.30-dev late buttons
+
+On a device a button may reach the game some ticks after the bot pressed it. The
+simulated game can delay them: `SIM_LAG=3 build/host-tests/scenarios`.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| With a branch overhead and buttons 0.2 s late no jump placed its block | Presses sooner after two failed jumps | Unit test with a delay of 0 to 4 ticks |
+| Three failed jumps at one place ended all climbing for the rest of a building | Tries another place; only three different ones in a row end it | Hut in natural worlds, 0.2 s late: 38 of 40 before, 40 of 40 now |
+
+With buttons up to 3 ticks (0.15 s) late all 58 scenarios pass. The survival tasks
+in natural worlds pass with 4 ticks as well (120 of 120 runs), but then a fight
+against two zombies at once still costs 14 of 20 health.

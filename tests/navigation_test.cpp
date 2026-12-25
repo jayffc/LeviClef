@@ -390,6 +390,29 @@ static void reusedPlanTests() {
     CHECK(dig.reused && dig.path->edges.front().toBreak.size()==1 && dig.path->edges.front().toBreak.front()!=cut);
 }
 
+static void sprintTests() {
+    const auto sprinting = [] { return sdk::testFlag(sdk::testInput.mRawInputState, sdk::MoveInputFlag::SprintDown); };
+    Walker w;
+    auto path = route({0,0,0}, {5,0,0}, budget());
+    CHECK(path && path->size() == 5);
+    w.player.facing = {0, -90}; // towards +X
+    w.executor.setPath(path);
+    CHECK(!w.tick() && sprinting());
+    w.at(1.5f,0,.5f); CHECK(!w.tick() && sprinting());
+    w.at(2.5f,0,.5f); CHECK(!w.tick() && sprinting());
+    // Slow down before the end so that momentum does not overshoot.
+    w.at(3.5f,0,.5f); CHECK(!w.tick() && !sprinting());
+    // Not sideways, and not towards a corner.
+    w.at(.5f,0,.5f); w.player.facing = {0, 0}; w.executor.setPath(path);
+    CHECK(!w.tick() && !sprinting());
+    auto corner = std::make_shared<Path>(*path);
+    corner->edges[2].dest = {2,0,1};
+    w.player.facing = {0, -90}; w.executor.setPath(corner);
+    CHECK(!w.tick() && !sprinting());
+    w.executor.swim(&w.player, {1,0,0}, true);
+    CHECK(w.jump() && sdk::testInput.mMove.y > .9f);
+}
+
 static BlockScan scanFor(const std::string& target, BlockPos from, int radius) {
     BlockScan scan(from, radius);
     int calls = 0;
@@ -471,7 +494,7 @@ static void blockKnowledgeTests() {
 int main() {
     try {
         endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
-        detourTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
+        detourTests(); sprintTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

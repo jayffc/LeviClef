@@ -1,0 +1,60 @@
+#pragma once
+#include <algorithm>
+#include <optional>
+#include <queue>
+#include <unordered_map>
+#include "FoodSearch.hpp"
+#include "Terrain14.hpp"
+
+namespace levibatone::bot::liquid {
+
+inline bool lava(const World& world, const BlockPos& p) {
+    const auto name = terrain14::name(world, p);
+    return name == "lava" || name == "flowing_lava";
+}
+inline bool wet(const World& world, const BlockPos& p) {
+    return world.classify(p) == World::Class::Liquid || lava(world, p);
+}
+inline bool dry(const World& world, const BlockPos& p) {
+    const auto c = world.classify(p);
+    return c == World::Class::Air || c == World::Class::Passable;
+}
+// Somewhere ordinary walking can continue from.
+inline bool shore(const World& world, const BlockPos& p) {
+    return (dry(world, p) || shallowWater(world, p)) && dry(world, {p.x, p.y + 1, p.z}) &&
+           world.canWalkOn({p.x, p.y - 1, p.z});
+}
+
+// The next cell on the shortest swim from `from` to a shore. Lava is only
+// crossed when the player is already in it.
+inline std::optional<BlockPos> nextStep(const World& world, const BlockPos& from, int maxCells = 2048) {
+    const bool burning = lava(world, from) || lava(world, {from.x, from.y + 1, from.z});
+    const auto swimmable = [&](const BlockPos& p) {
+        if (lava(world, p)) return burning;
+        if (world.classify(p) == World::Class::Liquid) return true;
+        // Floating at the surface: feet in air directly above the liquid.
+        return dry(world, p) && wet(world, {p.x, p.y - 1, p.z});
+    };
+    const auto key = [&](const BlockPos& p) {
+        return (p.x - from.x + 64) | (p.y - from.y + 64) << 8 | (p.z - from.z + 64) << 16;
+    };
+    struct Visit { BlockPos cell, first; };
+    std::queue<Visit> open;
+    std::unordered_map<int, bool> seen{{key(from), true}};
+    open.push({from, from});
+    for (int visited = 0; !open.empty() && visited < maxCells; ++visited) {
+        const auto [cell, first] = open.front();
+        open.pop();
+        for (const auto& d : {BlockPos{0,1,0}, {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1}, {0,-1,0}}) {
+            const BlockPos p{cell.x + d.x, cell.y + d.y, cell.z + d.z};
+            if (std::max({std::abs(p.x - from.x), std::abs(p.y - from.y), std::abs(p.z - from.z)}) > 24) continue;
+            if (!seen.emplace(key(p), true).second) continue;
+            const auto step = cell == from ? p : first;
+            if (d.y == 0 && shore(world, p)) return step;
+            if (swimmable(p)) open.push({p, step});
+        }
+    }
+    return {};
+}
+
+}

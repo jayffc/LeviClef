@@ -8,6 +8,8 @@
 #include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/BuildApproach.hpp"
+#include "bot/LiquidEscape.hpp"
+#include "bot/OreDepth.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
 #include <iostream>
@@ -423,6 +425,29 @@ static void ringSurveyTests(){
  for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
  CHECK(!survey.result()&&survey.tick(world)==endportal::RingSurvey::State::Exhausted);
 }
+static int swim(BlockPos at){
+ const auto& world=World::get();int steps=0;
+ while(!liquid::shore(world,at)){
+  const auto next=liquid::nextStep(world,at);if(!next||++steps>40)return -1;
+  CHECK(std::abs(next->x-at.x)+std::abs(next->y-at.y)+std::abs(next->z-at.z)==1);at=*next;
+ }
+ return steps;
+}
+static void liquidTests(){
+ // A pool three blocks deep: rise, then step out at its rim.
+ testworld::reset();auto& world=World::get();
+ for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({x,y,z},"water");
+ CHECK(!liquid::shore(world,{0,-3,0})&&liquid::shore(world,{4,0,0}));
+ CHECK(swim({0,-3,0})==7);
+ // Lava in the pool is avoided from water, but crossed when already burning.
+ for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({2,y,z},"lava");
+ for(auto p=std::optional<BlockPos>{BlockPos{1,-1,0}};!liquid::shore(world,*p);){p=liquid::nextStep(world,*p);CHECK(p&&!liquid::lava(world,*p));}
+ CHECK(swim({2,-2,0})>0);
+ // Sealed in: no shore, so the caller only stays afloat.
+ testworld::reset();testworld::put({0,-5,0},"water");CHECK(!liquid::nextStep(world,{0,-5,0}));
+
+ CHECK(oreDepth("deepslate_diamond_ore")==-53&&oreDepth("iron_ore")==16&&!oreDepth("coal_ore")&&!oreDepth("oak_log"));
+}
 static void blueprintTests(){
  testworld::reset();auto& world=World::get();
  // The player stands in the cell that has to be filled: step aside.
@@ -451,4 +476,4 @@ static void blueprintTests(){
  passes.deferMissing(2,"glass");CHECK(passes.finished()==Passes::Next::WaitForMaterial&&passes.lacking().at("glass")==1);
  passes.take();CHECK(passes.lacking().empty()&&passes.finished()==Passes::Next::Done);
 }
-int main(){try{blueprintTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{liquidTests();blueprintTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

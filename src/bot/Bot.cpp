@@ -1,5 +1,7 @@
 #include "../core/Hunger.hpp"
 #include "Bot.hpp"
+#include "LiquidEscape.hpp"
+#include "OreDepth.hpp"
 #include "SurvivalPlan.hpp"
 #include "Progress21.hpp"
 #include "Smelt22.hpp"
@@ -175,6 +177,7 @@ void Bot::stop() {
         }
     }
     mRoutePlanner.clear();mExploreFailures=0;
+    mLiquidTicks=mLiquidEscapes=0;mVeinDrops=0;mVeinOrigin.reset();
     mV36RouteGoal.reset();mV36BlockedEdges.clear();
     resetV26Landing();
     resetV21Combat();resetV21Place();
@@ -669,6 +672,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mHuntTravelling=false;mReturnRoute.finish();mInventoryRequired.clear();mEquippingArmor=false;
         mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;
         mRoutePlanner.clear();mExploreFailures=0;mGoal.reset();
+        mLiquidTicks=mLiquidEscapes=0;mVeinDrops=0;mVeinOrigin.reset();
         mScanState.reset();mPendingScan.reset();mScanComputing=false;
     };
     if (command == "goto") {
@@ -870,14 +874,12 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     if (command == "help") {
         return {
-            "goto <x> [y] <z> - path to position",
-            "mine <block> [count] - find and mine blocks",
-            "stop - cancel the bot",
-            "set <key> <value> - change a setting",
-            "tool <slot> <item>; autotool on|off; discardstone on|off",
-            "get <item> [count]; stock <item> <count>",
-            "slot <1-9>; fight [1-5]",
-            "settings - list settings",
+            "goto <x> [y] <z>; getto <block>; follow [name]; explore",
+            "mine <block> [count]; farm; build <file>",
+            "get <item> [count]; craft <item> [count]; food [count]",
+            "netherprep; endprep; strongeye; torch",
+            "stop; resume; status; inventory [page]",
+            "set <key> <value>; settings; autotool on|off",
         };
     }
 
@@ -929,7 +931,7 @@ bool Bot::beginV16Explore(sdk::Player* player){
     const auto feet=standingBlock(player);
     static constexpr int dirs[8][2]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}};
     int attempt=mExploreTries++;
-    const int distance=std::clamp(Settings::get().getInt("mineScanRadius",32)/2,8,16);
+    const int distance=std::clamp(Settings::get().getInt("mineScanRadius",32)*3/4,8,24); // mostly unseen terrain
     if(mV16Visited.empty() || !(mV16Visited.back()==feet))mV16Visited.push_back(feet);
     // Prefer a waypoint distant from previously attempted regions, with rotating tie-break.
     int chosen=attempt%8; double best=-1;
@@ -938,10 +940,11 @@ bool Bot::beginV16Explore(sdk::Player* player){
         if(nearest>best){best=nearest;chosen=k;}}
     const auto& dir=dirs[chosen];
     Goal g;g.type=Goal::Type::XZ;g.x=feet.x+dir[0]*distance;g.z=feet.z+dir[1]*distance;
-    const auto ore=v12::normalize(mMineTarget);
+    const auto depth=player->dimension()&&player->dimension()->id()==0?oreDepth(v12::normalize(mMineTarget)):std::nullopt;
     // A staircase towards deeper terrain, not a vertical shaft. The V14 planner checks every edge.
-    if(Settings::get().getBool("v14Dig",true) && (ore=="diamond_ore"||ore=="deepslate_diamond_ore") && feet.y>-53 && attempt%3!=2){
-        g.type=Goal::Type::Block;g.y=std::max(-53,feet.y-8);
+    if(Settings::get().getBool("v14Dig",true) && depth && feet.y>*depth && attempt%3!=2){
+        g.type=Goal::Type::Block;g.y=std::max(*depth,feet.y-8);
+        g.x=feet.x+dir[0]*8;g.z=feet.z+dir[1]*8;
     }
     if(g.x < -30000000 || g.x > 30000000 || g.z < -30000000 || g.z > 30000000)return false;
     mV16Visited.push_back({g.x,g.type==Goal::Type::XZ?feet.y:g.y,g.z});
@@ -1125,9 +1128,10 @@ void Bot::requestPath(sdk::Player *player) {
             retryV16Route(player,"V21 bridge support not reachable");return;
         }
         std::size_t count=1;
-        if(edge.kind==PathEdge::Kind::Walk&&!edge.jump&&!(mHuntTravelling&&mHuntSurfaceReady)){
-            while(count<path->edges.size()&&count<4){const auto& next=path->edges[count];
-                if(next.kind!=PathEdge::Kind::Walk||next.jump||!next.toBreak.empty()||!next.toPlace.empty()||next.dest.y!=edge.dest.y)break;
+        // Walk the whole unobstructed stretch; the executor rechecks every edge.
+        if(!(mHuntTravelling&&mHuntSurfaceReady)){
+            while(count<path->edges.size()&&count<16){const auto& next=path->edges[count];
+                if(!next.toBreak.empty()||!next.toPlace.empty())break;
                 ++count;
             }
         }
@@ -2099,6 +2103,32 @@ bool Bot::tickV21Craft(sdk::Player* player){
         log("V25 craft verified: "+step.item+" +"+std::to_string(count-mV21CraftBefore));mV23CraftNativeWait=0;phase(0);return count<mV20Expected;}
     return fail("unknown UI state");
 }
+bool Bot::beginLiquidEscape(sdk::Player* player){
+    if(mLiquidTicks>0)return true;
+    const auto feet=playerFeetBlock(player->position());
+    if(!feet||mLiquidEscapes>=8)return false;
+    if(!liquid::wet(World::get(),*feet)&&!liquid::wet(World::get(),{feet->x,feet->y+1,feet->z}))return false; // Fire and the like.
+    ++mLiquidEscapes;mLiquidTicks=1;
+    resetV21Place();resetV21Combat();resetV18Torch();mV18TorchRequested=false;
+    core::attack::releaseSlot();cancelV8Break(true);
+    mDirectBreakTarget.reset();mV14RouteDig=mV26FloorBreak=false;mV12Selected=false;mV12ToolDelay=0;
+    mExecutor.reset(player);mRoutePlanner.clear();mV14EdgeDest.reset();
+    log("In deep liquid; swimming to the nearest shore");
+    return true;
+}
+void Bot::tickLiquidEscape(sdk::Player* player,const BlockPos& feet){
+    const auto& world=World::get();
+    if(!core::attack::gameplay()){mExecutor.pause(player);return;}
+    if(liquid::shore(world,feet)&&std::abs(standingPosition(world,feetPosition(player->position())).y-feet.y)<.1f){
+        mLiquidTicks=0;mExecutor.pause(player);log("Back on solid ground; resuming task");return;
+    }
+    if(++mLiquidTicks>600){
+        mLiquidTicks=0;mExecutor.pause(player);stop();log("No shore reached; manual escape required");return;
+    }
+    const auto step=liquid::nextStep(world,feet);
+    // Without a visible shore at least stay at the surface.
+    mExecutor.swim(player,step.value_or(feet),!step||step->y>=feet.y);
+}
 void Bot::resetV21Combat(){mHuntWeaponReady=false;if(mV21Combat){core::attack::release();core::attack::releaseUse();core::attack::keyUp();}mV21Combat=false;mV21CombatTicks=mV21CombatSwing=mV21CombatSlot=mV21CombatPoll=0;mV21CombatAim.resetTarget();}
 bool Bot::tickV21Combat(sdk::Player* player){
     auto end=[&](){if(mV21Combat){resetV21Combat();mV12Selected=false;mV12ToolDelay=0;mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();log("V21 defense ended; resuming task");}return false;};
@@ -3021,7 +3051,35 @@ void Bot::completeSupplyCheckpoint(sdk::Player* player){
     mV13CommandPlayer=player;for(auto& msg:advanceV19Supply(item,n,batches))log(msg);mV13CommandPlayer=nullptr;
 }
 
+// A connected block that can be mined from here. Drops wait on the ground, so
+// this needs an item query that is known to work.
+std::optional<BlockPos> Bot::nextInVein(sdk::Player* player,const BlockPos& from){
+    if(mV10Finish||!mDropsVisible||mRecoveringPortableStation||mVeinDrops>=6)return {};
+    const auto& world=World::get();
+    const auto feet=standingBlock(player);
+    std::optional<BlockPos> best;double score=1e30;
+    for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz){
+        const BlockPos p{from.x+dx,from.y+dy,from.z+dz};
+        if(p==from||(p.x==feet.x&&p.z==feet.z&&p.y<feet.y)||!world.isBreakable(p)||blacklisted(p))continue;
+        const auto* block=static_cast<const sdk::Block*>(world.getBlock(p));
+        const auto* name=block?block->fullName():nullptr;
+        if(!name||!World::nameMatches(*name,mMineTarget)||terrain14::fluidAdjacent(world,p)||!directBreakInReach(player,p))continue;
+        if(const double d=distSq(p,feet);d<score){score=d;best=p;}
+    }
+    return best;
+}
 void Bot::finishV10Pickup(sdk::Player* player,bool reached){
+    // Collect what the other blocks of the vein dropped before moving on.
+    if(player&&mVeinOrigin&&mVeinDrops>0){
+        --mVeinDrops;
+        if(const auto drop=observedDrop(player,*mVeinOrigin)){
+            mV10Pickup.reset();mV10PickupTicks=0;
+            std::string error;
+            if(mV13Live&&!mV13Drop.empty()&&refreshV13(player,error))mV18PickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
+            beginV10Pickup(player,*drop);return;
+        }
+    }
+    mVeinDrops=0;mVeinOrigin.reset();
     mV37PickupSearching=false;mDropOrigin.reset();mV10Pickup.reset();mV10PickupTicks=0;mV18DropPos.reset();mV18PickupChoices.clear();mV26PickupReplan=false;
     bool verified=false;int delta=0;
     if(mV13Live&&!mV13Drop.empty()&&mV18PickupBaseline>=0){std::string error;if(refreshV13(player,error)){
@@ -3103,6 +3161,7 @@ void Bot::failV18Break(sdk::Player* player,const BlockPos& target,const std::str
     if(mV14RouteDig){retryV16Route(player,why);return;}
     mV18FailedOres.push_back(target);mDirectBreakTarget.reset();mGoal.reset();mScanState.reset();mPendingScan.reset();mMineScanCooldown=5;
     log("V18 skipping failed ore; rescanning: "+why);
+    if(mMode==Mode::Mine&&player&&mVeinOrigin)beginV10Pickup(player,*mVeinOrigin); // Keep the drops already earned.
 }
 
 void Bot::resetV18Torch(){
@@ -3557,7 +3616,7 @@ void Bot::tickImpl(sdk::Player *player) {
         }
     }
     const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && mV20Wait->action=="hunt"))
-        && !mV8Breaking && !mV26LandingWait && !mV12Slot && !mV12Fight && !mV12FightHeld
+        && !mV8Breaking && !mV26LandingWait && !mLiquidTicks && !mV12Slot && !mV12Fight && !mV12FightHeld
         && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos;
     if(canEat && tickEating(player))return;
     if(!canEat && !mEatItem.empty()){
@@ -3711,8 +3770,11 @@ void Bot::tickImpl(sdk::Player *player) {
         const bool wetFeet=wet(feet);
         const bool safeShallow=wetFeet&&shallowWater(World::get(),feet);
         if((wetFeet&&!safeShallow)||wet({feet.x,feet.y+1,feet.z})){
-            mExecutor.reset(player);stop();log("V14 liquid/hazard at player; manual escape required");return;
+            if(mMode==Mode::Idle||!beginLiquidEscape(player)){
+                mExecutor.reset(player);stop();log("V14 liquid/hazard at player; manual escape required");return;
+            }
         }
+        if(mLiquidTicks>0){tickLiquidEscape(player,feet);return;}
     }
     if(mV26LandingWait>0){
         core::attack::release();mExecutor.reset(player);
@@ -3862,6 +3924,7 @@ void Bot::tickImpl(sdk::Player *player) {
             failV18Break(player,target,"station no longer safe and intact");return;
         }
         if (world.classify(target) == World::Class::Unknown) {
+            if(mMode==Mode::Mine||mMode==Mode::Build){failV18Break(player,target,"target block not loaded");return;}
             cancelV8Break(true); log("V3: target block unavailable"); stop(); return;
         }
         if(mV14RouteDig && world.classify(target)==World::Class::Air){
@@ -3888,7 +3951,7 @@ void Bot::tickImpl(sdk::Player *player) {
             if (mMode != Mode::Mine) {
                 log("V10 target changed, break not verified"); stop(); return;
             }
-            ++mMinedCount;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mV16Visited.clear();
+            ++mMinedCount;mLiquidEscapes=0;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mV16Visited.clear();
             const auto now=std::chrono::steady_clock::now();
             log("V10 block gone; mined=" + std::to_string(mMinedCount)+" after "+
                 std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-mMineClock).count())+"s");
@@ -3896,6 +3959,11 @@ void Bot::tickImpl(sdk::Player *player) {
             mDirectBreakTarget.reset(); mGoal.reset(); mMineScanCooldown = 0;
             mV10Finish = mMineRemaining > 0 && --mMineRemaining == 0;
             if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;mV26PendingPickup=target;}
+            else if(auto next=nextInVein(player,target)){
+                if(!mVeinDrops++)mVeinOrigin=target;
+                Goal goal;goal.type=Goal::Type::Near;goal.x=next->x;goal.y=next->y;goal.z=next->z;goal.radius=1;
+                mGoal=goal;beginDirectBreak(*next);
+            }
             else beginV10Pickup(player,target);
             return;
         }

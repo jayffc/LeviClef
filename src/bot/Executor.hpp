@@ -5,6 +5,7 @@
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Pathfinder.hpp"
+#include "World.hpp"
 #include "AimController.hpp"
 
 namespace levibatone::bot {
@@ -32,6 +33,8 @@ public:
     void setPath(std::shared_ptr<const Path> path);
     void reset(sdk::Player *player = nullptr);
     void pause(sdk::Player* player){clearInput(player);}
+    // Swims towards a cell without a path; keeps afloat while `rise` is set.
+    void swim(sdk::Player *player, const BlockPos &towards, bool rise);
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
 
@@ -63,6 +66,7 @@ private:
     void stopBreaking(sdk::Player *player, const BlockPos &pos);
     bool placeBlock(sdk::Player *player, const PlaceTask &task);
 
+    bool straightAhead(const World &world, const BlockPos &origin) const;
     bool executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation);
 
     sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced

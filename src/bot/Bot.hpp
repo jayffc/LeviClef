@@ -369,6 +369,14 @@ private:
         BlockScan scan;
     };
     std::chrono::steady_clock::time_point mMineClock{};
+    // Swimming out of deep liquid; the task itself is kept.
+    int mLiquidTicks = 0, mLiquidEscapes = 0;
+    bool beginLiquidEscape(sdk::Player*);
+    void tickLiquidEscape(sdk::Player*, const BlockPos& feet);
+    // Connected blocks mined before their drops are collected together.
+    int mVeinDrops = 0;
+    std::optional<BlockPos> mVeinOrigin;
+    std::optional<BlockPos> nextInVein(sdk::Player*, const BlockPos& from);
     bool mDropsVisible = false; // the item query has returned a drop before
     std::optional<IncrementalScan> mScanState;
     std::mutex mScanMutex;

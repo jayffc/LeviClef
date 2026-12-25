@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.23-dev**.
+This guide describes the experimental development branch through **1.6.24-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -252,7 +252,8 @@ pursuit no longer digs toward animals through walls or terrain. When no suitable
 animal is found, the bot chooses another unattempted chunk region rather than
 repeating the same local ring. Surface movement is checked one edge at a time.
 Food routes may wade across verified one-block-deep water with firm floor and
-headroom. Deep-water swimming and arbitrary ocean crossings are not implemented.
+headroom. Routes never enter deep water on purpose. After a fall into deep water
+the bot swims to the nearest visible shore and resumes (since 1.6.24-dev).
 
 
 ### Workstation and pickup recovery in 1.6.8-dev

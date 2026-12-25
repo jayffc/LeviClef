@@ -178,6 +178,24 @@ bool Executor::placeBlock(sdk::Player *player, const PlaceTask &task) {
     return true;
 }
 
+// Sprinting carries the player past a waypoint, so the two moves after this one
+// must continue on the same line over dry, level ground.
+bool Executor::straightAhead(const World &world, const BlockPos &origin) const {
+    if (mEdgeIndex + 2 >= mPath->edges.size()) return false;
+    BlockPos from = origin;
+    const auto& first = mPath->edges[mEdgeIndex].dest;
+    const int dx = first.x - origin.x, dz = first.z - origin.z;
+    for (std::size_t i = mEdgeIndex; i < mEdgeIndex + 3; ++i) {
+        const auto& edge = mPath->edges[i];
+        if ((edge.kind != PathEdge::Kind::Walk && edge.kind != PathEdge::Kind::Diagonal) || edge.jump || edge.sneak ||
+            edge.enterPortal || !edge.toBreak.empty() || !edge.toPlace.empty() || edge.dest.y != from.y ||
+            edge.dest.x - from.x != dx || edge.dest.z - from.z != dz ||
+            world.classify(edge.dest) == World::Class::Liquid) return false;
+        from = edge.dest;
+    }
+    return true;
+}
+
 bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation) {
     const World &world = World::get();
     if (mPlaceCooldown > 0) --mPlaceCooldown;
@@ -307,9 +325,30 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
         input.analogY = f;
         input.forward = f > .10f; input.back = f < -.10f;
         input.left = l > .10f; input.right = l < -.10f;
-        input.sprint = gapJump && f > .8f && Settings::get().getBool("allowSprint");
+        input.sprint = (gapJump || (!centering && straightAhead(world, origin))) && f > .8f && Settings::get().getBool("allowSprint");
     }
     return applyInput(player, input);
+}
+
+void Executor::swim(sdk::Player *player, const BlockPos &towards, bool rise) {
+    if (!player || !Settings::get().getBool("v5MoveEnabled", true)) return;
+    const auto raw = player->position();
+    const auto rotation = player->rotation();
+    if (!usablePlayerPosition(raw) || !AimController::finite(rotation)) return clearInput(player);
+    const auto feet = feetPosition(raw);
+    const auto center = sdk::blockCenter(towards);
+    const float dx = center.x - feet.x, dz = center.z - feet.z;
+    const float horizontal = std::hypot(dx, dz);
+    const float yaw = rotation.y * (3.14159265f / 180.f);
+    Input input;
+    if (horizontal > .1f) {
+        input.analogX = (dx * std::cos(yaw) + dz * std::sin(yaw)) / horizontal;
+        input.analogY = (-dx * std::sin(yaw) + dz * std::cos(yaw)) / horizontal;
+    }
+    input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
+    input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
+    input.jump = rise;
+    applyInput(player, input);
 }
 
 std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {

@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.23-dev**.
+This document describes the experimental development branch through **1.6.24-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -403,3 +403,18 @@ Reported from a device: the bot plays, but takes very long to start mining.
 | After mining, the bot waited 25 ticks per cell for items already collected | It leaves once no item is visible | Compiled only |
 
 The log line `V10 block gone; mined=N after Ns` gives the time per block.
+
+## 1.6.24-dev longer stretches, sprint, veins and swimming
+
+| Before | Change | Host evidence |
+| --- | --- | --- |
+| Always walked | Sprints on straight, level, dry stretches of three moves or more | Navigation test |
+| A route paused every 1-4 cells | Unobstructed stretches of up to 16 moves run without a pause | Compiled only |
+| Deep water or lava ended the task | Swims to the nearest visible shore and resumes; stops after 30 s or 8 falls | Shore search tests |
+| Walked to each drop after every block | Up to 7 connected blocks are mined before collecting | Compiled only |
+| Exploring rescanned mostly the same cells | Moves up to 24 blocks and digs towards the ore's usual height | Compiled only |
+| A target in an unloaded chunk ended the task | The target is skipped | Compiled only |
+
+Device checks: watch whether the bot sprints on open ground and slows down
+before a turn; let it mine a coal vein and check that the drops are collected
+at the end; walk it into a deep pond.

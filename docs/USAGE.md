@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.26-dev**.
+This guide describes the experimental development branch through **1.6.27-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -259,8 +259,8 @@ pursuit no longer digs toward animals through walls or terrain. When no suitable
 animal is found, the bot chooses another unattempted chunk region rather than
 repeating the same local ring. Surface movement is checked one edge at a time.
 Food routes may wade across verified one-block-deep water with firm floor and
-headroom. Routes never enter deep water on purpose. After a fall into deep water
-the bot swims to the nearest visible shore and resumes (since 1.6.24-dev).
+headroom. They never enter deep water on purpose; after a fall into it the bot
+swims to the nearest shore and resumes.
 
 
 ### Workstation and pickup recovery in 1.6.8-dev
@@ -351,6 +351,19 @@ while it wears gold armor. It uses the best sword, axe or pickaxe on the hotbar.
 After 20 seconds, or when it cannot reach the monster, it continues the task and
 does not defend itself for up to ten seconds. It does not know its own health and
 never flees. `!set v21Combat false;` turns the defense off.
+
+### Swimming in 1.6.27-dev
+
+`goto`, `mine`, `getto` and `follow` routes may cross deep, still water when
+walking round takes clearly longer; `explore` does so once four directions have
+failed on land. The bot holds jump to keep its head above the water, and can only
+climb out onto a bank one block above the surface. It neither dives nor swims in
+flowing water or lava. It does not mine, fight or eat while afloat.
+
+If a task ends in deep water, for example because a `goto` target lies in a lake,
+the bot swims to the nearest shore. With no shore in sight it stays at the surface
+until you use `!stop;`, which hands you the controls. `!set allowSwim false;` keeps
+routes out of deep water.
 
 ### Automatic meals on Android
 

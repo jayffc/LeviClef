@@ -46,6 +46,7 @@ const std::unordered_map<std::string, std::string> kDefaults{
     {"exploreForBlocks", "true"},
     {"farmReplant", "true"},
     {"allowParkour", "false"},
+    {"allowSwim", "true"},
 };
 
 std::optional<bool> parseBool(std::string_view value) {

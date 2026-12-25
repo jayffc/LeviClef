@@ -37,6 +37,11 @@ public:
     void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump);
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
+    // In, into or out of deep water as part of the route.
+    bool swimming() const {
+        const auto wet = [&](std::size_t i) { return i < mPath->edges.size() && mPath->edges[i].water != PathEdge::Water::None; };
+        return mPath && (wet(mEdgeIndex) || (mEdgeIndex && wet(mEdgeIndex - 1)));
+    }
     // The next cell of the current path.
     std::optional<sdk::Vec3> heading() const {
         if (!mPath || mEdgeIndex >= mPath->edges.size()) return {};

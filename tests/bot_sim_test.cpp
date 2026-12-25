@@ -142,6 +142,61 @@ SCENARIO(goto_unreachable) { // Must give up with a message instead of running f
     finish(g, 60);
     unharmed(g);
 }
+// A river without end, six blocks deep.
+static void river(Game& g, int from, int to) { g.fill({from, 58, -90}, {to, 63, 90}, "water"); }
+SCENARIO(swims_across_river) {
+    river(g, 6, 15);
+    g.command("goto 30 64 0");
+    finish(g, 25);
+    CHECK(atXZ(g, 30, 0)); unharmed(g);
+}
+SCENARIO(swims_to_low_bank) { // The far bank is too high except in one place.
+    river(g, 6, 12);
+    g.fill({13, 64, -90}, {13, 65, 90}, "stone");
+    g.fill({13, 64, 14}, {13, 65, 15}, "air");
+    g.command("set v14Dig false"); g.command("goto 30 64 0");
+    finish(g, 40);
+    CHECK(atXZ(g, 30, 0)); unharmed(g);
+}
+SCENARIO(walks_over_bridge) { // No swim for a few steps saved.
+    river(g, 6, 15);
+    g.fill({6, 63, 5}, {15, 63, 6}, "stone");
+    g.command("goto 30 64 0");
+    finish(g, 15);
+    CHECK(atXZ(g, 30, 0)); unharmed(g);
+}
+SCENARIO(goto_middle_of_lake) { // Arrives, then does not drown.
+    g.fill({6, 55, -15}, {36, 63, 15}, "water");
+    g.command("goto 20 0");
+    finish(g, 25);
+    CHECK(atXZ(g, 20, 0));
+    g.run(60, [] { return false; });
+    CHECK(g.said("Back on solid ground")); unharmed(g);
+}
+SCENARIO(stays_afloat_at_sea) { // No shore in sight.
+    g.fill({6, 55, -90}, {120, 63, 90}, "water");
+    g.command("goto 50 0");
+    finish(g, 40);
+    CHECK(atXZ(g, 50, 0));
+    g.run(60, [] { return false; });
+    unharmed(g);
+}
+SCENARIO(mines_across_river) { // Digs from the bank, not from the water.
+    river(g, 4, 12);
+    g.fill({14, 64, 0}, {14, 64, 2}, "coal_ore");
+    g.give("stone_pickaxe");
+    g.command("mine coal_ore 3");
+    finish(g, 30);
+    CHECK(g.count("coal") == 3); unharmed(g);
+}
+SCENARIO(leaves_island) { // Nothing to mine without a swim.
+    g.fill({-60, 55, -60}, {60, 63, 60}, "water");
+    g.fill({-2, 55, -2}, {2, 63, 2}, "dirt");
+    g.fill({14, 55, -3}, {20, 63, 3}, "dirt"); g.fill({17, 64, 0}, {17, 67, 0}, "oak_log");
+    g.command("mine oak_log 3");
+    finish(g, 60);
+    CHECK(g.count("oak_log") == 3); unharmed(g);
+}
 SCENARIO(falls_into_deep_water) {
     g.fill({3, 55, -10}, {30, 63, 10}, "water");
     g.command("goto 40 64 0");

@@ -5,6 +5,7 @@
 #include "FoodSearch.hpp"
 #include "JumpClearance.hpp"
 #include "Pathfinder.hpp"
+#include "Swim.hpp"
 
 namespace levibatone::bot {
 
@@ -29,6 +30,7 @@ inline Vec3 standingPosition(const World& world, Vec3 feet) {
 inline bool landingOpen(const World& world, const PathEdge& edge, bool mayWade) {
     const auto& p = edge.dest;
     const BlockPos head{p.x, p.y + 1, p.z};
+    if (edge.water == PathEdge::Water::Swim) return swim::floats(world, p);
     if (edge.kind == PathEdge::Kind::Climb && world.classify(p) != World::Class::Climbable) return false;
     if (edge.enterPortal) {
         const auto id = terrain14::name(world, p);
@@ -59,6 +61,7 @@ inline bool gapClear(const auto& world, const BlockPos& from, const BlockPos& de
 
 inline bool movementClear(const World& world, const BlockPos& from, const PathEdge& edge, bool mayWade) {
     const auto& dest = edge.dest;
+    if (edge.water != PathEdge::Water::None) return swim::clear(world, from, edge);
     if (!landingOpen(world, edge, mayWade)) return false;
     if (edge.kind == PathEdge::Kind::Diagonal) {
         for (const BlockPos side : {BlockPos{dest.x, from.y, from.z}, BlockPos{from.x, from.y, dest.z}}) {
@@ -88,6 +91,10 @@ inline JumpLaunch jumpLaunch(const World& world, const BlockPos& from, const Vec
 
 inline bool reachedMovement(const Path& path, std::size_t index, const BlockPos& feet, const Vec3& pos) {
     const auto& edge = path.edges[index];
+    if (edge.water == PathEdge::Water::Swim) { // Bobbing, or still coming up after dropping in.
+        const auto c = sdk::blockCenter(edge.dest);
+        return feet.y <= edge.dest.y && feet.y >= edge.dest.y - 3 && std::abs(pos.x - c.x) <= .4f && std::abs(pos.z - c.z) <= .4f;
+    }
     if (feet != edge.dest) return false;
     const auto& from = index ? path.edges[index-1].dest : path.start;
     if ((edge.jump || from.y != edge.dest.y) && edge.kind != PathEdge::Kind::Climb && !edge.enterPortal && std::abs(pos.y-edge.dest.y) > .12f)

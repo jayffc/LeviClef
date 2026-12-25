@@ -90,6 +90,19 @@ BlockPos standingBlock(sdk::Player* player) {
     return feetBlock(standingPosition(World::get(), feetPosition(player->position())));
 }
 
+// The cell routes count the player in: a swimmer bobs around the surface.
+BlockPos routeBlock(sdk::Player* player) {
+    const auto here = standingBlock(player);
+    return swim::surface(World::get(), here).value_or(here);
+}
+
+bool inDeepWater(sdk::Player* player) {
+    const World& world = World::get();
+    const auto feet = standingBlock(player);
+    const auto wet = [&](const BlockPos& p) { return world.classify(p) == World::Class::Liquid; };
+    return wet({feet.x, feet.y + 1, feet.z}) || (wet(feet) && !shallowWater(world, feet));
+}
+
 double distSq(const BlockPos &a, const BlockPos &b) {
     const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     return dx * dx + dy * dy + dz * dz;
@@ -130,6 +143,7 @@ std::string Bot::modeLabel() const {
     if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle)return "clearing space with excess stone";
     switch (mMode) {
     case Mode::Idle:
+        if(mLiquidTicks>0)return "swimming ashore";
         if(mV20Wait&&(mV21CraftPhase<0||mV22Phase<0||mV37HotbarPhase<0))
             return "supply paused "+(mSupplySession.goal.empty()?mV20Wait->item:mSupplySession.goal);
         return mV20Wait?mV20Wait->action+"/checkpoint "+mV20Wait->item:!mSupplySession.goal.empty()?(mSupplySession.paused?"supply paused ":"supply resuming ")+mSupplySession.goal:"idle";
@@ -177,7 +191,7 @@ void Bot::stop() {
         }
     }
     mRoutePlanner.clear();mExploreFailures=0;
-    mLiquidTicks=mLiquidEscapes=0;resetPickup();
+    mLiquidTicks=mLiquidEscapes=mSubmerged=mSwimTrouble=0;resetPickup();
     mV36RouteGoal.reset();mV36BlockedEdges.clear();
     resetV26Landing();
     resetV21Combat();resetV21Place();
@@ -280,8 +294,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     std::vector<std::string> feedback;
 
     if (command == "stop" || command == "cancel") {
-        const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
-        mSupplySession.clear();stop();
+        const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mLiquidTicks>0 || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
+        mSupplySession.clear();stop();mUserStopped=true;
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
@@ -661,7 +675,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mHuntTravelling=false;mReturnRoute.finish();mInventoryRequired.clear();mEquippingArmor=false;
         mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;
         mRoutePlanner.clear();mExploreFailures=0;mGoal.reset();
-        mLiquidTicks=mLiquidEscapes=0;resetPickup();
+        mLiquidTicks=mLiquidEscapes=mSubmerged=mSwimTrouble=0;resetPickup();
         mScanState.reset();mPendingScan.reset();mScanComputing=false;
     };
     if (command == "goto") {
@@ -966,7 +980,7 @@ void Bot::retryV16Route(sdk::Player* player, const std::string& reason, std::opt
     mV14RouteDig=false;mDirectBreakTarget.reset();mV12Selected=false;mV12ToolDelay=0;
     mV11Primed=false;mV11HeldTicks=0;
     if (!blocked && mV14EdgeDest && player)
-        blocked = Executor::BlockedEdge{standingBlock(player), *mV14EdgeDest};
+        blocked = Executor::BlockedEdge{routeBlock(player), *mV14EdgeDest};
     if (blocked) {
         mV16AvoidStart = blocked->first;
         mV16AvoidDest = blocked->second;
@@ -1011,8 +1025,9 @@ bool Bot::nextExploreDirection(){
 void Bot::requestPath(sdk::Player *player) {
     if (!player || !mGoal || mComputing.load()) return;
     if(mV16PathDelay>0){--mV16PathDelay;return;}
-    const BlockPos start = standingBlock(player);
-    if (mGoal->isInGoal(start)) {
+    const BlockPos start = routeBlock(player);
+    const auto swimming = swimPolicy();
+    if (mGoal->isInGoal(start) && (swimming == Pathfinder::Swim::Float || !swim::floats(World::get(), start))) {
         onPathFinished(player);
         return;
     }
@@ -1037,6 +1052,7 @@ void Bot::requestPath(sdk::Player *player) {
     else if(mMode!=Mode::Goto)budget.maxNodes=std::min(budget.maxNodes,5000);
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
     budget.allowShallowWater=!mEndTravelling&&!mPortalBuildTravelling;
+    budget.swim=swimming;
     if(mHuntTravelling&&mHuntSurfaceReady)budget.digTerrain=false;
     if(mEndTravelling||mPortalBuildTravelling||mStrongholdTravelling)budget.digTerrain=false;
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
@@ -1130,7 +1146,7 @@ void Bot::requestPath(sdk::Player *player) {
         std::size_t count=1;
         // Walk the whole unobstructed stretch; the executor rechecks every edge.
         if(!(mHuntTravelling&&mHuntSurfaceReady)){
-            while(count<path->edges.size()&&count<16){const auto& next=path->edges[count];
+            while(count<path->edges.size()&&(count<16||path->edges[count-1].water==PathEdge::Water::Swim)){const auto& next=path->edges[count];
                 if(!next.toBreak.empty()||!next.toPlace.empty())break;
                 ++count;
             }
@@ -2119,12 +2135,33 @@ bool Bot::tickV21Craft(sdk::Player* player){
         log("V25 craft verified: "+step.item+" +"+std::to_string(count-mV21CraftBefore));mV23CraftNativeWait=0;phase(0);return count<mV20Expected;}
     return fail("unknown UI state");
 }
+Pathfinder::Swim Bot::swimPolicy() const {
+    using enum Pathfinder::Swim;
+    if(!Settings::get().getBool("allowSwim",true)||mSwimTrouble>=3||mDirectBreakTarget||mPickup||mV21Place||
+       mHuntTravelling||mEndTravelling||mPortalBuildTravelling||mPortalReturning)return Never;
+    switch(mMode){
+    case Mode::Follow:return Float;
+    case Mode::Mine:case Mode::GotoBlock:return Cross;
+    case Mode::Explore:return mExploreFailures>=4?Cross:Never; // Land first.
+    case Mode::Goto:return mSupplySession.goal.empty()&&!mStationTravelling&&!mStationTerrainTravelling&&!mStrongholdTravelling?Float:Cross;
+    default:return Never;
+    }
+}
+// In deep water on purpose, or near enough to the surface to go on from there.
+bool Bot::tickSwim(sdk::Player* player,const BlockPos& feet){
+    const World& world=World::get();
+    if(mLiquidTicks>0||swimPolicy()==Pathfinder::Swim::Never||!swim::surface(world,feet))return false;
+    mSubmerged=liquid::wet(world,{feet.x,feet.y+1,feet.z})?mSubmerged+1:0;
+    if(mSubmerged>100){++mSwimTrouble;mSubmerged=0;log("Cannot stay at the surface");return false;}
+    if(!mExecutor.hasPath())mExecutor.steer(player,feetPosition(player->position()),true); // Afloat while planning.
+    return true;
+}
 bool Bot::beginLiquidEscape(sdk::Player* player){
     if(mLiquidTicks>0)return true;
     const auto feet=playerFeetBlock(player->position());
     if(!feet||mLiquidEscapes>=8)return false;
     if(!liquid::wet(World::get(),*feet)&&!liquid::wet(World::get(),{feet->x,feet->y+1,feet->z}))return false; // Fire and the like.
-    ++mLiquidEscapes;mLiquidTicks=1;
+    ++mLiquidEscapes;mLiquidTicks=1;mShoreDelay=0;
     resetV21Place();resetV21Combat();resetV18Torch();mV18TorchRequested=false;
     core::attack::releaseSlot();core::attack::release();
     mDirectBreakTarget.reset();mV14RouteDig=mV26FloorBreak=false;mV12Selected=false;mV12ToolDelay=0;
@@ -2134,15 +2171,32 @@ bool Bot::beginLiquidEscape(sdk::Player* player){
 }
 void Bot::tickLiquidEscape(sdk::Player* player,const BlockPos& feet){
     const auto& world=World::get();
+    const bool idle=mMode==Mode::Idle;
     if(!core::attack::gameplay()){mExecutor.pause(player);return;}
     if(liquid::shore(world,feet)&&std::abs(standingPosition(world,feetPosition(player->position())).y-feet.y)<.1f){
-        mLiquidTicks=0;mExecutor.pause(player);log("Back on solid ground; resuming task");return;
+        mLiquidTicks=0;mExecutor.reset(player);mRoutePlanner.clear();
+        log(idle?"Back on solid ground":"Back on solid ground; resuming task");return;
     }
-    if(++mLiquidTicks>600){
-        mLiquidTicks=0;mExecutor.pause(player);stop();log("No shore reached; manual escape required");return;
+    if(++mLiquidTicks>1200&&!idle){
+        mExecutor.pause(player);stop();log("No shore reached; task stopped");return;
     }
+    if(const auto top=swim::surface(world,feet)){ // Afloat: the shortest way out, however far.
+        if(!mExecutor.hasPath()&&--mShoreDelay<0){
+            Goal land;land.type=Goal::Type::Land;
+            Pathfinder::Budget budget;budget.swim=Pathfinder::Swim::Cross;budget.maxNodes=5000;
+            auto route=mRoutePlanner.next(*top,land,budget,12);
+            if(route.status==RoutePlanner::Status::Ready)mExecutor.setPath(std::move(route.path));
+            else if(route.status==RoutePlanner::Status::NoRoute){
+                mShoreDelay=200;mRoutePlanner.clear();
+                log(idle?"No shore in sight; staying at the surface until !stop;":"No shore in sight; staying at the surface");
+            }
+        }
+        if(mExecutor.hasPath()){if(mExecutor.tick(player))mRoutePlanner.clear();}
+        else mExecutor.steer(player,feetPosition(player->position()),true);
+        return;
+    }
+    mExecutor.reset(player);
     const auto step=liquid::nextStep(world,feet);
-    // Without a visible shore at least stay at the surface.
     mExecutor.steer(player,sdk::blockCenter(step?step->towards:feet),!step||step->next.y>=feet.y);
 }
 void Bot::resetV21Combat(){
@@ -2203,7 +2257,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
         }
         mV21CombatPoll=-pause;return false;
     };
-    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos||
+    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos||inDeepWater(player)||
        !sdk::nearbyAvailable()||!sdk::actorIsPlayer())return end("V21 defense ended; resuming task");
     if(!mV21Combat&&++mV21CombatPoll<4)return false;
     mV21CombatPoll=0;
@@ -3325,13 +3379,13 @@ bool Bot::tickV18Torch(sdk::Player* player,const BlockPos& feet){
 }
 
 void Bot::onPathFinished(sdk::Player *player) {
-    if(mV16Explore && mGoal && mGoal->isInGoal(standingBlock(player))){
+    if(mV16Explore && mGoal && mGoal->isInGoal(routeBlock(player))){
         mV16Explore=false;mGoal.reset();mRouteFailures=0;mMineScanCooldown=0;
         mScanState.reset();mBlacklist.clear();log("V16 new region reached; rescanning "+mMineTarget);return;
     }
-    if (mGoal && !mGoal->isInGoal(standingBlock(player))) {
+    if (mGoal && !mGoal->isInGoal(routeBlock(player))) {
         // A deliberately truncated V14 path is normal when its first edge was reached.
-        if(mV14EdgeDest && *mV14EdgeDest==standingBlock(player)){mV14EdgeDest.reset();trackV36RouteProgress(standingBlock(player));return;}
+        if(mV14EdgeDest && *mV14EdgeDest==routeBlock(player)){mV14EdgeDest.reset();trackV36RouteProgress(routeBlock(player));return;}
         // Partial path or failed execution: never announce success prematurely.
         if(mMode==Mode::Goto||mMode==Mode::Mine)retryV16Route(player,"path execution incomplete");
         else if(mMode==Mode::Build){
@@ -3429,7 +3483,15 @@ void Bot::onTick(sdk::Player *player) {
     std::unique_lock lock(mV23TickMutex,std::try_to_lock);if(!lock)return;
     mV23LastTick=std::chrono::steady_clock::now();mV23TickThread=std::this_thread::get_id();
     // Catch only exceptions escaping our own update. Do not intercept the game's original tick.
-    try { tickImpl(player); }
+    const bool active=mMode!=Mode::Idle;
+    mUserStopped=false;
+    try {
+        tickImpl(player);
+        // A task that ends in deep water must not let the player sink.
+        if(active&&mMode==Mode::Idle&&!mUserStopped&&!mLiquidTicks&&player&&mLastTickPosition&&inDeepWater(player)){
+            mLiquidTicks=1;mShoreDelay=0;log("In deep water; swimming to the nearest shore (!stop; to take over)");
+        }
+    }
     catch (const std::exception &e) {
         core::attack::release(); stop(); log(std::string("V11 bot exception: ")+e.what());
     } catch (...) {
@@ -3699,7 +3761,7 @@ void Bot::tickImpl(sdk::Player *player) {
     }
     const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && mV20Wait->action=="hunt"))
         && !mV26LandingWait && !mLiquidTicks && !mV12Slot && !mV12Fight && !mV12FightHeld
-        && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos;
+        && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos && !inDeepWater(player);
     if(canEat && tickEating(player))return;
     if(!canEat && !mEatItem.empty()){
         core::attack::releaseUse();mEatItem.clear();mEatHeld=false;mEatTicks=0;mEatCooldown=20;
@@ -3779,9 +3841,10 @@ void Bot::tickImpl(sdk::Player *player) {
         mReturnSample=0;
         if(World::get().refresh(player->dimension()?player->dimension()->blockSource():nullptr)){
             const auto feet=standingBlock(player);
-            mReturnRoute.record(feet,player->dimension(),surfaceExit(World::get(),feet));
+            if(!inDeepWater(player))mReturnRoute.record(feet,player->dimension(),surfaceExit(World::get(),feet));
         }
     }
+    if(player&&mMode==Mode::Idle&&mLiquidTicks>0){tickLiquidEscape(player,standingBlock(player));return;}
     if(player&&mMode==Mode::Idle&&mV20Wait){
         const bool gameplay=core::attack::gameplay();
         auto* dimension=player->dimension();
@@ -3855,11 +3918,13 @@ void Bot::tickImpl(sdk::Player *player) {
         if (mMode == Mode::Idle) return;
     }
 
+    bool deep=false;
     if(mMode!=Mode::Idle||mV18TorchRequested||mV18TorchPos){
         auto wet=[](const BlockPos& p){auto c=World::get().classify(p);return c==World::Class::Liquid||c==World::Class::Dangerous;};
         const bool wetFeet=wet(feet);
         const bool safeShallow=wetFeet&&shallowWater(World::get(),feet);
-        if((wetFeet&&!safeShallow)||wet({feet.x,feet.y+1,feet.z})){
+        deep=(wetFeet&&!safeShallow)||wet({feet.x,feet.y+1,feet.z});
+        if(deep&&!tickSwim(player,feet)){
             if(mMode==Mode::Idle||!beginLiquidEscape(player)){
                 mExecutor.reset(player);stop();log("V14 liquid/hazard at player; manual escape required");return;
             }
@@ -3947,7 +4012,7 @@ void Bot::tickImpl(sdk::Player *player) {
         return;
     }
 
-    if (mMode == Mode::Mine && !mV16Explore && mGoal && mGoal->type == Goal::Type::Near && !mDirectBreakTarget) {
+    if (mMode == Mode::Mine && !mV16Explore && mGoal && mGoal->type == Goal::Type::Near && !mDirectBreakTarget && !deep) {
         const BlockPos target{mGoal->x,mGoal->y,mGoal->z};
         if (World::get().isSolid(target) && safeV26Mine(player,target) && directBreakInReach(player,target)) {
             mExecutor.reset(player);
@@ -4113,14 +4178,16 @@ void Bot::tickImpl(sdk::Player *player) {
     }
 
     if (mExecutor.hasPath()) {
+        const bool swimming=mExecutor.swimming();
         if (auto blocked = mExecutor.tick(player); blocked && mMode!=Mode::Build) {
+            if(swimming)++mSwimTrouble;
             retryV16Route(player, "movement blocked or timed out", blocked);
             return;
         }
         if (!mExecutor.hasPath()) {
-            if(mV14EdgeDest && *mV14EdgeDest==standingBlock(player)){
-                trackV36RouteProgress(standingBlock(player));mV14EdgeDest.reset();mV16AvoidStart.reset();mV16AvoidDest.reset();
-                if(mGoal && mGoal->isInGoal(standingBlock(player)))onPathFinished(player);
+            if(const auto here=routeBlock(player);mV14EdgeDest && *mV14EdgeDest==here){
+                trackV36RouteProgress(here);mV14EdgeDest.reset();mV16AvoidStart.reset();mV16AvoidDest.reset();
+                if(mGoal && mGoal->isInGoal(here))onPathFinished(player);
                 return; // committed edge finished; next tick plans next edge
             }
             onPathFinished(player);

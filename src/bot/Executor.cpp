@@ -306,6 +306,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     case PathEdge::Kind::Diagonal:
         break;
     }
+    if (edge.water != PathEdge::Water::None) input.jump = world.classify(feetBlock(pos)) == World::Class::Liquid;
 
     if(Settings::get().getBool("v14LookWalk",true)&&core::actions.applyTurnDelta&&!mV14WalkAimFailed&&horizontal>.15f){
         const auto eye=eyePosition(player->position());
@@ -418,7 +419,8 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
                          feet.x <= std::max(origin.x,edge.dest.x)+1 &&
                          feet.z >= std::min(origin.z,edge.dest.z)-1 &&
                          feet.z <= std::max(origin.z,edge.dest.z)+1;
-    if ((!onTrack || feet.y < std::min(origin.y, edge.dest.y)-1 ||
+    const int sink = edge.water == PathEdge::Water::None ? 1 : 6; // Dropping in goes under for a moment.
+    if ((!onTrack || feet.y < std::min(origin.y, edge.dest.y)-sink ||
          feet.y > std::max(origin.y, edge.dest.y)+2) && mEdgeTicks > 5) return blocked();
 
     if (!executeEdge(player, origin, edge, pos, rotation)) return blocked();

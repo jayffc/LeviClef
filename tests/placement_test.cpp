@@ -429,7 +429,7 @@ static void ringSurveyTests(){
  for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
  CHECK(!survey.result()&&survey.tick(world)==endportal::RingSurvey::State::Exhausted);
 }
-static int swim(BlockPos at){
+static int escape(BlockPos at){
  const auto& world=World::get();int steps=0;
  while(!liquid::shore(world,at)){
   const auto step=liquid::nextStep(world,at);if(!step||++steps>40)return -1;
@@ -443,14 +443,14 @@ static void liquidTests(){
  testworld::reset();auto& world=World::get();
  for(int x=-3;x<=3;++x)for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({x,y,z},"water");
  CHECK(!liquid::shore(world,{0,-3,0})&&liquid::shore(world,{4,0,0}));
- CHECK(swim({0,-3,0})==7);
+ CHECK(escape({0,-3,0})==7);
  // Bobbing at the surface must not change the direction.
  const auto under=liquid::nextStep(world,{2,-1,0}),above=liquid::nextStep(world,{2,0,0});
  CHECK(under&&above&&under->towards.x==3&&above->towards.x==3&&under->towards.z==0);
  // Lava in the pool is avoided from water, but crossed when already burning.
  for(int z=-3;z<=3;++z)for(int y=-3;y<=-1;++y)testworld::put({2,y,z},"lava");
  for(auto p=std::optional<BlockPos>{BlockPos{1,-1,0}};!liquid::shore(world,*p);){const auto step=liquid::nextStep(world,*p);CHECK(step&&!liquid::lava(world,step->next));p=step->next;}
- CHECK(swim({2,-2,0})>0);
+ CHECK(escape({2,-2,0})>0);
  // Sealed in: no shore, so the caller only stays afloat.
  testworld::reset();testworld::put({0,-5,0},"water");CHECK(!liquid::nextStep(world,{0,-5,0}));
 

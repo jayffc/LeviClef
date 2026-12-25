@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.26-dev**.
+This document describes the experimental development branch through **1.6.27-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -471,3 +471,17 @@ Evidence is the simulated game: ores to mine with monsters about nine blocks awa
 
 Device checks: mine at night with a sword on the hotbar and watch the health bar;
 walk past an enderman; check that the bot returns to the ore after a fight.
+
+## 1.6.27-dev swimming
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| Deep water was an obstacle, so an island or a long river ended the task | Routes cross it at the surface when walking round takes clearly longer | River, low bank, island and mining scenarios |
+| A `goto` target in a lake was unreachable | Swims there, then to the nearest shore | Walking tasks: 23 of 24 natural worlds before, 24 of 24 now |
+| A task that ended in deep water let the player sink | Stays at the surface and swims ashore | Lake and open sea scenarios |
+| The escape only looked for a shore a few blocks away | Follows the shortest way out along the surface | Lake scenario, unit test |
+| Every step beside water cost as much as beside lava | Only slightly more than elsewhere | Compiled only |
+
+Simulated water follows Java Edition physics. Device checks, on a copy of a world:
+`!goto` across a river at least three blocks deep; `!goto` into the middle of a
+lake, and wait until the bot is ashore; watch the air bubbles.

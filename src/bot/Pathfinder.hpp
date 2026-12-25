@@ -22,7 +22,7 @@ struct DigTools {
 
 // Goal types matching Baritone's GoalBlock / GoalXZ / GoalNear.
 struct Goal {
-    enum class Type { Block, XZ, Near, NearXZ };
+    enum class Type { Block, XZ, Near, NearXZ, Land /* the nearest cell that is not deep water */ };
 
     Type type = Type::Block;
     int x = 0;
@@ -46,6 +46,7 @@ struct PlaceTask {
 // broken or placed first — the C++ analogue of Baritone's Movement classes.
 struct PathEdge {
     enum class Kind { Walk, Diagonal, Ascend, Descend, Pillar, Climb };
+    enum class Water : std::uint8_t { None, Swim, Leave }; // Swim: ends afloat; Leave: from there onto land
 
     BlockPos dest{};
     Kind kind = Kind::Walk;
@@ -55,6 +56,7 @@ struct PathEdge {
     bool jump = false;
     bool sneak = false;
     bool enterPortal = false; // final step into a portal already observed by the portal task
+    Water water = Water::None;
 };
 
 struct Path {
@@ -73,11 +75,14 @@ struct Path {
 // fallback so long-distance goals still produce a usable partial path.
 class Pathfinder {
 public:
+    // Whether routes may cross deep water, and whether they may end in it.
+    enum class Swim : std::uint8_t { Never, Cross, Float };
     struct Budget {
         std::optional<BlockPos> avoidFirst;
         std::vector<std::pair<BlockPos,BlockPos>> avoidEdges;
         std::vector<BlockPos> protectedCells;
         bool allowShallowWater = false;
+        Swim swim = Swim::Never;
         bool bridgeTerrain = false;
         bool digTerrain = false; // opt-in per search, never for pickup
         DigTools tools;          // decide how long digging takes

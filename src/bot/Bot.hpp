@@ -368,6 +368,10 @@ private:
     std::chrono::steady_clock::time_point mMineClock{};
     // Swimming out of deep liquid; the task itself is kept.
     int mLiquidTicks = 0, mLiquidEscapes = 0;
+    bool mUserStopped = false;
+    int mSubmerged = 0, mSwimTrouble = 0, mShoreDelay = 0;
+    Pathfinder::Swim swimPolicy() const;
+    bool tickSwim(sdk::Player*, const BlockPos& feet);
     bool beginLiquidEscape(sdk::Player*);
     void tickLiquidEscape(sdk::Player*, const BlockPos& feet);
     // Connected blocks mined before their drops are collected together.

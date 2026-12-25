@@ -106,6 +106,70 @@ static void waterTests() {
     CHECK(!bodyCellOpen(World::get(),{1,-1,0},false));
 }
 
+// A canal four blocks deep, its surface one block below the banks.
+static void canal(int from, int to) {
+    testworld::reset();
+    for (int x=from; x<=to; ++x) for (int z=-32; z<=32; ++z) for (int y=-4; y<=-1; ++y) testworld::put({x,y,z},"water");
+}
+static void swimTests() {
+    using Swim = Pathfinder::Swim; using Water = PathEdge::Water;
+    Walker w;
+    const World& world = World::get();
+    const BlockPos start{0,0,0}, end{8,0,0};
+    canal(1,6);
+    auto b=budget(); b.allowShallowWater=true;
+    CHECK(!route(start,end,b)->complete);
+    b.swim=Swim::Cross;
+    const auto path=route(start,end,b);
+    CHECK(path->complete && path->size()==8);
+    CHECK(path->edges[0].water==Water::Swim && path->edges[0].dest==BlockPos{1,-1,0});
+    CHECK(path->edges[6].water==Water::Leave && path->edges[6].dest==BlockPos{7,0,0} && path->edges[7].water==Water::None);
+
+    // Jump is held in the water only, also while coming up after the drop.
+    w.executor.setPath(path);
+    CHECK(!w.tick() && !w.neutral() && !w.jump() && w.executor.swimming());
+    w.at(1.5f,-.5f,.5f); CHECK(!w.tick() && w.jump());
+    w.at(2.5f,-2.6f,.5f); CHECK(!w.tick() && w.jump() && w.executor.swimming());
+    for (int x=3; x<=6; ++x) {w.at(x+.5f,-.5f,.5f); CHECK(!w.tick() && w.jump());}
+    w.at(7.2f,.2f,.5f); CHECK(!w.tick() && !w.jump() && w.executor.swimming());
+    w.at(7.5f,0,.5f); CHECK(!w.tick() && !w.jump());
+    w.at(8.5f,0,.5f); CHECK(!w.tick() && !w.executor.hasPath() && !w.executor.swimming() && w.neutral());
+    // The water is checked again on the way.
+    w.at(.5f,0,.5f); w.executor.setPath(path); CHECK(!w.tick());
+    testworld::put({1,-1,1},"lava"); CHECK(w.tick() && w.neutral());
+
+    // A near bridge is worth the way, a far one is not.
+    for (const auto& [z, bridge] : {std::pair{5,true},{24,false}}) {
+        canal(1,6);
+        for (int x=1; x<=6; ++x) testworld::put({x,-1,z},"stone");
+        const auto way=route(start,end,b);
+        CHECK(way->complete && (way->edges[0].water==Water::None)==bridge);
+    }
+    // Only a journey may end afloat.
+    canal(1,6);
+    const Goal middle{Goal::Type::XZ,3,0,0};
+    const auto dry=Pathfinder::calculate(start,middle,b);
+    CHECK(!dry->complete && (dry->edges.empty() || dry->edges.back().water!=Water::Swim));
+    b.swim=Swim::Float;
+    const auto wet=Pathfinder::calculate(start,middle,b);
+    CHECK(wet->complete && wet->edges.back().dest==BlockPos{3,-1,0});
+    // The nearest way out.
+    b.swim=Swim::Cross;
+    const auto out=Pathfinder::calculate({3,-1,0},{Goal::Type::Land},b);
+    CHECK(out->complete && out->edges.back().dest.x==0 && out->edges.back().water==Water::Leave);
+    // A bank two blocks high, or without headroom, cannot be climbed.
+    for (int z=-32; z<=32; ++z) testworld::put({7,0,z},"stone");
+    CHECK(!route(start,{8,1,0},b)->complete);
+    canal(1,6);
+    for (int z=-32; z<=32; ++z) testworld::put({6,1,z},"stone");
+    CHECK(!route(start,end,b)->complete);
+
+    canal(1,6);
+    for (int y : {-4,-1,0}) CHECK(swim::surface(world,{3,y,0})==BlockPos{3,-1,0});
+    CHECK(!swim::surface(world,start) && !swim::surface(world,{3,2,0}));
+    testworld::put({3,0,0},"stone"); CHECK(!swim::surface(world,{3,-3,0})); // No air there.
+}
+
 static void liveTerrainTests() {
     Walker w;
     auto b=budget();
@@ -495,7 +559,7 @@ static void blockKnowledgeTests() {
 
 int main() {
     try {
-        endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
+        endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); swimTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
         detourTests(); sprintTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

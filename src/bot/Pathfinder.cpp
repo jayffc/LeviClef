@@ -21,6 +21,7 @@ namespace {
 // ActionCosts.java (baritone.api.pathing.movement), values verbatim.
 constexpr double kWalkOneBlock = 20.0 / 4.317;
 constexpr double kWalkOneInWater = 20.0 / 2.2;
+constexpr double kEnterWater = 40.0; // rather a few steps more on land
 constexpr double kLadderUpOne = 20.0 / 2.35;
 constexpr double kLadderDownOne = 20.0 / 3.0;
 constexpr double kWalkOffBlock = kWalkOneBlock * 0.8;
@@ -165,8 +166,14 @@ double standOnCost(const SearchTerrain &world, const BlockPos &pos) {
     return world.canWalkOn(pos) ? 0.0 : kCostInf;
 }
 
-bool dangerousAt(const SearchTerrain &world, const BlockPos &pos) {
-    return classAt(world, pos) == World::Class::Dangerous;
+// Prefer clearance from hazards beside the path. Falling into water is only a delay.
+double besideCost(const SearchTerrain &world, const BlockPos &pos) {
+    double cost = 0;
+    for (const BlockPos d : {BlockPos{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}}) {
+        const auto c = world.classify({pos.x + d.x, pos.y, pos.z + d.z});
+        cost = std::max(cost, c == World::Class::Dangerous ? 50. : c == World::Class::Liquid ? 2. : 0.);
+    }
+    return cost;
 }
 
 MovementCandidate walkEdge(const SearchTerrain &world, const BlockPos &from, int dx, int dz, bool diagonal) {
@@ -197,12 +204,7 @@ MovementCandidate walkEdge(const SearchTerrain &world, const BlockPos &from, int
     const World::Class feetClass = classAt(world, dest);
     const double unitCost = feetClass == World::Class::Liquid ? kWalkOneInWater : kWalkOneBlock;
     cost += diagonal ? unitCost * std::sqrt(2.0) : unitCost;
-
-    // Prefer clearance from hazards beside the path.
-    if (dangerousAt(world, {dest.x + 1, dest.y, dest.z}) || dangerousAt(world, {dest.x - 1, dest.y, dest.z}) ||
-        dangerousAt(world, {dest.x, dest.y, dest.z + 1}) || dangerousAt(world, {dest.x, dest.y, dest.z - 1})) {
-        cost += 50.0;
-    }
+    cost += besideCost(world, dest);
 
     candidate.edge.dest = dest;
     candidate.edge.kind = diagonal ? PathEdge::Kind::Diagonal : PathEdge::Kind::Walk;
@@ -406,9 +408,46 @@ MovementCandidate parkourEdge(const SearchTerrain &world, const BlockPos &from, 
     return candidate;
 }
 
+constexpr int kDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+void offerWater(const SearchTerrain &world, const BlockPos &from, const BlockPos &dest, PathEdge::Kind kind,
+                PathEdge::Water water, double cost, std::vector<MovementCandidate>& result) {
+    MovementCandidate candidate;
+    candidate.edge.dest = dest;
+    candidate.edge.kind = kind;
+    candidate.edge.water = water;
+    candidate.cost = candidate.edge.cost = cost;
+    if (swim::clear(world, from, candidate.edge)) result.push_back(std::move(candidate));
+}
+
+// Afloat: on along the surface, or out onto a bank.
+void swimEdges(const SearchTerrain &world, const BlockPos &from, std::vector<MovementCandidate>& result) {
+    using enum PathEdge::Water;
+    for (const auto &[dx, dz] : kDirs) {
+        const BlockPos level{from.x + dx, from.y, from.z + dz};
+        offerWater(world, from, level, PathEdge::Kind::Walk, Swim, kWalkOneInWater, result);
+        offerWater(world, from, level, PathEdge::Kind::Walk, Leave, kWalkOneInWater, result);
+        offerWater(world, from, {level.x, level.y + 1, level.z}, PathEdge::Kind::Ascend, Leave, kWalkOneInWater + kJumpOneBlock, result);
+    }
+    for (int dx : {-1, 1}) for (int dz : {-1, 1})
+        offerWater(world, from, {from.x + dx, from.y, from.z + dz}, PathEdge::Kind::Diagonal, Swim, kWalkOneInWater * std::sqrt(2.0), result);
+}
+
+void enterWaterEdges(const SearchTerrain &world, const BlockPos &from, std::vector<MovementCandidate>& result) {
+    for (const auto &[dx, dz] : kDirs) for (int drop = 0; drop <= world.maxFall; ++drop) {
+        const BlockPos dest{from.x + dx, from.y - drop, from.z + dz};
+        if (world.classify(dest) == World::Class::Liquid)
+            offerWater(world, from, dest, drop ? PathEdge::Kind::Descend : PathEdge::Kind::Walk, PathEdge::Water::Swim,
+                       kEnterWater + kWalkOneInWater + (drop ? fallCost(drop) : 0), result);
+        else if (swim::open(world, dest)) continue;
+        break;
+    }
+}
+
 void successors(const SearchTerrain &world, const BlockPos &pos, std::vector<MovementCandidate>& result) {
-    static constexpr int kDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     result.clear();
+    if (swim::floats(world, pos)) return swimEdges(world, pos, result);
+    if (world.rules.swim != Pathfinder::Swim::Never) enterWaterEdges(world, pos, result);
 
     for (const auto &[dx, dz] : kDirs) {
         MovementCandidate candidate = walkEdge(world, pos, dx, dz, false);
@@ -456,6 +495,7 @@ double heuristicWeight() {
 }
 
 double goalHeuristic(const Goal& goal, const BlockPos& pos, double weight) {
+    if (goal.type == Goal::Type::Land) return 0;
     const double radius = (goal.type==Goal::Type::Near||goal.type==Goal::Type::NearXZ) ? std::max(0,goal.radius) : 0;
     const double dx = std::max(0.0, std::abs(double(pos.x) - goal.x) - radius);
     const double dz = std::max(0.0, std::abs(double(pos.z) - goal.z) - radius);
@@ -478,6 +518,8 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
     case Goal::Type::NearXZ:
         return std::abs(double(pos.x)-goal.x)<=goal.radius && std::abs(double(pos.z)-goal.z)<=goal.radius &&
                (goal.type==Goal::Type::NearXZ||std::abs(double(pos.y)-goal.y)<=goal.radius);
+    case Goal::Type::Land:
+        return true; // The search itself refuses to end afloat.
     }
     return false;
 }
@@ -526,7 +568,7 @@ struct Pathfinder::Search::State {
         open.pop();
         if (currentG != nodes.at(key).g) return false; // Superseded entry uses no expansion budget.
         const BlockPos pos = keyPos(key);
-        if (inGoal(goal, pos)) {
+        if (inGoal(goal, pos) && mayEnd(pos)) {
             goalKey = key;
             return finished = true;
         }
@@ -557,11 +599,15 @@ struct Pathfinder::Search::State {
             open.emplace(g + h, nextKey, g);
             // A validated frontier edge is usable even when the next expansion
             // exceeds the budget.
+            if (next.edge.water == PathEdge::Water::Swim && budget.swim != Swim::Float) continue;
             for (std::size_t i = 0; i < best.size(); ++i)
                 if (const double score = h + g / kPatience[i]; score < best[i].score) best[i] = {score, nextKey};
         }
         return false;
     }
+
+    // Nobody digs, builds or picks things up while afloat.
+    bool mayEnd(const BlockPos& pos) const { return budget.swim == Swim::Float || !swim::floats(world, pos); }
 
     const BlockPos start;
     const Goal goal;

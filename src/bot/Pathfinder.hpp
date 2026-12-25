@@ -75,6 +75,7 @@ public:
         bool bridgeTerrain = false;
         bool digTerrain = false; // opt-in per search, never for pickup
         bool leavesOnly = false; // early wood routes may clear foliage without mining stone
+        double greed = 1.0; // above 1, head for the goal sooner and accept a slightly longer route
         int maxNodes = 15000;
         int timeoutMs = 300;
         int failureTimeoutMs = 1500;

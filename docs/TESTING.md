@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.22-dev**.
+This document describes the experimental development branch through **1.6.23-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -389,3 +389,17 @@ cannot be seen from the ground are skipped: the builder does not raise scaffolds
 Device checks: start a build while standing on its area; build a wall three or
 more blocks high; run out of one material and add it later. The builder still
 raises no scaffolds.
+
+## 1.6.23-dev faster start of mining
+
+Reported from a device: the bot plays, but takes very long to start mining.
+
+| Cause | Change | Host evidence |
+| --- | --- | --- |
+| Since 1.6.20 a buried ore could use 5000 search nodes over many ticks, for each target | Mining routes head for the ore directly, with a 2048-node limit | At most 512 nodes in the navigation test |
+| The block scan was limited to 4096 cells per tick, 67 ticks for radius 32 | Each distinct block is judged once per tick; up to 32768 cells within 4 ms | Scan tests |
+| The nearest ore was chosen even when enclosed in rock | Enclosed ore counts as three times as far | Scan tests |
+| Every block waited for a tool change, even with the tool in hand | The wait is skipped | Compiled only |
+| After mining, the bot waited 25 ticks per cell for items already collected | It leaves once no item is visible | Compiled only |
+
+The log line `V10 block gone; mined=N after Ns` gives the time per block.

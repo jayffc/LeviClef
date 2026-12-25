@@ -727,6 +727,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mBlacklist.clear();
         mDirectBreakTarget.reset();
         mExecutor.reset();
+        mMineClock=std::chrono::steady_clock::now();
         log("mining " + mMineTarget);
         return {"mining " + mMineTarget};
     }
@@ -1047,6 +1048,11 @@ void Bot::requestPath(sdk::Player *player) {
     if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
     if(mStationTerrainTravelling&&v12::availableTier(mV12Hotbar,mV13Inventory.stock)<1)budget.digTerrain=false;
     if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&v12::choose(mV12Hotbar,{"pickaxe",1})<0)budget.leavesOnly=true;
+    // Digging costs far more than walking, so an exact search for a buried ore
+    // examines a whole sphere of rock before the first step.
+    if(mMode==Mode::Mine&&budget.digTerrain&&!budget.leavesOnly){
+        budget.greed=4.0;budget.maxNodes=std::min(budget.maxNodes,2048);
+    }
     std::string bridgeMaterial;
     bool bridgeMaterialOnHotbar = false;
     if (!mStrongholdTravelling && (budget.digTerrain || mStationTerrainTravelling || mHuntTravelling || mPortalBuildTravelling) &&
@@ -1138,70 +1144,23 @@ void Bot::requestScan(const BlockPos &feet) {
     const auto generation = mGeneration.load();
     if (!mScanState || mScanState->generation != generation ||
         mScanState->target != mMineTarget || mScanState->mode != mMode ||
-        distSq(mScanState->origin, feet) > 4.0) {
-        mScanState=IncrementalScan{};
-        auto &s = *mScanState;
-        s.generation = generation;
-        s.origin = feet;
-        s.target = mMineTarget;
-        s.mode = mMode;
-        s.radius = std::clamp(Settings::get().getInt("mineScanRadius", 24), 4, 32);
-        log("V12 scanning radius=" + std::to_string(s.radius));
+        distSq(mScanState->scan.origin(), feet) > 4.0) {
+        const int radius=std::clamp(Settings::get().getInt("mineScanRadius",24),4,32);
+        mScanState.emplace(IncrementalScan{generation,mMineTarget,mMode,BlockScan(feet,radius)});
+        log("V12 scanning radius="+std::to_string(radius));
     }
     auto &s = *mScanState;
-    const World &world = World::get();
-    const bool crop = s.mode == Mode::Farm;
-    // Chebyshev shells, including the vertical column above/below the player.
-    const int width = 2*s.radius+1;
-    const int scanBudget = width*width*width-1;
-    const int previousChecked=s.checked;
-    // 128 cells per tick took over 40 seconds for radius 24. Bound time instead.
-    const auto scanDeadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(3);
-    for (int n = 0; n < 4096 && s.r <= s.radius && s.checked < scanBudget;) {
-        if(n>=128 && n%64==0 && std::chrono::steady_clock::now()>=scanDeadline)break;
-        if(s.firstMatchShell>=0 && s.r>std::max(4,s.firstMatchShell))break;
-        const int r = s.r;
-        // Skip the interior of shells instead of repeatedly enumerating it.
-        if(std::abs(s.x)<r && std::abs(s.z)<r && s.y>-r && s.y<r)s.y=r;
-        const int x = s.x, y = s.y, z = s.z;
-        if (++s.y > r) { s.y = -r; if (++s.z > r) {
-            s.z = -r; if (++s.x > r) { ++s.r; s.x = s.y = s.z = -s.r; }
-        }}
-        if (std::max({std::abs(x), std::abs(y), std::abs(z)}) != r) continue;
-        ++n; ++s.checked;
-        const BlockPos pos{s.origin.x+x, s.origin.y+y, s.origin.z+z};
-        if (pos.y < -64 || pos.y > 319 || blacklisted(pos)) continue;
-        const void *block = world.getBlock(pos);
-        if (!block) continue;
-        const auto klass = world.classify(block);
-        if (klass != World::Class::Solid && klass != World::Class::Obstacle && !(crop && klass == World::Class::Passable)) continue;
-        const auto *name = static_cast<const sdk::Block *>(block)->fullName();
-        if (!name) continue;
-        if (!(crop ? World::isCropName(*name) : World::nameMatches(*name, s.target))) continue;
-        if (s.mode == Mode::Mine) {
-            // Conservative exposed-face test: avoid enclosed ore for now.
-            static constexpr int dirs[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-            bool exposed = false;
-            for (const auto &d : dirs) {
-                const auto c = world.classify(BlockPos{pos.x+d[0],pos.y+d[1],pos.z+d[2]});
-                if (c == World::Class::Air || c == World::Class::Passable) { exposed = true; break; }
-            }
-            if (!exposed) { ++s.hiddenMatches; if(!Settings::get().getBool("v14Dig",true))continue; }
-        }
-        if(s.firstMatchShell<0)s.firstMatchShell=r;
-        s.result.matches.push_back(pos);
-    }
-    // Complete the near cube before selecting a target. Further searches may
-    // stop at a batch boundary only after the near cube has been inspected.
-    if(s.checked/4096 != previousChecked/4096)log("V12 scanned "+std::to_string(s.checked)+" / "+std::to_string(scanBudget)+" r="+std::to_string(s.r));
-    if (s.r <= s.radius && s.checked < scanBudget &&
-        (s.firstMatchShell<0 || s.r<=std::max(4,s.firstMatchShell))) return;
-    s.result.valid = true;
-    s.result.exhausted = s.r>s.radius;
-    s.result.radius=s.radius; s.result.checked=s.checked; s.result.hiddenMatches=s.hiddenMatches;
-    std::sort(s.result.matches.begin(), s.result.matches.end(),
-        [&feet](const BlockPos &a, const BlockPos &b) { return distSq(a, feet) < distSq(b, feet); });
-    { std::lock_guard lock(mScanMutex); mPendingScan = std::move(s.result); }
+    const bool crop = s.mode == Mode::Farm, mining = s.mode == Mode::Mine;
+    const bool done = s.scan.run(World::get(),32768,4,mining,Settings::get().getBool("v14Dig",true),
+        [&](const std::string& name,World::Class klass){
+            if (klass!=World::Class::Solid && klass!=World::Class::Obstacle && !(crop && klass==World::Class::Passable)) return false;
+            return crop ? World::isCropName(name) : World::nameMatches(name,s.target);
+        },[&](const BlockPos& p){return blacklisted(p);});
+    if (!done) return;
+    ScanResult result;
+    result.valid=true;result.exhausted=s.scan.exhausted();result.radius=s.scan.radius();
+    result.checked=s.scan.checked();result.hiddenMatches=s.scan.hiddenMatches();result.matches=s.scan.take();
+    { std::lock_guard lock(mScanMutex); mPendingScan = std::move(result); }
     mScanState.reset();
 }
 void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
@@ -1538,7 +1497,7 @@ void Bot::beginDirectBreak(const BlockPos &pos) {
     mV10PressLogged=false;
     mV11Primed=false; mV11StartSeen=false;
     mV11Warmup=mV11HeldTicks=mV11Retries=0;
-    mV17AimFailures=0; mV17AimStableTicks=0; mV18Elapsed=0;mV19AimTicks=0;mV19Settle=3;
+    mV17AimFailures=0; mV17AimStableTicks=0; mV18Elapsed=0;mV19AimTicks=0;mV19Settle=1;
     mV18PickupBaseline=mV13Live&&!mV13Drop.empty()?v12::quantity(mV13Inventory.stock,mV13Drop):-1;
     mDirectBreakTarget = pos;
     mDirectBreakTicks = 0;
@@ -1560,6 +1519,7 @@ std::optional<BlockPos> Bot::observedDrop(sdk::Player* player,const BlockPos& an
         const auto p=feetBlock(position);double distance=distSq(p,anchor);
         if(distance<score&&!terrain14::hazard(World::get(),p)){score=distance;best=p;}
     }
+    if(best)mDropsVisible=true;
     return best;
 }
 void Bot::beginV10Pickup(sdk::Player* player,const BlockPos& target,bool reanchor){
@@ -3112,7 +3072,12 @@ void Bot::tickV10Pickup(sdk::Player* player){
     if(mExecutor.hasPath()&&++mV10PickupTicks<=160){mExecutor.tick(player);return;}
     if(mExecutor.hasPath()){mExecutor.reset(player);mV26PickupReplan=false;}
     const bool reached=standingBlock(player)==*mV10Pickup;
-    if(reached && ++mV18PickupWait<25)return;
+    if(reached && ++mV18PickupWait<25){
+        // Nothing left on the ground: do not wait or visit more cells. Only
+        // trusted once the item query has shown a real drop.
+        if(mV18PickupWait!=8||!mDropsVisible||!mDropOrigin||observedDrop(player,*mDropOrigin))return;
+        finishV10Pickup(player,true);return;
+    }
     if (!verifyInventory && reached) {finishV10Pickup(player,true);return;}
     if(!reached&&mV26PickupReplan&&mV10PickupTicks<160){
         mV26PickupReplan=false;
@@ -3924,7 +3889,10 @@ void Bot::tickImpl(sdk::Player *player) {
                 log("V10 target changed, break not verified"); stop(); return;
             }
             ++mMinedCount;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mV16Visited.clear();
-            log("V10 block gone; mined=" + std::to_string(mMinedCount));
+            const auto now=std::chrono::steady_clock::now();
+            log("V10 block gone; mined=" + std::to_string(mMinedCount)+" after "+
+                std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-mMineClock).count())+"s");
+            mMineClock=now;
             mDirectBreakTarget.reset(); mGoal.reset(); mMineScanCooldown = 0;
             mV10Finish = mMineRemaining > 0 && --mMineRemaining == 0;
             if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;mV26PendingPickup=target;}
@@ -3981,7 +3949,8 @@ void Bot::tickImpl(sdk::Player *player) {
                     else log("Mining paused: no suitable owned tool");
                     return;
                 }
-                if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
+                if(slot>0&&mV13Live&&mV13Inventory.selectedSlot==slot-1){mActiveToolSlot=slot;} // Already in hand.
+                else if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
                     log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;mToolWatchTicks=9;}
                 if(!mV14RouteDig && mV13Live && !mV13Drop.empty())mV18PickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
                 mV12Selected=true;

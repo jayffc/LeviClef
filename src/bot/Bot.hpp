@@ -28,6 +28,8 @@
 #include "Pathfinder.hpp"
 #include "RoutePlanner.hpp"
 #include "BuildApproach.hpp"
+#include "BlockScan.hpp"
+#include <chrono>
 #include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
@@ -361,14 +363,13 @@ private:
         int radius = 0, checked = 0, hiddenMatches = 0;
     };
     struct IncrementalScan {
-        std::uint32_t generation = 0;
-        BlockPos origin{0,0,0};
+        std::uint32_t generation;
         std::string target;
-        Mode mode = Mode::Idle;
-        int radius = 4, r = 1, x = -1, y = -1, z = -1, checked = 0;
-        int firstMatchShell = -1, hiddenMatches = 0;
-        ScanResult result;
+        Mode mode;
+        BlockScan scan;
     };
+    std::chrono::steady_clock::time_point mMineClock{};
+    bool mDropsVisible = false; // the item query has returned a drop before
     std::optional<IncrementalScan> mScanState;
     std::mutex mScanMutex;
     std::optional<ScanResult> mPendingScan;

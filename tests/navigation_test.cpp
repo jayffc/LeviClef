@@ -1,3 +1,4 @@
+#include "bot/BlockScan.hpp"
 #include "bot/Executor.hpp"
 #include "bot/MovementClearance.hpp"
 #include "bot/PlayerPosition.hpp"
@@ -389,6 +390,44 @@ static void reusedPlanTests() {
     CHECK(dig.reused && dig.path->edges.front().toBreak.size()==1 && dig.path->edges.front().toBreak.front()!=cut);
 }
 
+static BlockScan scanFor(const std::string& target, BlockPos from, int radius) {
+    BlockScan scan(from, radius);
+    int calls = 0;
+    while (!scan.run(World::get(), 4096, 1000, true, true,
+        [&](const std::string& name, World::Class) { return World::nameMatches(name, target); },
+        [](const BlockPos&) { return false; })) CHECK(++calls < 200);
+    return scan;
+}
+
+static void miningSearchTests() {
+    // Every cell of the cube is visited once, whatever the batch size.
+    testworld::reset();
+    auto none = scanFor("diamond_ore", {0,0,0}, 9);
+    CHECK(none.exhausted() && none.checked() == 19*19*19 - 1 && none.take().empty());
+
+    // An open ore a little further away is quicker than an enclosed one.
+    testworld::reset();
+    testworld::put({3,-4,0}, "iron_ore");
+    testworld::put({7,0,0}, "iron_ore");
+    auto both = scanFor("iron_ore", {0,0,0}, 24);
+    CHECK(!both.exhausted() && both.hiddenMatches() == 1);
+    auto order = both.take();
+    CHECK(order.size() == 2 && (order[0] == BlockPos{7,0,0}));
+
+    // A buried ore deep in rock must not cost seconds of planning.
+    testworld::reset();
+    for (int x = -20; x <= 20; ++x) for (int z = -20; z <= 20; ++z) for (int y = 0; y < 16; ++y)
+        testworld::put({x,y,z}, y < 3 && std::abs(x) < 2 && std::abs(z) < 2 ? "air" : "stone");
+    for (const BlockPos ore : {BlockPos{6,-5,3}, BlockPos{10,-8,5}, BlockPos{12,-12,-9}, BlockPos{4,6,3}}) {
+        Goal goal; goal.type = Goal::Type::Near;
+        goal.x = ore.x; goal.y = ore.y; goal.z = ore.z; goal.radius = 1;
+        Pathfinder::Budget budget; budget.digTerrain = true; budget.greed = 4; budget.maxNodes = 2048;
+        RoutePlanner planner;
+        const auto route = planner.next({0,0,0}, goal, budget, 1000);
+        CHECK(route.status == RoutePlanner::Status::Ready && route.nodes <= 512 && route.path->size() >= 5);
+    }
+}
+
 static void partialBlockTests() {
     for (auto [block,height] : {std::pair{"soul_sand",.875f},{"oak_slab",.5f}}) {
         Walker w;
@@ -432,7 +471,7 @@ static void blockKnowledgeTests() {
 int main() {
     try {
         endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
-        detourTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
+        detourTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

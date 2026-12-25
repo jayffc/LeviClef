@@ -501,7 +501,7 @@ struct Pathfinder::Search::State {
     using QueueEntry = std::tuple<double, std::uint64_t, double>; // f, key, g at insertion
 
     State(const BlockPos& from, const Goal& to, const Budget& limits)
-        : start(from), goal(to), budget(limits), weight(heuristicWeight()), world(budget),
+        : start(from), goal(to), budget(limits), weight(heuristicWeight() * std::clamp(limits.greed, 1.0, 8.0)), world(budget),
           startKey(nodeKey(from)), bestKey(startKey) {
         startH = bestH = goalHeuristic(goal, start, weight);
         loaded = world.getBlock(start) != nullptr;

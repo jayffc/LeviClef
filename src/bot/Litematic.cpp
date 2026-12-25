@@ -14,7 +14,6 @@ namespace {
 // Java names that differ on Bedrock. Everything else passes through with the
 // namespace stripped (the builder matches by name substring anyway).
 const std::unordered_map<std::string, std::string> kJavaToBedrock{
-    {"grass_block", "grass"},
     {"short_grass", "short_grass"},
     {"piston_head", "piston_arm_collision"},
     {"sticky_piston_head", "sticky_piston_arm_collision"},
@@ -25,7 +24,24 @@ const std::unordered_map<std::string, std::string> kJavaToBedrock{
     {"iron_bars", "iron_bars"},
     {"end_rod", "end_rod"},
     {"cauldron", "cauldron"},
-    {"snow", "snow"},
+    {"snow", "snow_layer"},
+    {"snow_block", "snow"},
+    {"terracotta", "hardened_clay"},
+    {"bricks", "brick_block"},
+    {"nether_bricks", "nether_brick"},
+    {"red_nether_bricks", "red_nether_brick"},
+    {"end_stone_bricks", "end_bricks"},
+    {"cobweb", "web"},
+    {"jack_o_lantern", "lit_pumpkin"},
+    {"note_block", "noteblock"},
+    {"melon", "melon_block"},
+    {"magma_block", "magma"},
+    {"slime_block", "slime"},
+    {"dirt_path", "grass_path"},
+    {"rooted_dirt", "dirt_with_roots"},
+    {"nether_quartz_ore", "quartz_ore"},
+    {"powered_rail", "golden_rail"},
+    {"light_gray_glazed_terracotta", "silver_glazed_terracotta"},
 };
 
 std::string stripNamespace(const std::string &fullName) {
@@ -77,8 +93,8 @@ bool addRegion(const Value &region, BlockPos origin, std::vector<BlockCell> &cel
         return false;
     }
 
-    const BlockPos regionPos{compoundInt(posIt->second, "x"), compoundInt(posIt->second, "y"),
-                             compoundInt(posIt->second, "z")};
+    BlockPos regionPos{compoundInt(posIt->second, "x"), compoundInt(posIt->second, "y"),
+                       compoundInt(posIt->second, "z")};
     for(const char* axis:{"x","y","z"}){
         const auto extent=static_cast<std::int64_t>(compoundInt(sizeIt->second,axis));
         if(extent==0 || extent < -200000 || extent > 200000)return false;
@@ -120,6 +136,14 @@ bool addRegion(const Value &region, BlockPos origin, std::vector<BlockCell> &cel
     for(auto position:{regionPos.x,regionPos.y,regionPos.z})
         if(position < -100000000 || position > 100000000)return false;
 
+    // A negative size extends backwards from Position; cells are stored from
+    // the minimum corner either way.
+    const auto minimum = [&](int position, const char *axis) {
+        const int extent = compoundInt(sizeIt->second, axis);
+        return extent < 0 ? position + extent + 1 : position;
+    };
+    regionPos = {minimum(regionPos.x, "x"), minimum(regionPos.y, "y"), minimum(regionPos.z, "z")};
+
     for (int y = 0; y < size.y; ++y) {
         for (int z = 0; z < size.z; ++z) {
             for (int x = 0; x < size.x; ++x) {
@@ -158,12 +182,20 @@ bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &o
     if (!obj) return false;
 
     const auto regionsIt = obj->find("Regions");
-    const nbt::List *regions = regionsIt != obj->end() ? regionsIt->second.asList() : nullptr;
-    if (!regions || regions->empty()) return false;
+    if (regionsIt == obj->end()) return false;
+    // Litematica writes a compound keyed by region name. Lists are kept for
+    // files made by older LeviBatone exports.
+    std::vector<const Value *> regions;
+    if (const auto *named = regionsIt->second.asCompound()) {
+        for (const auto &[name, region] : *named) regions.push_back(&region);
+    } else if (const auto *list = regionsIt->second.asList()) {
+        for (const Value &region : *list) regions.push_back(&region);
+    }
+    if (regions.empty()) return false;
 
     bool any = false;
-    for (const Value &region : *regions) {
-        if (!addRegion(region, BlockPos{0, 0, 0}, cells)) return false;
+    for (const Value *region : regions) {
+        if (!addRegion(*region, BlockPos{0, 0, 0}, cells)) return false;
         any = true;
     }
     if (!any || cells.empty() || cells.size() > 200000) {
@@ -188,8 +220,13 @@ bool parse(const std::uint8_t *data, std::size_t size, std::vector<BlockCell> &o
     std::sort(cells.begin(), cells.end(), [](const BlockCell &a, const BlockCell &b) {
         if (a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
         if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
-        return a.pos.z < b.pos.z;
+        if (a.pos.z != b.pos.z) return a.pos.z < b.pos.z;
+        // Regions may overlap: a real block wins over another region's air.
+        return (a.name != "minecraft:air") > (b.name != "minecraft:air");
     });
+    cells.erase(std::unique(cells.begin(), cells.end(),
+                            [](const BlockCell &a, const BlockCell &b) { return a.pos == b.pos; }),
+                cells.end());
     output = std::move(cells);
     return true;
 }

@@ -207,6 +207,12 @@ static void intentionalVerticalMovement() {
     testworld::put({1,-1,0},"obsidian");testworld::put(portal.dest,"portal");testworld::put({1,1,0},"portal");
     CHECK(landingOpen(world,portal,false));
     testworld::put({1,1,0},"stone");CHECK(!landingOpen(world,portal,false));
+    // Ordinary routes neither stand on a portal nor pass through one.
+    for(auto id:{"portal","end_portal","end_gateway"}){
+        testworld::put({1,-1,0},id);
+        CHECK(!world.canWalkOn({1,-1,0})&&!world.canWalkThrough({1,-1,0}));
+    }
+    testworld::put({1,1,0},"light_block_15");CHECK(world.canWalkThrough({1,1,0}));
 
     testworld::reset();
     for (int x=-32; x<=32; ++x) for (int y=-4; y<0; ++y) testworld::put({x,y,1},"air");

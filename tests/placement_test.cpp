@@ -51,6 +51,13 @@ void terrainTests(){
   CHECK(!v12::woodLog(name));CHECK(!World::nameMatches(name,"wood_log"));
  }
  CHECK(World::nameMatches("minecraft:stripped_warped_stem","wood_log"));
+ // Struck redstone ore glows under another identifier.
+ for(auto id:{"lit_redstone_ore","lit_deepslate_redstone_ore","deepslate_redstone_ore"}){
+  CHECK(World::nameMatches(id,v12::miningTarget("redstone")));CHECK(v12::requirement(id).minimum==3);
+ }
+ CHECK(!World::nameMatches("redstone_wire",v12::miningTarget("redstone")));
+ CHECK(v12::miningDrop(v12::miningTarget("lapis"))=="lapis_lazuli");
+ CHECK(v12::requirement("orange_terracotta").kind=="pickaxe"&&v12::requirement("soul_sand").kind=="shovel");
  CHECK(!World::nameMatches("minecraft:stripped_spruce_log","spruce_log"));
  for(auto item:{"diamond","raw_iron","raw_copper","raw_gold"}){
   auto target=v12::miningTarget(std::string("minecraft:")+item);

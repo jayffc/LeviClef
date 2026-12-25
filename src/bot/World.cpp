@@ -35,12 +35,17 @@ World::Class classifyName(std::string_view name) {
         return name.starts_with("lava") || name.starts_with("flowing_lava") ? World::Class::Dangerous : World::Class::Liquid;
     }
 
-    if (isOneOf(name, {"bedrock", "barrier", "light", "end_portal", "end_portal_frame", "end_gateway",
-                       "portal", "command_block", "chain_command_block", "repeating_command_block",
-                       "structure_block", "structure_void", "jigsaw", "moving_piston", "obsidian_e",
+    if (isOneOf(name, {"bedrock", "barrier", "end_portal_frame", "command_block", "chain_command_block", "repeating_command_block",
+                       "structure_block", "jigsaw", "moving_piston", "obsidian_e",
                        "reinforced_deepslate", "border_block", "deny", "allow"})) {
         return World::Class::Unbreakable;
     }
+
+    // Portals transport the player: never footing, never an ordinary step.
+    if (isOneOf(name, {"portal", "nether_portal", "end_portal", "end_gateway"})) return World::Class::Obstacle;
+
+    // Invisible and without collision.
+    if (name == "structure_void" || name == "light" || name.starts_with("light_block")) return World::Class::Passable;
 
     if (isOneOf(name, {"fire", "soul_fire", "cactus", "sweet_berry_bush", "wither_rose",
                        "pointed_dripstone", "magma", "powder_snow", "campfire", "soul_campfire"})) {
@@ -212,6 +217,8 @@ bool World::nameMatches(const std::string &fullName, std::string_view query) {
     if (wanted=="stone" || wanted=="cobblestone" || wanted=="oak_log" || wanted=="deepslate" ||
         wanted=="obsidian" || wanted=="ancient_debris" || wanted=="crafting_table") return view==wanted;
     if (wanted.ends_with("_ore")) {
+        // Redstone ore changes identifier while it glows, including when struck.
+        if (view.starts_with("lit_")) view.remove_prefix(4);
         if (view == wanted) return true;
         return !wanted.starts_with("deepslate_") && view.starts_with("deepslate_") && view.substr(10)==wanted;
     }

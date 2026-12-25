@@ -12,7 +12,8 @@ inline int stackLimit(std::string_view item){
  if(expendable(item)||v12::rawMeat(item)||item=="raw_iron"||item=="raw_gold"||item=="raw_copper"||
     item=="diamond"||item=="coal"||item=="emerald"||item=="flint"||item=="obsidian"||
     item=="blaze_rod"||item=="arrow"||item=="feather"||item=="string"||item=="bone"||
-    item=="leather"||item=="ancient_debris"||v12::woodLog(item)||item=="crafting_table"||item=="furnace")return 64;
+    item=="leather"||item=="redstone"||item=="lapis_lazuli"||item=="quartz"||
+    item=="netherrack"||item=="dirt"||item=="sand"||item=="ancient_debris"||v12::woodLog(item)||item=="crafting_table"||item=="furnace")return 64;
  return 0; // Unknown or aggregate; only a genuinely empty slot counts.
 }
 inline bool hasRoom(const v13::Snapshot& bag,std::string_view wanted,bool hotbarOnly){

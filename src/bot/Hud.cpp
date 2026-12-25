@@ -110,6 +110,7 @@ void onRunButton(std::string_view, pl::modmenu::ButtonEvent event, float) {
 } // namespace
 
 bool Hud::enable(const std::string &modId, const std::string &fontPath) {
+    gShow = true; // disable() hides it; a re-enabled mod must draw again.
     // Register the bundled Minecraft font for overlay text; the HUD renders
     // without it when the file is missing (fallback system font).
     const auto fontData = readFileBytes(fontPath);
@@ -221,7 +222,7 @@ void Hud::renderDebug(sdk::Player *player) {
                         for (int b = 31; b >= 0; --b) {
                             bits += ((flags >> (half * 32 + b)) & 1ULL) ? '1' : '0';
                         }
-                        line((half == 0 ? "f63..32 " : "f31..00 ") + bits, 0xFF55FF55);
+                        line((half == 0 ? "f31..00 " : "f63..32 ") + bits, 0xFF55FF55);
                     }
                 }
             }

@@ -103,6 +103,8 @@ bool disable() {
     actions.applyTurnDelta = nullptr;
     actions.startDestroy.store(nullptr, std::memory_order_release);
     actions.stopDestroy.store(nullptr, std::memory_order_release);
+    actions.continueDestroy.store(nullptr, std::memory_order_release);
+    actions.miningMode.store(nullptr, std::memory_order_release);
     actions.startBuild.store(nullptr, std::memory_order_release);
     actions.gameMode.store(nullptr, std::memory_order_release);
     if (self) self->getLogger().info("LeviBatone disabled");

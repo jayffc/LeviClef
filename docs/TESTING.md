@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.20-dev**.
+This document describes the experimental development branch through **1.6.21-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -358,3 +358,20 @@ Device checks: use `goto` with a long wall in between; walk over slabs and soul
 sand; cross a shallow pond; mine near water; run `follow` and `explore` past
 obstacles. Watch the frame rate while the HUD says "Looking for a longer way
 around", because the search uses up to 12 ms of each tick.
+
+## 1.6.21-dev whole-code review
+
+| Problem found | Change | Host evidence |
+| --- | --- | --- |
+| `build` and farm replanting waited for a build hook that is deliberately not installed, so nothing was ever placed | Both use the observed right-click placement already used for workstations and bridges | Compiled only |
+| `build` broke blocks with a single native start, which does not finish a block in survival | Uses the same held input and tool choice as mining | Compiled only |
+| Real `.litematic` files store regions in a named compound, which was rejected; negative sizes were misplaced | Both layouts are read; overlapping regions keep the real block | Litematic test |
+| One unreachable cell ended a whole build | The cell is skipped; eight in a row stop the build | Compiled only |
+| Portals counted as solid ground, so a route could step into the End | Portals are neither footing nor open space | Navigation test |
+| Redstone ore was lost once it glowed; sandstone, terracotta, soul sand and others were dug by hand | Matching and tool rules extended | Placement test |
+| Harvest used the opposite block face and cut fresh replants again | Correct face; each cell is harvested once per run | Compiled only |
+| A command given during a hunt, meal or transfer inherited that task's state | Movement commands clear it | Compiled only |
+
+Device checks: hold seeds on the hotbar and run `farm`; build a small one- or
+two-layer file while standing beside its area. Upper cells whose supporting face
+cannot be seen from the ground are skipped: the builder does not raise scaffolds.

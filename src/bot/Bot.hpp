@@ -124,8 +124,6 @@ private:
     };
     bool loadBuild(const std::string &file, const BlockPos &origin, std::vector<BuildCell>& cellsOut);
     void tickBuild(sdk::Player *player);
-    bool tickDirectPlace(sdk::Player *player);
-    void beginDirectPlace(const PlaceTask &task);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
     bool mCrystalAimActive=false,mCrystalAimBow=false;
@@ -265,7 +263,11 @@ private:
     std::string mV21Query,mCraftRecipeItem;
     std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
     std::optional<PlaceTask> mV21Place;
-    std::string mV21PlaceItem;
+    // What may be clicked, and which safety rules apply, differs by purpose.
+    enum class PlaceKind { Terrain, Blueprint, Crop };
+    std::string mV21PlaceItem, mV21PlaceBlock;
+    PlaceKind mV21PlaceKind=PlaceKind::Terrain;
+    bool placementSupport(PlaceKind,const BlockPos&)const;
     PlacementProgress mPlaceProgress;
     std::string mLastPlaceFailure;
     std::vector<BlockPos> mRejectedStationSites,mStationApproachChoices;
@@ -281,7 +283,7 @@ private:
     std::string mV37HotbarItem,mV39EvictItem;
     bool mV39Evicting=false;
     v12::Stock mV39HotbarBefore;
-    bool beginV21Place(sdk::Player*,const PlaceTask&,const std::string&);
+    bool beginV21Place(sdk::Player*,const PlaceTask&,const std::string& item,PlaceKind=PlaceKind::Terrain,const std::string& block={});
     int tickV21Place(sdk::Player*);
     void resetV21Place();
     bool tickV21Craft(sdk::Player*);
@@ -341,8 +343,7 @@ private:
     int mBuildBroken = 0;
     int mBuildSkipped = 0;
     int mBuildCooldown = 0;
-    std::optional<PlaceTask> mDirectPlaceTarget;
-    int mDirectPlaceTicks = 0;
+    int mBuildUnreachable = 0;
 
     // Asynchronous block scan (worker thread) for mine / getto goals.
     struct ScanResult {

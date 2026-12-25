@@ -30,24 +30,32 @@ struct Requirement {std::string kind;int minimum;};
 inline std::string miningTarget(std::string block){
     block=normalize(std::move(block));
     // Commands name drops; tool requirements apply to their source blocks.
-    if(block=="diamond")block="diamond_ore";
+    if(block=="diamond"||block=="coal"||block=="emerald"||block=="redstone"||block=="quartz"||
+       block=="iron"||block=="gold"||block=="copper")return block+"_ore";
     if(block=="raw_iron")block="iron_ore";
     if(block=="raw_gold")block="gold_ore";
     if(block=="raw_copper")block="copper_ore";
+    if(block=="lapis"||block=="lapis_lazuli")block="lapis_ore";
+    if(block=="nether_quartz_ore")block="quartz_ore";
     return block;
 }
 inline Requirement requirement(std::string block){
     block=miningTarget(std::move(block));
+    if(block=="lit_redstone_ore"||block=="lit_deepslate_redstone_ore")block="redstone_ore";
     if(block.rfind("deepslate_",0)==0)block.erase(0,10);
     if(block=="ancient_debris"||block=="obsidian"||block=="crying_obsidian")return {"pickaxe",4};
     if(block=="diamond_ore"||block=="gold_ore"||block=="redstone_ore"||block=="emerald_ore")return {"pickaxe",3};
     if(block=="iron_ore"||block=="copper_ore"||block=="lapis_ore")return {"pickaxe",2};
-    if(block=="granite"||block=="diorite"||block=="andesite"||block=="tuff"||block=="calcite"||block=="blackstone"||block=="basalt"||block=="smooth_basalt"||block=="end_stone")return {"pickaxe",1};
+    if(block=="granite"||block=="diorite"||block=="andesite"||block=="tuff"||block=="calcite"||block=="blackstone"||block=="basalt"||block=="smooth_basalt"||block=="end_stone"||
+       block=="sandstone"||block=="red_sandstone"||block=="hardened_clay"||block.ends_with("_terracotta")||block=="dripstone_block"||block.ends_with("_nylium"))return {"pickaxe",1};
     if(block=="furnace"||block=="lit_furnace")return {"pickaxe",1};
     if(block=="crafting_table")return {"axe",0};
     if(block=="coal_ore"||block=="stone"||block=="cobblestone"||block=="deepslate"||block=="cobbled_deepslate"||block=="netherrack"||block=="quartz_ore"||block=="nether_quartz_ore"||block=="nether_gold_ore")return {"pickaxe",1};
     if(block=="wood_log"||woodLog(block)||woodPlanks(block))return {"axe",0};
-    if(block=="dirt"||block=="coarse_dirt"||block=="sand"||block=="gravel"||block=="grass_block")return {"shovel",0};
+    if(block=="dirt"||block=="coarse_dirt"||block=="sand"||block=="gravel"||block=="grass_block"||
+       block=="red_sand"||block=="clay"||block=="mud"||block=="podzol"||block=="mycelium"||block=="dirt_with_roots"||block=="soul_sand"||block=="soul_soil"||
+       block=="snow"||block=="snow_layer"||block.ends_with("concrete_powder"))return {"shovel",0};
+    if(block=="moss_block"||block=="pale_moss_block")return {"hoe",0};
     return {"",0};
 }
 using Hotbar=std::array<std::string,9>;
@@ -155,9 +163,14 @@ inline std::string miningDrop(std::string block){
     if(block=="diamond_ore")return "diamond";
     if(block=="coal_ore")return "coal";
     if(block=="emerald_ore")return "emerald";
+    if(block=="redstone_ore")return "redstone";
+    if(block=="lapis_ore")return "lapis_lazuli";
+    if(block=="quartz_ore")return "quartz";
+    if(block=="deepslate")return "cobbled_deepslate";
     if(block=="gravel")return "flint";
     if(block=="stone")return "cobblestone";
     if(block=="ancient_debris" || block=="obsidian" || block=="crafting_table" ||
+       block=="cobblestone" || block=="cobbled_deepslate" || block=="netherrack" || block=="dirt" || block=="sand" ||
        block=="furnace" || woodLog(block))return block;
     return {};
 }

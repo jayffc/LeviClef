@@ -199,7 +199,6 @@ void Bot::stop() {
     mFollowTarget = nullptr;
     mBuildCells.clear();
     mBuildCursor = 0;
-    mDirectPlaceTarget.reset();
     mPendingPath.reset();
     mPendingScan.reset();
     mComputing = false;
@@ -260,7 +259,6 @@ void Bot::onWorldLeft() {
     mGoal.reset();
     mBlacklist.clear();
     mDirectBreakTarget.reset();
-    mDirectPlaceTarget.reset();
     mFollowTarget = nullptr;
     mBuildCells.clear();
     mBuildCursor = 0;
@@ -667,6 +665,11 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         core::attack::releaseSlot();core::attack::release(); mV10Pickup.reset(); mV10Finish=false; mV10PressLogged=false;
         mV12Slot=mV12Fight=mV12FightDelay=mV12UiWait=0;mV12FightHeld=false;
         mV12Selected=false;mV12ToolDelay=0;
+        // A command given mid-hunt, mid-meal or mid-transfer replaces that work.
+        mHuntTravelling=false;mReturnRoute.finish();mInventoryRequired.clear();mEquippingArmor=false;
+        mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;
+        mRoutePlanner.clear();mExploreFailures=0;mGoal.reset();
+        mScanState.reset();mPendingScan.reset();mScanComputing=false;
     };
     if (command == "goto") {
         if (args.size() < 2) return {"usage: goto <x> [y] <z>"};
@@ -762,7 +765,6 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mGoal.reset();
         mBlacklist.clear();
         mDirectBreakTarget.reset();
-        mDirectPlaceTarget.reset();
         mExploreTries = 0;
         mExecutor.reset();
         log("farming (breaks crops at any growth stage)");
@@ -808,12 +810,11 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mComputing = false;
         mScanComputing = false;
         mDirectBreakTarget.reset();
-        mDirectPlaceTarget.reset();
         mBlacklist.clear();
         mExecutor.reset();
         mBuildFile=file;
         mBuildCells=std::move(staged);
-        mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
+        mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=mBuildUnreachable=0;
         mGoal.reset();
         mMode = Mode::Build;
         log("building " + file + ": " + std::to_string(mBuildCells.size()) + " cells");
@@ -832,7 +833,6 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mGoal.reset();
         mBlacklist.clear();
         mDirectBreakTarget.reset();
-        mDirectPlaceTarget.reset();
         mExecutor.reset();
         mExploreTries = 0;
         log("exploring the world");
@@ -1087,6 +1087,8 @@ void Bot::requestPath(sdk::Player *player) {
         } else if(mMode==Mode::Follow) {
             mGoal.reset();mExecutor.reset(player);
             mFollowRefreshCooldown=std::max(mFollowRefreshCooldown,20);
+        } else if(mMode==Mode::Build&&++mBuildUnreachable<8) {
+            ++mBuildSkipped;++mBuildCursor;mGoal.reset();log("cell skipped (no route)");
         } else { stop(); }
         return;
     }
@@ -1346,70 +1348,6 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin,std::vector<
     return !cellsOut.empty();
 }
 
-void Bot::beginDirectPlace(const PlaceTask &task) {
-    mDirectPlaceTarget = task;
-    mDirectPlaceTicks = 0;
-}
-
-bool Bot::tickDirectPlace(sdk::Player *player) {
-    if (!mDirectPlaceTarget) return false;
-    const PlaceTask task = *mDirectPlaceTarget;
-    const World &world = World::get();
-    if (mMode == Mode::Farm) {
-        // Replant only the harvested crop, on verified soil, with its item in hand.
-        const auto rule=replantRule(mFarmCrop);
-        std::string error;
-        const bool ready=!rule.item.empty()&&Settings::get().getBool("allowPlace")&&
-            terrain14::name(world,task.click)==rule.support&&
-            world.classify(task.target)==World::Class::Air;
-        if (++mDirectPlaceTicks <= 8 && ready && refreshV13(player,error) && v13::holding(mV13Inventory,rule.item)) {
-            void *mode = core::actions.mode();
-            auto startBuild = core::actions.startBuild.load(std::memory_order_acquire);
-            if (mode && startBuild && mExecutor.lookBlock(player, task.click))
-                startBuild(mode, &task.click, task.face, 0);
-            return true;
-        }
-        mFarmCrop.clear();
-        mDirectPlaceTarget.reset();
-        mMineScanCooldown = 0;
-        return true;
-    }
-    const auto* current=static_cast<const sdk::Block*>(world.getBlock(task.target));
-    const auto* actual=current ? current->fullName() : nullptr;
-    if (actual && (sameBuildBlock(*actual,mBuildCells[mBuildCursor].name) || world.isSolid(task.target))) {
-        if(sameBuildBlock(*actual,mBuildCells[mBuildCursor].name)) ++mBuildPlaced;
-        else {++mBuildSkipped;log("cell skipped (placed block differs from blueprint)");}
-        ++mBuildCursor;
-        mDirectPlaceTarget.reset();
-        return true;
-    }
-    if (++mDirectPlaceTicks > Settings::get().getInt("movementTimeoutTicks", 100)) {
-        ++mBuildSkipped;
-        ++mBuildCursor;
-        mDirectPlaceTarget.reset();
-        log("cell skipped (place failed)");
-        return true;
-    }
-    if (mBuildCooldown > 0) --mBuildCooldown;
-    void *mode = core::actions.mode();
-    auto startBuild = core::actions.startBuild.load(std::memory_order_acquire);
-    if(mBuildCooldown<=0){
-        std::string error;
-        const auto feet=playerFeetBlock(player->position());
-        if(!feet||buildCellOccupiedByPlayer(task.target,*feet)||!Settings::get().getBool("allowPlace")||
-           !refreshV13(player,error)||!buildMaterialSelected(mV13Inventory,mBuildCells[mBuildCursor].name)){
-            mDirectPlaceTarget.reset();mExecutor.pause(player);
-            return true;
-        }
-    }
-    if (mExecutor.lookBlock(player, task.click) && mode && startBuild && mBuildCooldown <= 0) {
-        startBuild(mode, &task.click, task.face, 0);
-        mBuildCooldown = 4;
-    }
-    mExecutor.tick(player);
-    return true;
-}
-
 void Bot::tickBuild(sdk::Player *player) {
     if (mBuildCursor >= mBuildCells.size()) {
         log("build complete: " + std::to_string(mBuildPlaced) + " placed, " +
@@ -1419,7 +1357,6 @@ void Bot::tickBuild(sdk::Player *player) {
     }
 
     if (mBuildCooldown > 0) --mBuildCooldown;
-    if (tickDirectPlace(player)) return;
 
     const BuildCell &cell = mBuildCells[mBuildCursor];
     const World &world = World::get();
@@ -1447,6 +1384,7 @@ void Bot::tickBuild(sdk::Player *player) {
     }
 
     // Once the current cell is in reach, stop walking toward its old waypoint.
+    mBuildUnreachable=0;
     if(mGoal||mExecutor.hasPath()){mGoal.reset();mExecutor.reset(player);}
     const auto* name=current ? static_cast<const sdk::Block*>(current)->fullName() : nullptr;
     if ((wantsAir && klass==World::Class::Air) || (name && sameBuildBlock(*name,cell.name))) {
@@ -1461,11 +1399,22 @@ void Bot::tickBuild(sdk::Player *player) {
     }
     if(!wantsAir&&Settings::get().getBool("allowPlace")){
         std::string error;
-        if(!refreshV13(player,error)||!buildMaterialSelected(mV13Inventory,cell.name)){
+        const std::string material(wanted);
+        const bool known=refreshV13(player,error);
+        if(!known||std::find(mV12Hotbar.begin(),mV12Hotbar.end(),material)==mV12Hotbar.end()){
             mExecutor.pause(player);
-            if(mBuildCooldown<=0){log("Build paused: select "+cell.name+" in the hotbar");mBuildCooldown=40;}
+            if(known&&v12::quantity(mV13Inventory.stock,material)>0){
+                mInventoryRequired=material;mEquippingArmor=false;mV37HotbarPhase=0;return;
+            }
+            if(mBuildCooldown<=0){log(known?"Build paused: "+material+" is missing from the inventory":"Build paused: inventory unavailable");mBuildCooldown=40;}
             return;
         }
+    }
+    // Plants and thin snow in a cell are cleared, not mistaken for an obstruction.
+    if (klass==World::Class::Passable && terrain14::disposable(terrain14::name(world,cell.pos)) &&
+        Settings::get().getBool("allowBreak") && beginTerrain14(player,cell.pos)) {
+        mV14RouteBlocks=0;
+        return;
     }
     if (world.isBreakable(cell.pos)) {
         if (Settings::get().getBool("allowBreak")&&(wantsAir||Settings::get().getBool("allowPlace"))) beginDirectBreak(cell.pos);
@@ -1478,33 +1427,18 @@ void Bot::tickBuild(sdk::Player *player) {
         return;
     }
 
-    // Empty cell: place the held item against a solid neighbour.
-    std::optional<PlaceTask> task;
-    const BlockPos below{cell.pos.x, cell.pos.y - 1, cell.pos.z};
-    if (world.isSolid(below)) {
-        task = PlaceTask{cell.pos, below, 1};
-    } else {
-        static const int kSides[4][3] = {{1, 0, 4}, {-1, 0, 5}, {0, 1, 2}, {0, -1, 3}};
-        for (const auto &[sx, sz, face] : kSides) {
-            const BlockPos side{cell.pos.x + sx, cell.pos.y, cell.pos.z + sz};
-            if (world.isSolid(side)) {
-                task = PlaceTask{cell.pos, side, static_cast<std::uint8_t>(face)};
-                break;
-            }
-        }
-    }
-    if (!task) {
-        ++mBuildSkipped;
-        ++mBuildCursor;
-        log("cell skipped (no support neighbour)");
-        return;
-    }
     if (!Settings::get().getBool("allowPlace")) {
         ++mBuildSkipped;
         ++mBuildCursor;
         return;
     }
-    beginDirectPlace(*task);
+    // Empty cell: click any visible neighbour through the verified placement.
+    const PlaceTask task{cell.pos,{cell.pos.x,cell.pos.y-1,cell.pos.z},1};
+    if (!beginV21Place(player,task,std::string(wanted),PlaceKind::Blueprint)) {
+        ++mBuildSkipped;
+        ++mBuildCursor;
+        log("cell skipped (no visible supporting face)");
+    }
 }
 
 namespace {
@@ -1955,30 +1889,37 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();
     mV39HotbarBefore.clear();core::v23::watch(true);log("V39 hotbar verified: "+item);return 1;
 }
-void Bot::resetV21Place(){if(mV21Place)core::attack::release();mV21Place.reset();mV21PlaceItem.clear();mPlaceProgress.reset();}
-bool Bot::beginV21Place(sdk::Player* player,const PlaceTask& requested,const std::string& item){
+void Bot::resetV21Place(){if(mV21Place)core::attack::release();mV21Place.reset();mV21PlaceItem.clear();mV21PlaceBlock.clear();mV21PlaceKind=PlaceKind::Terrain;mPlaceProgress.reset();}
+bool Bot::placementSupport(PlaceKind kind,const BlockPos& p)const{
+    const auto& w=World::get();const auto name=terrain14::name(w,p);
+    // Using a chest, door or similar neighbour would open it instead of building.
+    if(kind==PlaceKind::Blueprint)return w.canWalkOn(p)&&!interceptsFoodUse(name);
+    if(kind==PlaceKind::Crop)return name==replantRule(mFarmCrop).support;
+    return station::support(w,p);
+}
+bool Bot::beginV21Place(sdk::Player* player,const PlaceTask& requested,const std::string& item,PlaceKind kind,const std::string& block){
     auto t=requested;
-    auto& w=World::get();if(!player||!core::attack::gameplay()||w.classify(t.target)!=World::Class::Air||terrain14::fluidAdjacent(w,t.target))return false;
+    auto& w=World::get();if(!player||!core::attack::gameplay()||w.classify(t.target)!=World::Class::Air||(kind==PlaceKind::Terrain&&terrain14::fluidAdjacent(w,t.target)))return false;
     // Never place in either occupied player cell; use a visible face of a safe support.
     auto feet=standingBlock(player);if(t.target==feet||t.target==BlockPos{feet.x,feet.y+1,feet.z})return false;
     auto eye=eyePosition(player->position());
-    auto reachable=[&](const PlaceTask& q){if(!station::support(w,q.click))return false;
+    auto reachable=[&](const PlaceTask& q){if(!placementSupport(kind,q.click))return false;
         auto c=sdk::blockCenter(q.click);sdk::Vec3 point{c.x+.46f*(q.target.x-q.click.x),c.y+.46f*(q.target.y-q.click.y),c.z+.46f*(q.target.z-q.click.z)};
         auto hit=v19Ray(w,eye,AimController::angles(eye,point));return hit.valid&&hit.pos==q.click&&hit.face==q.face;};
-    if(!reachable(t)){bool found=false;static constexpr int ds[5][4]={{0,-1,0,1},{1,0,0,4},{-1,0,0,5},{0,0,1,2},{0,0,-1,3}};
+    if(!reachable(t)){if(kind==PlaceKind::Crop)return false;bool found=false;static constexpr int ds[5][4]={{0,-1,0,1},{1,0,0,4},{-1,0,0,5},{0,0,1,2},{0,0,-1,3}};
         for(auto& d:ds){PlaceTask q{t.target,{t.target.x+d[0],t.target.y+d[1],t.target.z+d[2]},static_cast<std::uint8_t>(d[3])};if(reachable(q)){t=q;found=true;break;}}if(!found)return false;}
     int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==item){slot=i+1;break;}if(!slot)return false;
     mExecutor.reset(player);core::attack::release();if(!core::attack::selectSlot(slot))return false;
-    mPlaceReselected=false;mV21Place=t;mV21PlaceItem=item;mPlaceProgress.reset();mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
+    mPlaceReselected=false;mV21Place=t;mV21PlaceItem=item;mV21PlaceBlock=block.empty()?item:block;mV21PlaceKind=kind;mPlaceProgress.reset();mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
 }
 int Bot::tickV21Place(sdk::Player* player){
     if(!player||!mV21Place)return -1;
     const auto t=*mV21Place;auto& w=World::get();
     auto eye=eyePosition(player->position());auto rot=player->rotation();auto hit=v19Ray(w,eye,rot);
     PlacementProgress::Observation observation;
-    observation.placed=terrain14::name(w,t.target)==mV21PlaceItem;
+    observation.placed=terrain14::name(w,t.target)==mV21PlaceBlock;
     observation.gameplay=core::attack::gameplay();observation.targetEmpty=w.classify(t.target)==World::Class::Air;
-    observation.supportSafe=station::support(w,t.click);observation.hazard=terrain14::fluidAdjacent(w,t.target);
+    observation.supportSafe=placementSupport(mV21PlaceKind,t.click);observation.hazard=mV21PlaceKind==PlaceKind::Terrain&&terrain14::fluidAdjacent(w,t.target);
     observation.aligned=hit.valid&&hit.pos==t.click&&hit.face==t.face;
     const auto action=mPlaceProgress.tick(observation);
     auto finish=[&](int result){
@@ -1989,7 +1930,7 @@ int Bot::tickV21Place(sdk::Player* player){
     case PlacementProgress::Action::Complete:
         // Opening a workstation, or observing one placed by the player before
         // our use press, does not give the bot permission to recover it.
-        if(mPlaceProgress.requested()){
+        if(mPlaceProgress.requested()&&mV21PlaceKind==PlaceKind::Terrain){
             if(mV21PlaceItem=="crafting_table")rememberV36Station(t.target,mV21PlaceItem);
             if(mV21PlaceItem=="furnace")mV22FurnacePlaced=true;
         }
@@ -3153,6 +3094,9 @@ void Bot::failV18Break(sdk::Player* player,const BlockPos& target,const std::str
         log("Portable station left in place: "+why);
         mV10Finish=true;finishV10Pickup(player,false);return;
     }
+    if(mMode==Mode::Build&&!mV14RouteDig){
+        ++mBuildSkipped;++mBuildCursor;mDirectBreakTarget.reset();log("cell skipped: "+why);return;
+    }
     if(++mV18Failures>=8){stop();log("V18 repeated break failures: "+why);return;}
     if(mV14RouteDig&&mV10Pickup){
         mV14RouteDig=false;mDirectBreakTarget.reset();mV26PickupReplan=false;
@@ -3778,6 +3722,13 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         if(++mV26LandingWait>40){stop();log("V26 landing not verified; stopped");}return;
     }
+    if(mV21Place&&(mMode==Mode::Build||mMode==Mode::Farm)){
+        const int p=tickV21Place(player);if(p==0)return;
+        if(p<0)log("placement skipped: "+mLastPlaceFailure);
+        if(mMode==Mode::Build){p>0?++mBuildPlaced:++mBuildSkipped;++mBuildCursor;}
+        else{mFarmCrop.clear();mMineScanCooldown=0;}
+        return;
+    }
     if(mV21Place){int p=tickV21Place(player);if(p==0)return;if(p<0){retryV16Route(player,"V21 place not verified");return;}mV14EdgeDest.reset();log("V21 bridge block verified; replanning");return;}
     if(tickV21Combat(player))return;
     if (mMode == Mode::Mine && mV10Pickup && !mDirectBreakTarget) { tickV10Pickup(player); return; }
@@ -3823,19 +3774,9 @@ void Bot::tickImpl(sdk::Player *player) {
         }
     }
 
-    if (mMode == Mode::Farm) {
-        if (mDirectPlaceTarget) {
-            tickDirectPlace(player);
-            return;
-        }
-    }
-
     if (mMode == Mode::Build && !mDirectBreakTarget) {
-        if (mDirectPlaceTarget) {
-            tickDirectPlace(player);
-            return;
-        }
         tickBuild(player);
+        if (mV21Place || !mInventoryRequired.empty()) return;
         if (!mExecutor.hasPath() && mGoal && !mComputing.load()) requestPath(player);
         if (mExecutor.hasPath()) {
             mExecutor.tick(player);
@@ -3867,12 +3808,16 @@ void Bot::tickImpl(sdk::Player *player) {
             const std::string *name = block ? static_cast<const sdk::Block *>(block)->fullName() : nullptr;
             if (!name || !World::isCropName(*name)) {
                 mDirectBreakTarget.reset();
+                // Growth is not readable, so never harvest the same cell twice per run.
+                mBlacklist.push_back(target);mMineScanCooldown=0;
                 if (world.classify(target)==World::Class::Air && Settings::get().getBool("farmReplant", true) && Settings::get().getBool("allowPlace")) {
                     const BlockPos below{target.x, target.y - 1, target.z};
                     const auto rule=replantRule(mFarmCrop);
                     if (!rule.item.empty()&&terrain14::name(world,below)==rule.support) {
-                        mDirectPlaceTarget = PlaceTask{target, below, 1};
-                        mDirectPlaceTicks = 0;
+                        std::string error;
+                        if (!refreshV13(player,error) ||
+                            !beginV21Place(player,{target,below,1},std::string(rule.item),PlaceKind::Crop,v12::normalize(mFarmCrop)))
+                            log("replant skipped: keep "+std::string(rule.item)+" on the hotbar");
                     }
                 }
                 return;
@@ -3890,12 +3835,15 @@ void Bot::tickImpl(sdk::Player *player) {
             const float reach = std::sqrt(fdx * fdx + fdy * fdy + fdz * fdz);
             void *mode = core::actions.mode();
             auto startDestroy = core::actions.startDestroy.load(std::memory_order_acquire);
+            if (!mode || !startDestroy) {
+                stop();log("Farm paused: break any block by hand once, then use farm again");return;
+            }
             if (reach <= static_cast<float>(kBlockReach) && mode && startDestroy) {
                 const float ax = std::abs(fdx), ay = std::abs(fdy), az = std::abs(fdz);
                 std::uint8_t face = 0;
-                if (ay >= ax && ay >= az) face = fdy > 0 ? 1 : 0;
-                else if (az >= ax) face = fdz > 0 ? 3 : 2;
-                else face = fdx > 0 ? 5 : 4;
+                if (ay >= ax && ay >= az) face = fdy > 0 ? 0 : 1;
+                else if (az >= ax) face = fdz > 0 ? 2 : 3;
+                else face = fdx > 0 ? 4 : 5;
                 bool destroyed = false;
                 mExecutor.lookBlock(player, target);
                 startDestroy(mode, &target, face, &destroyed);
@@ -3944,19 +3892,22 @@ void Bot::tickImpl(sdk::Player *player) {
             return;
         }
 
-        if ((mMode == Mode::Mine||mV14RouteDig) && mV8WaitForBlock) {
+        // Blueprint cells use the same held input: a single native start never
+        // finishes a block in survival.
+        const bool heldBreak=mMode==Mode::Mine||mMode==Mode::Build||mV14RouteDig;
+        if (heldBreak && mV8WaitForBlock) {
             // Allow a bounded delay for the world update; never count a native flag.
             if (++mV8ConfirmTicks < 10) return;
             cancelV8Break(true); log("V8: block still present after native finish"); stop(); return;
         }
         // V10: do not inject attacks in menus. Await HUD before rotating/holding.
-        if ((mMode == Mode::Mine||mV14RouteDig) && !core::attack::gameplay()) {
+        if (heldBreak && !core::attack::gameplay()) {
             core::attack::releaseSlot();core::attack::release(); mV11Primed=false; mV11HeldTicks=0; mV12Selected=false;mV12ToolDelay=0;
             if (++mV6AimWaitTicks % 40 == 1) log("V10 waiting HUD or launcher input unavailable");
             if (mV6AimWaitTicks > 400) {log("V10 launcher HUD/input unavailable; stopped");stop();}
             return;
         }
-        if((mMode==Mode::Mine||mV14RouteDig)&&mV12AutoTool){
+        if(heldBreak&&mV12AutoTool){
             if(mV12Selected&&mV13Live&&mV12ToolDelay==0&&++mToolWatchTicks>=10){
                 mToolWatchTicks=0;
                 const auto req=v12::requirement(std::string(terrain14::name(world,target)));
@@ -4001,7 +3952,7 @@ void Bot::tickImpl(sdk::Player *player) {
         const sdk::Vec3 center = sdk::blockCenter(target);
         const float dx=center.x-eye.x,dy=center.y-eye.y,dz=center.z-eye.z;
         const float reach=std::sqrt(dx*dx+dy*dy+dz*dz);
-        if(mMode==Mode::Mine||mV14RouteDig){
+        if(heldBreak){
             mExecutor.reset(player);
             if(!safeV26Mine(player,target)){failV18Break(player,target,"unsafe vertical cut");return;}
             const auto here=standingBlock(player);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile the production modules and test them without Minecraft or Android."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -41,13 +42,18 @@ def main():
   targets['input_release']=['tests/input_release_test.cpp','src/core/AttackInput.cpp']
  else:
   print('Skipping JNI input test: JDK headers unavailable',flush=True)
- for name,sources in targets.items():
+ def build(name,sources):
   binary=directory/name
   target_includes=['-I'+str(ROOT/'tests/navigation_fakes')] if name=='navigation' else []
   if name=='input_release':target_includes+=['-I'+str(jni),'-I'+str(system_jni)]
   command=compiler+flags+target_includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
   command += [str(ROOT/source) for source in sources]+['-lz','-o',str(binary)]
   print('Compiling host test:',name,flush=True);subprocess.run(command,check=True,env=env)
+ # Compile side by side; the tests themselves still run one at a time.
+ with ThreadPoolExecutor(min(4,os.cpu_count() or 1)) as pool:
+  for job in [pool.submit(build,*item) for item in targets.items()]:job.result()
+ for name in targets:
+  binary=directory/name
   args=[str(binary)]
   if name in ('native_bridge','diagnostics'):
    trace=directory/(name+'.jsonl');trace.unlink(missing_ok=True);args.append(str(trace))

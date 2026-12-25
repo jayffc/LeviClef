@@ -27,6 +27,7 @@
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "RoutePlanner.hpp"
+#include "BuildApproach.hpp"
 #include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
@@ -343,7 +344,14 @@ private:
     int mBuildBroken = 0;
     int mBuildSkipped = 0;
     int mBuildCooldown = 0;
-    int mBuildUnreachable = 0;
+    blueprint::Passes<BuildCell> mBuildPasses;
+    std::vector<BlockPos> mBuildStands;
+    bool mBuildStandsKnown = false, mBuildStandsBreaking = false, mBuildApproach = false;
+    void nextBuildCell();
+    void skipBuildCell();
+    void deferBuildCell(const std::string& why);
+    bool approachBuildCell(sdk::Player*, bool breaking);
+    void finishBuildPass(sdk::Player*);
 
     // Asynchronous block scan (worker thread) for mine / getto goals.
     struct ScanResult {

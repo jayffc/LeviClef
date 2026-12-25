@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.21-dev**.
+This document describes the experimental development branch through **1.6.22-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -375,3 +375,17 @@ around", because the search uses up to 12 ms of each tick.
 Device checks: hold seeds on the hotbar and run `farm`; build a small one- or
 two-layer file while standing beside its area. Upper cells whose supporting face
 cannot be seen from the ground are skipped: the builder does not raise scaffolds.
+
+## 1.6.22-dev builder passes
+
+| Before | Change | Host evidence |
+| --- | --- | --- |
+| The bot stopped when it stood inside the cell to fill | It walks to a nearby cell from which a supporting face is visible | Standing-place tests |
+| A cell without a visible face was skipped for good | It is retried after other blocks were placed; a pass without progress ends the build | Pass tests |
+| A missing material paused the whole build | Other materials are built first, then the bot waits and lists what is missing | Pass tests |
+| Finished cells were walked to and took a tick each | Up to 512 finished cells are checked per tick, without walking | Compiled only |
+| A 12-second fight or a failed aim cancelled the task | The task resumes, and defence is off for a few seconds | Compiled only |
+
+Device checks: start a build while standing on its area; build a wall three or
+more blocks high; run out of one material and add it later. The builder still
+raises no scaffolds.

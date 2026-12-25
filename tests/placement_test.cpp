@@ -7,6 +7,7 @@
 #include "bot/UseSafety.hpp"
 #include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
+#include "bot/BuildApproach.hpp"
 #include "bot/InventoryProbe.hpp"
 #include "world_fixture.hpp"
 #include <iostream>
@@ -422,4 +423,32 @@ static void ringSurveyTests(){
  for(int i=0;i<350&&survey.active();++i)survey.tick(world,64);
  CHECK(!survey.result()&&survey.tick(world)==endportal::RingSurvey::State::Exhausted);
 }
-int main(){try{activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+static void blueprintTests(){
+ testworld::reset();auto& world=World::get();
+ // The player stands in the cell that has to be filled: step aside.
+ const BlockPos feet{0,0,0};
+ auto aside=blueprint::stands(world,feet,feet,false);CHECK(!aside.empty());
+ for(auto p:aside){
+  CHECK(p!=feet);
+  auto face=blueprint::visibleFace(world,{p.x+.5f,p.y+1.62f,p.z+.5f},feet);
+  CHECK(face&&face->target==feet&&world.canWalkOn(face->click));
+ }
+ // Nothing to click in mid-air until the cell below exists.
+ CHECK(blueprint::stands(world,feet,{3,1,0},false).empty());
+ testworld::put({3,0,0},"stone");CHECK(!blueprint::stands(world,feet,{3,1,0},false).empty());
+ // A chest would open instead of supporting a block.
+ testworld::put({3,0,0},"chest");CHECK(blueprint::stands(world,feet,{3,1,0},false).empty());
+ // A far too high cell has no standing place at all, so no route is searched.
+ testworld::put({3,9,0},"stone");CHECK(blueprint::stands(world,feet,{3,10,0},false).empty());
+ CHECK(!blueprint::stands(world,feet,{3,0,0},true).empty());
+ for(auto p:blueprint::stands(world,feet,{3,-1,0},true))CHECK(!(p==BlockPos{3,0,0}));
+
+ using Passes=blueprint::Passes<int>;Passes passes;
+ CHECK(passes.finished()==Passes::Next::Done);
+ passes.defer(1);CHECK(passes.finished()==Passes::Next::Done&&passes.pending()==1);
+ passes.placed();CHECK(passes.finished()==Passes::Next::Again);
+ CHECK(passes.take()==std::vector<int>{1});CHECK(passes.pending()==0);
+ passes.deferMissing(2,"glass");CHECK(passes.finished()==Passes::Next::WaitForMaterial&&passes.lacking().at("glass")==1);
+ passes.take();CHECK(passes.lacking().empty()&&passes.finished()==Passes::Next::Done);
+}
+int main(){try{blueprintTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

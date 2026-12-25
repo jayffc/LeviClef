@@ -381,7 +381,8 @@ planks are used last. Without any, the build goes on with the rest and then show
 on the ground, as in older versions.
 
 The bot first digs out the whole space of the plan from the top, together with
-anything that stands there, so check the place before you start. On the way it may
+anything that stands there, so check the place before you start. Only chests,
+furnaces and similar blocks are left alone; the plan stays open at that spot. On the way it may
 dig earth, stone and leaves around the site, but not cobblestone, sandstone or
 terracotta outside of the plan. At the end it compares the building with the plan
 and repairs what is missing.

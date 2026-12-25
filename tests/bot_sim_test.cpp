@@ -237,6 +237,13 @@ SCENARIO(build_among_flowers) { // A look past a narrow flower digs up the wall 
     CHECK(build(g, plan, 240) == 0); unharmed(g);
     CHECK(g.count("cobblestone") <= 64 - 44); // Nothing was dug up and placed again.
 }
+SCENARIO(build_spares_chests) {
+    Plan plan = hut();
+    g.put({2, Ground, 2}, "chest"); g.put({4, Ground, 1}, "furnace"); g.put({3, Ground, 3}, "oak_planks");
+    g.give("cobblestone", 64); g.give("oak_planks", 40); g.give("glass", 2); g.give("dirt", 5);
+    CHECK(build(g, plan, 240) == 2); unharmed(g);
+    CHECK(g.at({2, Ground, 2}) == "chest" && g.at({4, Ground, 1}) == "furnace" && g.said("left alone: chest at 2 64 2"));
+}
 SCENARIO(build_into_hillside) { // Finished walls would hide the earth in the far corners.
     Plan plan = hut();
     for (int x = 2; x <= 12; ++x) for (int z = -6; z <= 12; ++z) for (int y = Ground; y < Ground + 5; ++y) g.put({x, y, z}, "dirt");

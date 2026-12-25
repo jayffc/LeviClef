@@ -1402,7 +1402,7 @@ void Bot::clearSiteFirst(sdk::Player* player) {
     const World& world=World::get();
     std::vector<BuildCell> cells;
     mBuildPlan.each([&](const BlockPos& p,std::string_view id){
-        if (world.isBreakable(p)&&!cellFinished(p)&&(blueprint::isAir(id)||v12::quantity(mV13Inventory.stock,std::string(id))>0))
+        if (world.isBreakable(p)&&!cellFinished(p)&&!World::isValuable(std::string(terrain14::name(world,p)))&&(blueprint::isAir(id)||v12::quantity(mV13Inventory.stock,std::string(id))>0))
             cells.push_back({p,"minecraft:air",true});
     });
     if (cells.empty()) return;
@@ -1629,7 +1629,7 @@ bool Bot::workNearby(sdk::Player* player,int raise) {
         if (!name||sameBuildBlock(*name,wanted)||(cell.pos.y>layer&&!supported(cell.pos))) continue;
         if (std::find(mSideJob.failed.begin(),mSideJob.failed.end(),cell.pos)!=mSideJob.failed.end()) continue;
         if (wanted=="air"||wanted=="cave_air"||wanted=="void_air") {
-            if (raise||cell.pos.y>layer||!Settings::get().getBool("allowBreak")||!world.isBreakable(cell.pos)||!directBreakInReach(player,cell.pos)) continue;
+            if (raise||cell.pos.y>layer||!Settings::get().getBool("allowBreak")||!world.isBreakable(cell.pos)||World::isValuable(*name)||!directBreakInReach(player,cell.pos)) continue;
             beginDirectBreak(cell.pos);mSideJob.active=true;return true;
         }
         if (world.classify(block)!=World::Class::Air||!Settings::get().getBool("allowPlace")||
@@ -1708,6 +1708,10 @@ void Bot::tickBuild(sdk::Player *player) {
         return;
     }
     if (mGoal||mExecutor.hasPath()) { mGoal.reset();mExecutor.reset(player); }
+    if (const std::string there(terrain14::name(world,cell.pos));breaking&&World::isValuable(there)) { // Somebody's things.
+        log("left alone: "+there+" at "+std::to_string(cell.pos.x)+" "+std::to_string(cell.pos.y)+" "+std::to_string(cell.pos.z));
+        skipBuildCell();return;
+    }
     if ((!breaking&&(wantsAir||klass!=World::Class::Air)) || (breaking&&!cfg.getBool("allowBreak")) ||
         (!wantsAir&&!cfg.getBool("allowPlace"))) { skipBuildCell();return; }
 

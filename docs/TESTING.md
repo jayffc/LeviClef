@@ -519,7 +519,7 @@ trees and flowers. Complete without a wrong block: 4 of 24 worlds with 1.6.28,
 
 Device check: a small hut on uneven ground with flowers and a tree next to it.
 
-## 1.6.30-dev late buttons
+## 1.6.30-dev late buttons and chests
 
 On a device a button may reach the game some ticks after the bot pressed it. The
 simulated game can delay them: `SIM_LAG=3 build/host-tests/scenarios`.
@@ -527,8 +527,9 @@ simulated game can delay them: `SIM_LAG=3 build/host-tests/scenarios`.
 | Before | Change | Evidence |
 | --- | --- | --- |
 | With a branch overhead and buttons 0.2 s late no jump placed its block | Presses sooner after two failed jumps | Unit test with a delay of 0 to 4 ticks |
+| `build` dug up a chest that stood in the space of the plan | Leaves chests, furnaces and similar blocks alone and says where | Chest scenario |
 | Three failed jumps at one place ended all climbing for the rest of a building | Tries another place; only three different ones in a row end it | Hut in natural worlds, 0.2 s late: 38 of 40 before, 40 of 40 now |
 
-With buttons up to 3 ticks (0.15 s) late all 58 scenarios pass. The survival tasks
+With buttons up to 3 ticks (0.15 s) late all 59 scenarios pass. The survival tasks
 in natural worlds pass with 4 ticks as well (120 of 120 runs), but then a fight
 against two zombies at once still costs 14 of 20 health.

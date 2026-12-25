@@ -214,8 +214,8 @@ void Bot::stop() {
     mBlacklist.clear();
     mDirectBreakTarget.reset();
     mFollowTarget = nullptr;
-    mBuildCells.clear();
-    mBuildCursor = 0;
+    mBuildCells.clear();mBuildPlan.clear();mScaffold.clear();
+    mBuildCursor = 0;mTower.left=0;mSite={};mSideJob={};
     mPendingPath.reset();
     mPendingScan.reset();
     mComputing = false;
@@ -263,8 +263,8 @@ void Bot::onWorldLeft() {
     mBlacklist.clear();
     mDirectBreakTarget.reset();
     mFollowTarget = nullptr;
-    mBuildCells.clear();
-    mBuildCursor = 0;
+    mBuildCells.clear();mBuildPlan.clear();mScaffold.clear();
+    mBuildCursor = 0;mTower.left=0;mSite={};mSideJob={};
     mPendingPath.reset();
     mPendingScan.reset();
     mComputing = false;
@@ -663,7 +663,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         core::attack::keyUp();mDiscard.reset();mPressurePoll=0;
         mRouteFailures=0;mRecoveringPortableStation=false;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();
-        resetV26Landing();resetV21Combat();resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
+        resetV26Landing();resetV21Combat();mFightTrouble=0;resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
         resetV18Torch();mV18TorchRequested=false;
         mV18Failures=0;mV18FailedOres.clear();
         mV14RouteDig=false;mV14RouteBlocks=0;mV14EdgeDest.reset();
@@ -824,7 +824,13 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mBuildFile=file;
         mBuildCells=std::move(staged);
         mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
-        mBuildPasses.clear();mBuildStands.clear();mBuildStandsKnown=mBuildApproach=false;
+        mBuildPasses.clear();mSite={};mTower.left=0;mScaffold.clear();mTowerTrouble=0;mBuildCleaning=false;mSideJob={};
+        mBuildPlan.clear();
+        for(const auto& cell:mBuildCells){
+            const auto id=buildBlockId(cell.name);
+            if(id!="air"&&id!="cave_air"&&id!="void_air")mBuildPlan.push_back(cell.pos);
+        }
+        std::sort(mBuildPlan.begin(),mBuildPlan.end(),blueprint::lower);
         mGoal.reset();
         mMode = Mode::Build;
         log("building " + file + ": " + std::to_string(mBuildCells.size()) + " cells");
@@ -1049,7 +1055,7 @@ void Bot::requestPath(sdk::Player *player) {
     budget.maxNodes = std::clamp(Settings::get().getInt("maxNodes", 15000), 16, 30000);
     // Modes that can switch to another target should not think as long about one.
     if(mMode==Mode::Follow)budget.maxNodes=std::min(budget.maxNodes,2048);
-    else if(mMode!=Mode::Goto)budget.maxNodes=std::min(budget.maxNodes,5000);
+    else if(mMode!=Mode::Goto)budget.maxNodes=std::min(budget.maxNodes,mMode==Mode::Build&&mSite.walking?2048:5000);
     budget.digTerrain=(mMode==Mode::Mine||mMode==Mode::Goto)&&Settings::get().getBool("v14Dig",true);
     budget.allowShallowWater=!mEndTravelling&&!mPortalBuildTravelling;
     budget.swim=swimming;
@@ -1093,6 +1099,8 @@ void Bot::requestPath(sdk::Player *player) {
     }
     auto path=std::move(route.path);
     if(mPickup&&(!path||!path->complete||path->cost>Pickup::kMaxRoute)){loseDrop(player,"no short way to it");return;}
+    // Close by, the way to a cell of the plan is either complete or a dead end.
+    if(mMode==Mode::Build&&mSite.walking&&path&&!path->complete&&distSq(start,{mGoal->x,mGoal->y,mGoal->z})<24*24){path.reset();mRoutePlanner.clear();}
     if (!path || path->edges.empty()) {
         log("V3 A*: " + std::to_string(route.nodes) + " nodes; no route");
         if(mMode==Mode::Explore){
@@ -1114,7 +1122,7 @@ void Bot::requestPath(sdk::Player *player) {
             mGoal.reset();mExecutor.reset(player);
             mFollowRefreshCooldown=std::max(mFollowRefreshCooldown,20);
         } else if(mMode==Mode::Build) {
-            if(mBuildApproach)mGoal.reset(); // tickBuild tries another standing place.
+            if(mSite.walking){mGoal.reset();++mSite.stage;mSite.tries=0;} // tickBuild looks for a higher place.
             else deferBuildCell("no route");
         } else { stop(); }
         return;
@@ -1371,7 +1379,7 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin,std::vector<
 
 void Bot::nextBuildCell() {
     ++mBuildCursor;
-    mBuildStands.clear();mBuildStandsKnown=mBuildApproach=false;
+    mSite={};
     mGoal.reset();mRouteFailures=0;
 }
 void Bot::skipBuildCell() { ++mBuildSkipped;nextBuildCell(); }
@@ -1380,21 +1388,129 @@ void Bot::deferBuildCell(const std::string& why) {
     log("cell left for later: "+why);
     nextBuildCell();
 }
+bool Bot::ownScaffold(const BlockPos& p) const {
+    return std::find(mScaffold.begin(),mScaffold.end(),p)!=mScaffold.end();
+}
+
+int Bot::scaffoldHeight(const BlockPos& feet) const {
+    int height=0;
+    while (ownScaffold({feet.x,feet.y-1-height,feet.z})) ++height;
+    return height;
+}
+
+// Walks to a place from which the current cell can be done. When there is none
+// on the ground, climbs on blocks of its own and takes them away again later.
 bool Bot::approachBuildCell(sdk::Player* player,bool breaking) {
-    if (!mBuildStandsKnown || mBuildStandsBreaking!=breaking) {
-        mBuildStands=blueprint::stands(World::get(),standingBlock(player),mBuildCells[mBuildCursor].pos,breaking);
-        mBuildStandsKnown=true;mBuildStandsBreaking=breaking;
+    const World& world=World::get();
+    const auto& cfg=Settings::get();
+    const BlockPos target=mBuildCells[mBuildCursor].pos,here=standingBlock(player);
+    const int most=cfg.getBool("buildScaffold",true)&&cfg.getBool("allowPlace")&&cfg.getBool("allowBreak")&&mTowerTrouble<3?blueprint::kMaxRaise:0;
+    const auto reserved=[&](const BlockPos& p){return std::binary_search(mBuildPlan.begin(),mBuildPlan.end(),p,blueprint::lower);};
+    const auto open=[&](const BlockPos& p){return std::find(mSite.tried.begin(),mSite.tried.end(),p)==mSite.tried.end();};
+    if (const int height=scaffoldHeight(here);height>0) { // A little higher may do. Otherwise go down before walking.
+        for (int raise=1;raise<=2&&height+raise<=most;++raise)
+            if (blueprint::reaches(world,target,here,breaking,raise,reserved)&&beginTower(player,raise)) return true;
+        if (height<most&&workNearby(player,1)) return true;
+        if (climbDown(player)) return true;
     }
-    if (mBuildStands.empty()) return false;
-    const auto p=mBuildStands.front();mBuildStands.erase(mBuildStands.begin());
-    Goal goal;goal.type=Goal::Type::Block;goal.x=p.x;goal.y=p.y;goal.z=p.z;
-    mExecutor.reset(player);mGoal=goal;mBuildApproach=true;mRouteFailures=0;
+    if (open(here)&&mSite.stage==0) mSite.tried.push_back(here); // It was not enough to stand here.
+    // From the ground, from scaffolds that overlook the layer, from any scaffold.
+    for (;mSite.stage<=2*most;++mSite.stage,mSite.tries=0) {
+        const bool overlooking=mSite.stage>0&&mSite.stage<=most;
+        const int raise=mSite.stage>most?mSite.stage-most:mSite.stage;
+        if (raise>0&&open(here)&&(!overlooking||blueprint::overlooks(target,here,raise))&&
+            blueprint::reaches(world,target,here,breaking,raise,reserved)&&beginTower(player,raise)) return true;
+        if (++mSite.tries>4) continue;
+        auto cells=blueprint::spots(world,target,breaking,raise,overlooking,reserved);
+        std::erase_if(cells,[&](const BlockPos& p){return !open(p);});
+        if (cells.empty()) continue;
+        mExecutor.reset(player);mGoal=Goal::any(target,std::move(cells));
+        mSite.walking=true;mRouteFailures=0;
+        return true;
+    }
+    return false;
+}
+
+bool Bot::beginTower(sdk::Player* player,int blocks) {
+    std::string error;
+    if (!core::attack::gameplay()||!refreshV13(player,error)) return false;
+    const auto item=blueprint::scaffoldItem(mV13Inventory.stock,blocks);
+    if (item.empty()) {
+        if (mBuildCleaning) return false;
+        mBuildPasses.deferScaffold(mBuildCells[mBuildCursor],blocks);nextBuildCell();return true;
+    }
+    const auto slot=std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item);
+    if (slot==mV12Hotbar.end()) { mInventoryRequired=item;mEquippingArmor=false;mV37HotbarPhase=0;return true; }
+    mExecutor.reset(player);core::attack::release();
+    if (!core::attack::selectSlot(static_cast<int>(slot-mV12Hotbar.begin())+1)) return false;
+    mV12Selected=false;
+    const auto here=standingBlock(player);
+    mSite.tried.push_back(here);
+    mTower={};mTower.cell=here;mTower.item=item;mTower.left=blocks;
     return true;
 }
+
+bool Bot::tickTower(sdk::Player* player) {
+    if (mTower.left<=0) return false;
+    const World& world=World::get();
+    const BlockPos cell=mTower.cell,support{cell.x,cell.y-1,cell.z};
+    const auto feet=feetPosition(player->position());
+    const auto center=sdk::blockCenter(cell);
+    const auto rotation=player->rotation();
+    TowerStep::Observation now;
+    now.gameplay=core::attack::gameplay();
+    now.height=feet.y-cell.y;
+    now.placed=world.canWalkOn(cell);
+    now.clear=std::abs(feet.x-center.x)<.7f&&std::abs(feet.z-center.z)<.7f&&now.height>-.6f&&world.canWalkOn(support)&&
+        (now.placed||world.classify(cell)==World::Class::Air)&&world.canWalkThrough({cell.x,cell.y+1,cell.z})&&world.canWalkThrough({cell.x,cell.y+2,cell.z});
+    const auto hit=blueprint::view(world,eyePosition(player->position()),rotation);
+    now.aimed=hit.valid&&hit.pos==support&&hit.face==1;
+    // Anything but straight down points beside the footing once in the air.
+    if (now.aimed&&rotation.x>87.f&&std::hypot(feet.x-center.x,feet.z-center.z)<.25f&&std::abs(now.height)<.1f) {
+        std::string error;
+        now.ready=refreshV13(player,error)&&v13::holding(mV13Inventory,mTower.item);
+    }
+    const auto action=mTower.step.tick(now);
+    if (action==TowerStep::Action::Raised) {
+        mScaffold.push_back(cell);
+        ++mTower.cell.y;mTower.step.reset();
+        if (--mTower.left==0) mExecutor.pause(player);
+        return true;
+    }
+    if (action==TowerStep::Action::Failed) {
+        core::attack::releaseUse();mExecutor.reset(player);
+        if (now.placed) mScaffold.push_back(cell);
+        mTower.left=0;++mTowerTrouble;
+        log("scaffold given up: "+std::string(mTower.step.reason()));
+        return true;
+    }
+    if (action==TowerStep::Action::Aim&&core::actions.applyTurnDelta) {
+        const auto step=mTower.aim.tick(rotation,{89.5f,rotation.y},.5f);
+        if (step.state==AimController::State::Failed) mTower.aim=AimController{};
+        else if (step.delta.x||step.delta.y) core::actions.applyTurnDelta(player,step.delta);
+    }
+    if (action==TowerStep::Action::Press) core::attack::pressUse();
+    if (action==TowerStep::Action::Release) core::attack::releaseUse();
+    mExecutor.steer(player,center,action==TowerStep::Action::Jump);
+    return true;
+}
+
+// Digs up the bot's own block underneath, if it stands on one.
+bool Bot::climbDown(sdk::Player* player) {
+    const auto here=standingBlock(player);
+    const BlockPos top{here.x,here.y-1,here.z};
+    if (!ownScaffold(top)) return false;
+    if (!Settings::get().getBool("allowBreak")||!safeV26Mine(player,top)||!directBreakInReach(player,top)) return false;
+    mExecutor.reset(player);mGoal.reset();mSite.walking=false;
+    beginDirectBreak(top);
+    return true;
+}
+
 void Bot::finishBuildPass(sdk::Player* player) {
     using Next=blueprint::Passes<BuildCell>::Next;
+    if (climbDown(player)) return;
     const auto restart=[&]{
-        mBuildCells=mBuildPasses.take();mBuildCursor=0;mBuildCooldown=0;
+        mBuildCells=mBuildPasses.take();mBuildCursor=0;mBuildCooldown=0;mSideJob={};
         log("build: trying "+std::to_string(mBuildCells.size())+" remaining cells again");
     };
     const auto next=mBuildPasses.finished();
@@ -1405,17 +1521,100 @@ void Bot::finishBuildPass(sdk::Player* player) {
         mBuildCooldown=40;
         std::string error,list;
         if (!refreshV13(player,error)) { log("Build paused: inventory unavailable");return; }
+        const int climb=mBuildPasses.scaffold();
+        if (climb&&!blueprint::scaffoldItem(mV13Inventory.stock,climb).empty()) { restart();return; }
         for (const auto& [item,count] : mBuildPasses.lacking()) {
             if (v12::quantity(mV13Inventory.stock,item)>0) { restart();return; }
             if (list.size()<80) list+=(list.empty()?"":", ")+std::to_string(count)+" "+item;
         }
+        if (climb) list+=(list.empty()?"":", ")+std::to_string(climb)+" dirt to climb on";
         log("Build waiting for: "+list);
         return;
     }
-    mBuildSkipped+=static_cast<int>(mBuildPasses.pending());
+    if (!mBuildCleaning) mBuildSkipped+=static_cast<int>(mBuildPasses.pending());
+    if (!mBuildCleaning&&!mScaffold.empty()) { // Left where the bot fell off or could not dig.
+        mBuildCleaning=true;mBuildPasses.clear();mBuildCells.clear();mBuildCursor=0;
+        std::sort(mScaffold.begin(),mScaffold.end(),[](const auto& a,const auto& b){return blueprint::lower(b,a);});
+        for (const auto& p : mScaffold) mBuildCells.push_back({p,"minecraft:air"});
+        log("removing "+std::to_string(mScaffold.size())+" scaffold blocks");
+        return;
+    }
     log("build complete: " + std::to_string(mBuildPlaced) + " placed, " +
-        std::to_string(mBuildBroken) + " broken, " + std::to_string(mBuildSkipped) + " skipped");
+        std::to_string(mBuildBroken) + " broken, " + std::to_string(mBuildSkipped) + " skipped" +
+        (mScaffold.empty()?"":"; "+std::to_string(mScaffold.size())+" scaffold blocks left"));
     stop();
+}
+
+// Does another cell of this layer that is in reach, which saves a walk. From
+// its scaffold the bot also goes on with the layers above, so that one climb is
+// good for many cells.
+// With `raise` it only puts one more block underneath for such a cell.
+bool Bot::workNearby(sdk::Player* player,int raise) {
+    const World& world=World::get();
+    const auto here=standingBlock(player);
+    const auto eye=eyePosition(player->position());
+    const int layer=mBuildCells[mBuildCursor].pos.y,above=scaffoldHeight(here)>0?4:0;
+    const auto isPlanned=[&](const BlockPos& p){return std::binary_search(mBuildPlan.begin(),mBuildPlan.end(),p,blueprint::lower);};
+    // Nothing unfinished below may be buried: a cell inside a solid part can
+    // only be reached from above, one of a wall also from its sides.
+    const auto supported=[&](const BlockPos& p){
+        for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+            const BlockPos q{p.x+dx,p.y-1,p.z+dz};
+            if (!isPlanned(q)||world.isSolid(q)) continue;
+            if ((!dx&&!dz)||(isPlanned({q.x+1,q.y,q.z})&&isPlanned({q.x-1,q.y,q.z})&&isPlanned({q.x,q.y,q.z+1})&&isPlanned({q.x,q.y,q.z-1}))) return false;
+        }
+        return true;
+    };
+    const auto end=std::min(mBuildCells.size(),mBuildCursor+20000);
+    for (auto i=mBuildCursor+(raise?0:1);i<end;++i) {
+        const auto& cell=mBuildCells[i];
+        const auto c=sdk::blockCenter(cell.pos);
+        if (cell.pos.y<layer||cell.pos.y>layer+above||std::hypot(c.x-eye.x,c.y-eye.y-raise,c.z-eye.z)>4.6f) continue;
+        if (cell.pos.x==here.x&&cell.pos.z==here.z&&cell.pos.y>=here.y-1&&cell.pos.y<=here.y+1+raise) continue;
+        const auto* block=static_cast<const sdk::Block*>(world.getBlock(cell.pos));
+        const auto* name=block?block->fullName():nullptr;
+        const std::string wanted(buildBlockId(cell.name));
+        if (!name||sameBuildBlock(*name,wanted)||(cell.pos.y>layer&&!supported(cell.pos))) continue;
+        if (std::find(mSideJob.failed.begin(),mSideJob.failed.end(),cell.pos)!=mSideJob.failed.end()) continue;
+        if (wanted=="air"||wanted=="cave_air"||wanted=="void_air") {
+            if (raise||cell.pos.y>layer||!Settings::get().getBool("allowBreak")||!world.isBreakable(cell.pos)||!directBreakInReach(player,cell.pos)) continue;
+            beginDirectBreak(cell.pos);mSideJob.active=true;return true;
+        }
+        if (world.classify(block)!=World::Class::Air||!Settings::get().getBool("allowPlace")||
+            std::find(mV12Hotbar.begin(),mV12Hotbar.end(),wanted)==mV12Hotbar.end()) continue;
+        if (raise) {
+            if (blueprint::reaches(world,cell.pos,here,false,raise,isPlanned)&&beginTower(player,raise)) return true;
+            continue;
+        }
+        const PlaceTask task{cell.pos,{cell.pos.x,cell.pos.y-1,cell.pos.z},1};
+        if (beginV21Place(player,task,wanted,PlaceKind::Blueprint)) {mSideJob.active=true;return true;}
+    }
+    return false;
+}
+
+// Goes on with the closest cell of the layer instead of crossing the site for
+// the next one in the list.
+bool Bot::nearestCellFirst(sdk::Player* player) {
+    if (std::exchange(mSite.chosen,true)) return false;
+    const World& world=World::get();
+    const auto here=standingBlock(player);
+    const int layer=mBuildCells[mBuildCursor].pos.y;
+    auto best=mBuildCursor;
+    double distance=distSq(here,mBuildCells[best].pos);
+    const auto end=std::min(mBuildCells.size(),mBuildCursor+20000);
+    for (auto i=mBuildCursor+1;i<end&&mBuildCells[i].pos.y==layer;++i) {
+        const auto& cell=mBuildCells[i];
+        const double d=distSq(here,cell.pos);
+        if (d>=distance) continue;
+        const auto* block=static_cast<const sdk::Block*>(world.getBlock(cell.pos));
+        const auto* name=block?block->fullName():nullptr;
+        const auto id=buildBlockId(cell.name);
+        if (!name||(id=="air"||id=="cave_air"||id=="void_air"?world.classify(block)==World::Class::Air:sameBuildBlock(*name,id))) continue;
+        best=i;distance=d;
+    }
+    if (best==mBuildCursor) return false;
+    std::swap(mBuildCells[mBuildCursor],mBuildCells[best]);
+    return true;
 }
 
 void Bot::tickBuild(sdk::Player *player) {
@@ -1435,9 +1634,9 @@ void Bot::tickBuild(sdk::Player *player) {
     }
     if (mBuildCursor >= mBuildCells.size()) { finishBuildPass(player);return; }
 
-    if (mBuildApproach) {
+    if (mSite.walking) {
         if (mGoal||mExecutor.hasPath()) return; // requestPath runs in onTick
-        mBuildApproach=false;
+        mSite.walking=false;
     }
     const BuildCell cell = mBuildCells[mBuildCursor];
     const World::Class klass = world.classify(cell.pos);
@@ -1448,7 +1647,7 @@ void Bot::tickBuild(sdk::Player *player) {
     const bool breaking=world.isBreakable(cell.pos)||cover;
 
     if (klass==World::Class::Unknown) { // Not loaded yet: walk towards it.
-        if (!mGoal&&!mExecutor.hasPath()) {
+        if (!mGoal&&!mExecutor.hasPath()&&!climbDown(player)) {
             Goal goal;goal.type=Goal::Type::Near;
             goal.x=cell.pos.x;goal.y=cell.pos.y;goal.z=cell.pos.z;goal.radius=1;
             mGoal=goal;
@@ -1485,12 +1684,13 @@ void Bot::tickBuild(sdk::Player *player) {
             else beginDirectBreak(cell.pos);
             return;
         }
-        if (!approachBuildCell(player,true)) deferBuildCell("no place to break it from");
-        return;
+    } else {
+        const PlaceTask task{cell.pos,{cell.pos.x,cell.pos.y-1,cell.pos.z},1};
+        if (beginV21Place(player,task,std::string(wanted),PlaceKind::Blueprint)) return;
     }
-    const PlaceTask task{cell.pos,{cell.pos.x,cell.pos.y-1,cell.pos.z},1};
-    if (beginV21Place(player,task,std::string(wanted),PlaceKind::Blueprint)) return;
-    if (!approachBuildCell(player,false)) deferBuildCell("no place to reach a supporting face from");
+    if (workNearby(player,0)||nearestCellFirst(player)) return;
+    if (!approachBuildCell(player,breaking))
+        deferBuildCell(breaking?"no place to break it from":"no place to reach a supporting face from");
 }
 
 namespace {
@@ -1532,6 +1732,7 @@ bool Bot::safeV26Mine(sdk::Player* player,const BlockPos& p){
     if(!player)return false;
     const auto feet=standingBlock(player);
     if(p.x!=feet.x||p.z!=feet.z||p.y>=feet.y)return true;
+    if(ownScaffold(p))return World::get().canWalkOn({p.x,p.y-1,p.z});
     return Settings::get().getBool("allowDownward",true)&&Settings::get().getBool("v26VerticalDig",true)&&terrain14::safeVertical26(World::get(),feet,p);
 }
 bool Bot::clearV36Cover(sdk::Player* player,const BlockPos& target){
@@ -1938,8 +2139,9 @@ bool Bot::beginV21Place(sdk::Player* player,const PlaceTask& requested,const std
     else if(!reachable(t)){if(kind==PlaceKind::Crop)return false;bool found=false;static constexpr int ds[5][4]={{0,-1,0,1},{1,0,0,4},{-1,0,0,5},{0,0,1,2},{0,0,-1,3}};
         for(auto& d:ds){PlaceTask q{t.target,{t.target.x+d[0],t.target.y+d[1],t.target.z+d[2]},static_cast<std::uint8_t>(d[3])};if(reachable(q)){t=q;found=true;break;}}if(!found)return false;}
     int slot=0;for(int i=0;i<9;++i)if(mV12Hotbar[i]==item){slot=i+1;break;}if(!slot)return false;
-    mExecutor.reset(player);core::attack::release();if(!core::attack::selectSlot(slot))return false;
-    mPlaceReselected=false;mV21Place=t;mV21PlaceItem=item;mV21PlaceBlock=block.empty()?item:block;mV21PlaceKind=kind;mPlaceProgress.reset();mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
+    const bool inHand=mV13Live&&v13::holding(mV13Inventory,item);
+    mExecutor.reset(player);core::attack::release();if(!inHand&&!core::attack::selectSlot(slot))return false;
+    mPlaceReselected=false;mV21Place=t;mV21PlaceItem=item;mV21PlaceBlock=block.empty()?item:block;mV21PlaceKind=kind;mPlaceProgress.reset(inHand);mLastPlaceFailure.clear();mV21PlaceAim.resetTarget();return true;
 }
 int Bot::tickV21Place(sdk::Player* player){
     if(!player||!mV21Place)return -1;
@@ -2248,7 +2450,11 @@ std::vector<combat::Threat> Bot::threats(sdk::Player* player){
     return found;
 }
 bool Bot::tickV21Combat(sdk::Player* player){
-    const auto end=[&](const char* why,int pause=0){
+    // Each fight in a row that leads nowhere leaves more time for the task.
+    const auto end=[&](const char* why,bool failed=false){
+        int pause=0;
+        if(failed)pause=std::min(200,20<<std::min(mFightTrouble++,4));
+        else if(mV21Combat)mFightTrouble=0;
         if(mV21Combat){
             resetV21Combat();mV12Selected=false;mV12ToolDelay=0;mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();
             // The fight may have moved the player: walk back before digging on.
@@ -2274,7 +2480,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
         mFight={};mV21Combat=true;mV21CombatAim.resetTarget();
         log("V21 nearby monster; defending");return true;
     }
-    if(++mFight.ticks>400)return end("V21 combat timeout; moving on with the task",200);
+    if(++mFight.ticks>400)return end("V21 combat timeout; moving on with the task",true);
     if(mFight.pressed){core::attack::release();mFight.pressed=false;}
     if(mFight.wait>0)--mFight.wait;
     const auto target=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.flat<=7.f||t.shoots;});
@@ -2286,7 +2492,10 @@ bool Bot::tickV21Combat(sdk::Player* player){
     const auto eye=eyePosition(player->position());
     const auto rotation=player->rotation(),desired=AimController::angles(eye,target->aim);
     const auto aim=mV21CombatAim.tick(rotation,desired);
-    if(aim.state==AimController::State::Failed)return end("V21 combat aim failed; moving on with the task",60);
+    if(aim.state==AimController::State::Failed){
+        if(++mFight.lost>3)return end("V21 combat aim failed; moving on with the task",true);
+        mV21CombatAim=AimController{}; // Knocked about: learn the controls anew.
+    }else if(aim.state==AimController::State::Aligned)mV21CombatAim.resetTarget(); // It moves on, and so does the time limit.
     if((aim.delta.x||aim.delta.y)&&core::actions.applyTurnDelta)core::actions.applyTurnDelta(player,aim.delta);
     const auto off=AimController::error(desired,rotation);
     const float width=std::max(5.f,16.f/std::max(target->range,.5f)); // half a body, in degrees
@@ -2300,7 +2509,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     if(target->flat<combat::kPersonal)step=combat::step(World::get(),here,target->aim,true);
     else if(target->range>combat::kReach+.2f&&++mFight.apart>(target->shoots?0:30)){
         step=combat::step(World::get(),here,target->aim,false);
-        if(!step&&mFight.apart>60)return end("V21 monster out of reach; moving on with the task",200);
+        if(!step&&mFight.apart>60)return end("V21 monster out of reach; moving on with the task",true);
     }
     if(step){core::attack::keyUp();mExecutor.steer(player,sdk::blockCenter(step->cell),step->jump);return true;}
     mExecutor.pause(player);
@@ -3294,7 +3503,10 @@ void Bot::failV18Break(sdk::Player* player,const BlockPos& target,const std::str
         mV10Finish=true;finishPickup(player,false);return;
     }
     if(mMode==Mode::Build){
-        mV14RouteDig=false;mDirectBreakTarget.reset();deferBuildCell(why);return;
+        mV14RouteDig=false;mDirectBreakTarget.reset();
+        if(std::erase(mScaffold,target)){log("scaffold left behind: "+why);return;}
+        if(std::exchange(mSideJob.active,false)){mSideJob.failed.push_back(target);return;}
+        deferBuildCell(why);return;
     }
     if(++mV18Failures>=8){stop();log("V18 repeated break failures: "+why);return;}
     if(mV14RouteDig){retryV16Route(player,why);return;}
@@ -3389,7 +3601,7 @@ void Bot::onPathFinished(sdk::Player *player) {
         // Partial path or failed execution: never announce success prematurely.
         if(mMode==Mode::Goto||mMode==Mode::Mine)retryV16Route(player,"path execution incomplete");
         else if(mMode==Mode::Build){
-            if(++mRouteFailures>=4){if(mBuildApproach)mGoal.reset();else deferBuildCell("route incomplete");}
+            if(++mRouteFailures>=4){if(mSite.walking){mGoal.reset();++mSite.stage;mSite.tries=0;}else deferBuildCell("route incomplete");}
         }
         else if(++mRouteFailures>=8){log("V3: route retry limit");stop();}
         return;
@@ -3761,7 +3973,7 @@ void Bot::tickImpl(sdk::Player *player) {
     }
     const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && mV20Wait->action=="hunt"))
         && !mV26LandingWait && !mLiquidTicks && !mV12Slot && !mV12Fight && !mV12FightHeld
-        && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos && !inDeepWater(player);
+        && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos && !mTower.left && !inDeepWater(player);
     if(canEat && tickEating(player))return;
     if(!canEat && !mEatItem.empty()){
         core::attack::releaseUse();mEatItem.clear();mEatHeld=false;mEatTicks=0;mEatCooldown=20;
@@ -3936,7 +4148,7 @@ void Bot::tickImpl(sdk::Player *player) {
         if(!core::attack::gameplay()){mExecutor.pause(player);return;}
         const auto pos=standingPosition(World::get(),feetPosition(player->position()));
         const bool landed=std::abs(pos.y-std::round(pos.y))<0.08f&&
-            terrain14::fullSupport26(World::get(),{feet.x,feet.y-1,feet.z});
+            World::get().canWalkOn({feet.x,feet.y-1,feet.z});
         if((landed&&mV26LandingWait>=4)||++mV26LandingWait>40){
             const auto pickup=mV26PendingPickup;
             resetV26Landing();mExecutor.reset(player);
@@ -3947,15 +4159,23 @@ void Bot::tickImpl(sdk::Player *player) {
         if(landed)mExecutor.pause(player);else mExecutor.steer(player,sdk::blockCenter(feet),false);
         return;
     }
+    // Defending comes before placing, except for a block that is already on its way.
+    if(((mV21Place&&!mPlaceProgress.requested())||mTower.left>0)&&tickV21Combat(player)){
+        resetV21Place();mTower.left=0;mSideJob.active=false;return;
+    }
     if(mV21Place&&(mMode==Mode::Build||mMode==Mode::Farm)){
+        const auto target=mV21Place->target;
         const int p=tickV21Place(player);if(p==0)return;
         if(mMode==Mode::Build){
-            if(p<0)deferBuildCell(mLastPlaceFailure);
-            else{++mBuildPlaced;mBuildPasses.placed();nextBuildCell();}
+            const bool side=std::exchange(mSideJob.active,false);
+            if(p>0){++mBuildPlaced;mBuildPasses.placed();}
+            if(side&&p<0)mSideJob.failed.push_back(target);
+            else if(!side){if(p<0)deferBuildCell(mLastPlaceFailure);else nextBuildCell();}
         }else{if(p<0)log("replant failed: "+mLastPlaceFailure);mMineScanCooldown=0;}
         return;
     }
     if(mV21Place){int p=tickV21Place(player);if(p==0)return;if(p<0){retryV16Route(player,"V21 place not verified");return;}mV14EdgeDest.reset();log("V21 bridge block verified; replanning");return;}
+    if(mMode==Mode::Build&&tickTower(player))return;
     if(tickV21Combat(player))return;
     if (mMode == Mode::Mine && mPickup && !mDirectBreakTarget) { tickPickup(player); return; }
     if(mRecoveringPortableStation&&!mDirectBreakTarget&&!mV26LandingWait){
@@ -4050,7 +4270,9 @@ void Bot::tickImpl(sdk::Player *player) {
         if (mMode!=Mode::Farm&&!world.isSolid(target)&&!mV14RouteDig) {
             core::attack::release();
             if (mMode == Mode::Build) {
-                ++mBuildBroken; // Reevaluate this cell for replacement on the next tick.
+                if(!std::erase(mScaffold,target))++mBuildBroken; // Reevaluate this cell for replacement on the next tick.
+                mSideJob.active=false;
+                if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;}
                 mDirectBreakTarget.reset();
                 return;
             }

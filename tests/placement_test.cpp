@@ -8,6 +8,9 @@
 #include "bot/FarmReplant.hpp"
 #include "bot/StationPlacement.hpp"
 #include "bot/BuildApproach.hpp"
+#include <deque>
+#include "bot/RoutePlanner.hpp"
+#include "bot/Tower.hpp"
 #include "bot/DigCost.hpp"
 #include "bot/LiquidEscape.hpp"
 #include "bot/OreDepth.hpp"
@@ -458,23 +461,46 @@ static void liquidTests(){
 }
 static void blueprintTests(){
  testworld::reset();auto& world=World::get();
+ const auto none=[](const BlockPos&){return false;};
+ const auto from=[&](const BlockPos& target,bool breaking=false,int raise=0,bool overlooking=false){return blueprint::spots(world,target,breaking,raise,overlooking,none);};
  // The player stands in the cell that has to be filled: step aside.
  const BlockPos feet{0,0,0};
- auto aside=blueprint::stands(world,feet,feet,false);CHECK(!aside.empty());
+ auto aside=from(feet);CHECK(!aside.empty());
  for(auto p:aside){
   CHECK(p!=feet);
   auto face=blueprint::visibleFace(world,{p.x+.5f,p.y+1.62f,p.z+.5f},feet);
   CHECK(face&&face->target==feet&&world.canWalkOn(face->click));
  }
  // Nothing to click in mid-air until the cell below exists.
- CHECK(blueprint::stands(world,feet,{3,1,0},false).empty());
- testworld::put({3,0,0},"stone");CHECK(!blueprint::stands(world,feet,{3,1,0},false).empty());
+ CHECK(from({3,1,0}).empty());
+ testworld::put({3,0,0},"stone");CHECK(!from({3,1,0}).empty());
  // A chest would open instead of supporting a block.
- testworld::put({3,0,0},"chest");CHECK(blueprint::stands(world,feet,{3,1,0},false).empty());
- // A far too high cell has no standing place at all, so no route is searched.
- testworld::put({3,9,0},"stone");CHECK(blueprint::stands(world,feet,{3,10,0},false).empty());
- CHECK(!blueprint::stands(world,feet,{3,0,0},true).empty());
- for(auto p:blueprint::stands(world,feet,{3,-1,0},true))CHECK(!(p==BlockPos{3,0,0}));
+ testworld::put({3,0,0},"chest");CHECK(from({3,1,0}).empty());
+ CHECK(!from({3,0,0},true).empty());
+ for(auto p:from({3,-1,0},true))CHECK(!(p==BlockPos{3,0,0}));
+ // A high cell has no place on the ground, but one on top of a scaffold.
+ testworld::put({3,6,0},"stone");CHECK(from({3,7,0}).empty());
+ CHECK(from({3,7,0},false,5,true).empty());
+ const auto high=from({3,7,0},false,6,true);CHECK(!high.empty());
+ for(auto p:high)CHECK(p.y==0&&blueprint::overlooks({3,7,0},p,6)&&world.canWalkOn({p.x,-1,p.z}));
+ // Not where the plan needs the space, nor under a roof.
+ CHECK(blueprint::spots(world,{3,7,0},false,6,true,[](const BlockPos& p){return p.y==2;}).empty());
+ for(auto p:high)testworld::put({p.x,7,p.z},"stone");
+ CHECK(from({3,7,0},false,6,true).empty());
+
+ // The route goes to the closest of several places.
+ testworld::reset();
+ const auto any=Goal::any({0,0,0},{{6,0,0},{0,0,-3},{0,4,2}});CHECK(any.radius==6);
+ const auto path=Pathfinder::calculate(feet,any,{});CHECK(path&&path->complete&&path->edges.back().dest==(BlockPos{0,0,-3}));
+ RoutePlanner planner;Pathfinder::Budget budget;
+ CHECK(planner.next(feet,any,budget,1000).path->edges.back().dest==(BlockPos{0,0,-3}));
+ CHECK(planner.next(feet,Goal::any({0,0,0},{{6,0,0}}),budget,1000).path->edges.back().dest==(BlockPos{6,0,0}));
+
+ // Only blocks that come back when dug up again.
+ CHECK(blueprint::scaffoldItem({{"dirt",2},{"cobblestone",9}},2)=="dirt");
+ CHECK(blueprint::scaffoldItem({{"dirt",2},{"cobblestone",9}},3).empty());
+ CHECK(blueprint::scaffoldItem({{"dirt",2},{"cobblestone",9},{"stone_pickaxe",1}},3)=="cobblestone");
+ CHECK(blueprint::scaffoldItem({{"oak_planks",4},{"sand",64},{"glass",64}},4)=="oak_planks");
 
  using Passes=blueprint::Passes<int>;Passes passes;
  CHECK(passes.finished()==Passes::Next::Done);
@@ -483,5 +509,46 @@ static void blueprintTests(){
  CHECK(passes.take()==std::vector<int>{1});CHECK(passes.pending()==0);
  passes.deferMissing(2,"glass");CHECK(passes.finished()==Passes::Next::WaitForMaterial&&passes.lacking().at("glass")==1);
  passes.take();CHECK(passes.lacking().empty()&&passes.finished()==Passes::Next::Done);
+ passes.deferScaffold(3,4);passes.deferScaffold(4,2);CHECK(passes.finished()==Passes::Next::WaitForMaterial&&passes.scaffold()==2);
+ passes.take();CHECK(!passes.scaffold()&&passes.finished()==Passes::Next::Done);
 }
-int main(){try{liquidTests();blueprintTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+static void towerTests(){
+ using Step=TowerStep::Action;
+ // A jump as in the game, with a button that takes up to four ticks to arrive.
+ for(int lag=0;lag<=4;++lag){
+  TowerStep tower;TowerStep::Observation o;std::deque<bool> sent;
+  float speed=0;int presses=0;bool use=false,done=false;
+  for(int t=0;t<200&&!done;++t){
+   o.aimed=t>8;o.ready=o.aimed&&o.height==0;
+   const auto action=tower.tick(o);CHECK(action!=Step::Failed);
+   CHECK(o.aimed||action==Step::Aim);
+   if(action==Step::Press){CHECK(o.height>=1);use=true;++presses;}
+   if(action==Step::Release)use=false;
+   done=action==Step::Raised;
+   sent.push_back(use);bool arrived=false;
+   if(int(sent.size())>lag){arrived=sent.front();sent.pop_front();}
+   if(arrived&&o.height>=1)o.placed=true;
+   const float floor=o.placed?1.f:0.f;
+   if(action==Step::Jump&&o.height==floor)speed=.42f;
+   o.height+=speed;speed=(speed-.08f)*.98f;
+   if(o.height<=floor){o.height=floor;speed=0;}
+  }
+  CHECK(done&&o.placed&&o.height==1&&presses==1);
+ }
+ // Nothing appears: four jumps, then it gives up. The button is never left held.
+ TowerStep tower;TowerStep::Observation o;o.ready=o.aimed=true;
+ float speed=0;int presses=0,releases=0;bool failed=false;
+ for(int t=0;t<400&&!failed;++t){
+  o.ready=o.height==0;const auto action=tower.tick(o);
+  presses+=action==Step::Press;releases+=action==Step::Release;failed=action==Step::Failed;
+  if(action==Step::Jump&&o.height==0)speed=.42f;
+  o.height+=speed;speed=(speed-.08f)*.98f;if(o.height<=0){o.height=0;speed=0;}
+ }
+ CHECK(failed&&presses==4&&releases==4&&tower.reason()=="the block was not placed");
+ tower.reset();o={};o.clear=false;CHECK(tower.tick(o)==Step::Failed);
+ tower.reset();o={};o.gameplay=false;CHECK(tower.tick(o)==Step::Failed);
+ // The camera drifted off: a block would land beside the footing.
+ tower.reset();o={};o.ready=o.aimed=true;CHECK(tower.tick(o)==Step::Jump);
+ o.aimed=false;o.height=1.1f;CHECK(tower.tick(o)==Step::Wait);
+}
+int main(){try{liquidTests();blueprintTests();towerTests();activeNetherPortalTests();ringSurveyTests();progressTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

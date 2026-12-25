@@ -66,7 +66,7 @@ public:
 private:
     bool sameRequest(const Goal& g, const Pathfinder::Budget& b) const {
         return g.type == mGoal->type && g.x == mGoal->x && g.y == mGoal->y && g.z == mGoal->z &&
-               g.radius == mGoal->radius && b.maxNodes == mBudget.maxNodes &&
+               g.radius == mGoal->radius && g.cells == mGoal->cells && b.maxNodes == mBudget.maxNodes &&
                b.avoidEdges == mBudget.avoidEdges && b.protectedCells == mBudget.protectedCells &&
                b.allowShallowWater == mBudget.allowShallowWater && b.swim == mBudget.swim && b.bridgeTerrain == mBudget.bridgeTerrain &&
                b.digTerrain == mBudget.digTerrain && b.greed == mBudget.greed && b.tools == mBudget.tools;

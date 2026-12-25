@@ -4,6 +4,7 @@
 // are approximations. It proves nothing about hooks or memory layouts.
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -100,7 +101,7 @@ public:
     std::vector<Line> log;
     bool said(const std::string& text, int since = 0) const;
     std::vector<std::string> damage;
-    double slowest = 0;                           // real milliseconds of the slowest bot tick
+    double slowest = 0;                           // processor milliseconds of the slowest bot tick
     double travelled = 0;
     int mined = 0, placed = 0, jumps = 0, trampled = 0;
     bool verbose = false;
@@ -108,6 +109,7 @@ public:
     // Input as the launcher bridge sees it.
     bool left = false, leftEdge = false, use = false, useEdge = false;
     int key = 0, keyEdge = 0, slotKey = 0;
+    int inputLag = 0;                             // ticks until a button reaches the game
     struct Transfer { std::string collection, item; int age = 0; } transfer;
     int openedAt = 0;
 
@@ -138,8 +140,10 @@ private:
     std::map<std::array<int, 3>, int> levels;     // flowing liquids; sources have none
     std::mt19937 random;
     int jumpDelay = 0, useDelay = 0, eating = 0, breakDelay = 0, burning = 0, air = 300;
-    double progress = 0;
+    double progress = 0, generating = 0;
     std::optional<BlockPos> digging;
+    struct Buttons { bool left = false, leftEdge = false, use = false, useEdge = false; };
+    std::deque<Buttons> sent;
     alignas(16) std::array<std::byte, 0x180> dimensionBytes{};
     friend const void* lookupBlock(const levibatone::sdk::BlockSource*, const BlockPos&);
 };

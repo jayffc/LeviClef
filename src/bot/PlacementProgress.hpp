@@ -10,7 +10,8 @@ public:
   bool placed=false, gameplay=true, targetEmpty=true, supportSafe=true;
   bool hazard=false, aligned=false;
  };
- void reset(){stage=Stage::Warmup;ticks=total=0;failure={};}
+ // A tool change takes a few ticks to arrive; an item already in hand does not.
+ void reset(bool inHand=false){stage=inHand?Stage::Aim:Stage::Warmup;ticks=total=0;failure={};}
  bool requested() const{return stage==Stage::Held||stage==Stage::Verify;}
  void abort(std::string_view reason){failure=reason;}
  std::string_view reason() const{return failure;}

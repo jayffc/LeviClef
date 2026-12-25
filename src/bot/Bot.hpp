@@ -28,6 +28,7 @@
 #include "Pathfinder.hpp"
 #include "RoutePlanner.hpp"
 #include "BuildApproach.hpp"
+#include "Tower.hpp"
 #include "BlockScan.hpp"
 #include "Combat.hpp"
 #include "PlacementProgress.hpp"
@@ -305,7 +306,8 @@ private:
     void resetV21Combat();
     bool mV21Combat=false;
     int mV21CombatPoll=0;
-    struct Fight { int ticks=0,wait=0,swings=0,quiet=0,apart=0; bool pressed=false; } mFight;
+    struct Fight { int ticks=0,wait=0,swings=0,quiet=0,apart=0,lost=0; bool pressed=false; } mFight;
+    int mFightTrouble=0; // fights in a row without a result
     std::vector<combat::Threat> threats(sdk::Player*);
     AimController mV21CombatAim;
 
@@ -344,8 +346,33 @@ private:
     int mBuildSkipped = 0;
     int mBuildCooldown = 0;
     blueprint::Passes<BuildCell> mBuildPasses;
-    std::vector<BlockPos> mBuildStands;
-    bool mBuildStandsKnown = false, mBuildStandsBreaking = false, mBuildApproach = false;
+    std::vector<BlockPos> mBuildPlan; // cells that will hold a block, sorted by blueprint::lower
+    bool mBuildCleaning = false;      // the plan is done, scaffolds are not
+    struct Site {                     // where to work on the current cell from
+        bool walking = false, chosen = false;
+        int stage = 0, tries = 0;     // from the ground, then on scaffolds; places tried at this stage
+        std::vector<BlockPos> tried;
+    } mSite;
+    struct Tower {                    // blocks the bot puts under itself
+        TowerStep step;
+        AimController aim;
+        BlockPos cell{};
+        std::string item;
+        int left = 0;
+    } mTower;
+    std::vector<BlockPos> mScaffold;  // those that are still there
+    int mTowerTrouble = 0;
+    struct SideJob {                  // a later cell done now because it is in reach
+        bool active = false;
+        std::vector<BlockPos> failed;
+    } mSideJob;
+    int scaffoldHeight(const BlockPos& feet) const;
+    bool workNearby(sdk::Player*, int raise);
+    bool nearestCellFirst(sdk::Player*);
+    bool ownScaffold(const BlockPos&) const;
+    bool beginTower(sdk::Player*, int blocks);
+    bool tickTower(sdk::Player*);
+    bool climbDown(sdk::Player*);
     void nextBuildCell();
     void skipBuildCell();
     void deferBuildCell(const std::string& why);

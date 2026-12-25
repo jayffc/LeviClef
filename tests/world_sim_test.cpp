@@ -117,11 +117,12 @@ int main(int argc, char** argv) {
     }
     int failed = 0;
     for (std::size_t i = 0; i < jobs.size();) {
-        const Task* task = jobs[i].first; int ok = 0, all = 0; double seconds = 0;
+        const Task* task = jobs[i].first; int ok = 0, all = 0; double seconds = 0, slowest = 0;
         for (; i < jobs.size() && jobs[i].first == task; ++i, ++all) {
+            slowest = std::max(slowest, results[i].slowest);
             if (results[i].ok) { ++ok; seconds += results[i].seconds; } else print(*task, jobs[i].second, results[i]);
         }
-        std::printf("%-14s %d of %d worlds, %.0f s on average\n", task->name, ok, all, ok ? seconds / ok : 0);
+        std::printf("%-14s %d of %d worlds, %.0f s on average, slowest tick %.0f ms\n", task->name, ok, all, ok ? seconds / ok : 0, slowest);
         failed += all - ok;
     }
     return failed ? 1 : 0;

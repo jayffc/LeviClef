@@ -2,11 +2,15 @@
 // see: does it arrive, mine, collect, build, survive, and how long it takes.
 //   bot_sim              all scenarios
 //   bot_sim name...      some of them, with the bot's messages
+//   SIM_LAG=2 bot_sim    buttons reach the game two ticks late
 #include "sim/Game.hpp"
 #include "bot/Bot.hpp"
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -206,6 +210,127 @@ SCENARIO(falls_into_deep_water) {
     CHECK(atXZ(g, 40, 0));
 }
 
+// ----- Building -----
+
+// A structure file, written the way the game exports one.
+struct Plan {
+    int sx, sy, sz;
+    std::vector<std::string> cells;
+    Plan(int x, int y, int z) : sx(x), sy(y), sz(z), cells(std::size_t(x) * y * z, "air") {}
+    std::string& at(int x, int y, int z) { return cells[std::size_t(x) * sy * sz + y * sz + z]; }
+    void fill(BlockPos a, BlockPos b, const std::string& name) {
+        for (int x = a.x; x <= b.x; ++x) for (int y = a.y; y <= b.y; ++y) for (int z = a.z; z <= b.z; ++z) at(x, y, z) = name;
+    }
+    std::vector<std::uint8_t> file() const {
+        std::vector<std::uint8_t> out;
+        const auto number = [&](std::uint32_t v, int bytes) { for (int i = 0; i < bytes; ++i) out.push_back(v >> 8 * i & 255); };
+        const auto text = [&](const std::string& t) { number(t.size(), 2); out.insert(out.end(), t.begin(), t.end()); };
+        const auto tag = [&](int type, const std::string& name) { out.push_back(type); text(name); };
+        std::vector<std::string> palette;
+        std::vector<int> indices;
+        for (const auto& name : cells) {
+            auto found = std::find(palette.begin(), palette.end(), name);
+            if (found == palette.end()) found = palette.insert(palette.end(), name);
+            indices.push_back(int(found - palette.begin()));
+        }
+        tag(10, ""); tag(3, "format_version"); number(1, 4);
+        tag(9, "size"); out.push_back(3); number(3, 4); for (int v : {sx, sy, sz}) number(v, 4);
+        tag(10, "structure"); tag(9, "block_indices"); out.push_back(9); number(2, 4);
+        for (bool first : {true, false}) { out.push_back(3); number(indices.size(), 4); for (int v : indices) number(first ? v : -1, 4); }
+        tag(10, "palette"); tag(10, "default"); tag(9, "block_palette"); out.push_back(10); number(palette.size(), 4);
+        for (const auto& name : palette) { tag(8, "name"); text("minecraft:" + name); out.push_back(0); }
+        out.insert(out.end(), 4, 0);
+        return out;
+    }
+};
+// Builds the plan where the player stands and returns the cells that differ from it.
+static int build(Game& g, Plan& plan, double seconds, const std::function<void()>& meanwhile = [] {}) {
+    const auto folder = std::filesystem::temp_directory_path() / ("bot-sim-" + std::to_string(getpid()));
+    std::filesystem::create_directories(folder);
+    const auto data = plan.file();
+    std::ofstream(folder / "plan.mcstructure", std::ios::binary).write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+    Bot::get().setBuildDir(folder);
+    const BlockPos corner = g.feet();
+    g.command("build plan.mcstructure");
+    g.run(.2, [] { return false; });
+    const bool ended = g.run(seconds, [&] { meanwhile(); return idle(); });
+    std::filesystem::remove_all(folder);
+    int wrong = 0;
+    for (int y = 0; y < plan.sy; ++y) for (int x = 0; x < plan.sx; ++x) for (int z = 0; z < plan.sz; ++z)
+        if (const auto there = g.at({corner.x + x, corner.y + y, corner.z + z}); there != plan.at(x, y, z)) {
+            ++wrong;
+            if (g.verbose) std::printf("  %d %d %d: %s instead of %s\n", x, y, z, there.c_str(), plan.at(x, y, z).c_str());
+        }
+    if (!ended) throw std::runtime_error("still building after " + std::to_string(int(seconds)) + " s, " + std::to_string(wrong) + " cells wrong");
+    return wrong;
+}
+SCENARIO(build_wall) {
+    Plan plan(5, 3, 1); plan.fill({0, 0, 0}, {4, 2, 0}, "cobblestone");
+    g.give("cobblestone", 20); g.give("dirt", 3);
+    CHECK(build(g, plan, 60) == 0); unharmed(g);
+    CHECK(g.run(2, [&] { return g.count("dirt") == 3; })); // The scaffold is taken along again.
+}
+SCENARIO(build_hut) { // Door, window and a flat roof.
+    Plan plan(5, 4, 5);
+    plan.fill({0, 0, 0}, {4, 2, 4}, "cobblestone"); plan.fill({1, 0, 1}, {3, 2, 3}, "air");
+    plan.fill({0, 0, 2}, {0, 1, 2}, "air"); plan.at(4, 1, 2) = "glass";
+    plan.fill({0, 3, 0}, {4, 3, 4}, "oak_planks");
+    g.give("cobblestone", 64); g.give("oak_planks", 40); g.give("glass", 2); g.give("dirt", 5);
+    CHECK(build(g, plan, 240) == 0); unharmed(g);
+}
+SCENARIO(build_high_wall) {
+    Plan plan(6, 8, 1); plan.fill({0, 0, 0}, {5, 7, 0}, "stone_bricks");
+    g.give("stone_bricks", 60); g.give("cobblestone", 16); g.give("stone_pickaxe");
+    CHECK(build(g, plan, 240) == 0); unharmed(g);
+    CHECK(g.run(2, [&] { return g.count("cobblestone") == 16; }));
+}
+SCENARIO(build_solid_block) {
+    Plan plan(5, 5, 5); plan.fill({0, 0, 0}, {4, 4, 4}, "cobblestone");
+    g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("dirt", 8);
+    CHECK(build(g, plan, 300) == 0); unharmed(g);
+}
+SCENARIO(build_house) { // A floor, a doorway, windows, a ceiling and a second floor.
+    Plan plan(9, 8, 7);
+    plan.fill({0, 0, 0}, {8, 0, 6}, "oak_planks");
+    for (int floor : {1, 5}) {
+        plan.fill({0, floor, 0}, {8, floor + 2, 6}, "cobblestone"); plan.fill({1, floor, 1}, {7, floor + 2, 5}, "air");
+        for (int z : {0, 6}) for (int x : {2, 6}) plan.at(x, floor + 1, z) = "glass";
+    }
+    plan.fill({0, 1, 3}, {0, 2, 3}, "air");
+    plan.fill({0, 4, 0}, {8, 4, 6}, "oak_planks");
+    for (int i = 0; i < 4; ++i) { g.give("cobblestone", 64); g.give("oak_planks", 64); }
+    g.give("glass", 8); g.give("dirt", 16); g.give("stone_pickaxe"); g.give("iron_axe");
+    CHECK(build(g, plan, 900) == 0); unharmed(g);
+}
+SCENARIO(build_with_slow_buttons) {
+    Plan plan(5, 5, 1); plan.fill({0, 0, 0}, {4, 4, 0}, "cobblestone");
+    g.give("cobblestone", 30); g.give("dirt", 6);
+    g.inputLag = 3;
+    CHECK(build(g, plan, 120) == 0); unharmed(g);
+}
+SCENARIO(build_under_attack) { // Two zombies while it stands on its scaffold.
+    Plan plan(6, 5, 1); plan.fill({0, 0, 0}, {5, 4, 0}, "cobblestone");
+    g.give("cobblestone", 40); g.give("dirt", 8); g.give("iron_sword");
+    int waves = 0;
+    CHECK(build(g, plan, 240, [&] {
+        if (waves < 3 && g.feet().y > Ground && g.near(12, Zombie).empty()) {
+            ++waves;
+            g.spawn(Zombie, {g.body.at.x + 6, Ground, g.body.at.z + 3}, 20); g.spawn(Zombie, {g.body.at.x - 5, Ground, g.body.at.z + 5}, 20);
+        }
+    }) == 0);
+    CHECK(waves >= 1 && g.health >= 8);
+    int left = 0;
+    for (int x = -12; x <= 12; ++x) for (int z = -12; z <= 12; ++z) for (int y = Ground; y < Ground + 8; ++y) left += g.at({x, y, z}) == "dirt";
+    CHECK(left == 0); // It cleans up the scaffold it was pushed from.
+}
+SCENARIO(build_without_scaffold) { // Says what is missing and goes on once it is there.
+    Plan plan(3, 3, 1); plan.fill({0, 0, 0}, {2, 2, 0}, "glass");
+    g.give("glass", 9);
+    bool helped = false;
+    CHECK(build(g, plan, 60, [&] { if (!helped && g.said("Build waiting for: 1 dirt")) { g.give("dirt"); helped = true; } }) == 0);
+    CHECK(helped); unharmed(g);
+}
+
 // ----- Mining -----
 
 SCENARIO(mine_coal_visible) {
@@ -387,6 +512,7 @@ SCENARIO(craft_wooden_pickaxe) {
 
 static int runOne(const std::string& name, const Body_& body, bool verbose) {
     Game g; g.verbose = verbose;
+    if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     std::string failure;
     try { body(g); g.run(.3, [] { return false; }); if (g.holdsInput() && idle()) failure = "keys still held after the task"; }
     catch (const std::exception& e) { failure = e.what(); }

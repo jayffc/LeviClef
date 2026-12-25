@@ -65,7 +65,7 @@ std::optional<std::pair<double,int>> enter(const Box& b, V o, V d) {
     if (near>far || far<0) return {};
     return std::pair{std::max(near,0.),face};
 }
-double realMs() { timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec*1e3+t.tv_nsec/1e6; }
+double cpuMs() { timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t); return t.tv_sec*1e3+t.tv_nsec/1e6; }
 
 bool matchesType(int type, int filter) { return filter & 0xFF ? type == filter : (type & filter) == filter; }
 
@@ -130,7 +130,11 @@ Game::Chunk* Game::chunk(int cx, int cz, bool force) {
     const BlockPos here = feet();
     if (!force && std::max(std::abs(cx-div16(here.x)), std::abs(cz-div16(here.z))) > loadedChunks) return nullptr;
     auto& c = chunks[chunkKey(cx,cz)];
-    if (!c) { c = std::make_unique<Chunk>(); generate(*c,cx,cz); }
+    if (!c) {
+        const double began=cpuMs();
+        c = std::make_unique<Chunk>(); generate(*c,cx,cz);
+        generating+=cpuMs()-began;
+    }
     return c.get();
 }
 std::uint16_t Game::raw(BlockPos p, bool force) {
@@ -398,12 +402,16 @@ bool Game::useOn(const Hit& hit) {
         for (auto& e:entities) if (e->type!=ItemType&&overlap(m,boxOf(e->body))) return false;
     }
     put(to,block);update(to,2);++placed;
+    if (verbose) std::cout<<"  "<<tick/20.<<"s "<<block<<" placed at "<<to.x<<' '<<to.y<<' '<<to.z<<" from "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';
     if (!--held.count) held={};
     return true;
 }
 
 void Game::stepHands() {
-    const bool pressed=std::exchange(leftEdge,false),used=std::exchange(useEdge,false);
+    sent.push_back({left,std::exchange(leftEdge,false),use,std::exchange(useEdge,false)});
+    Buttons now;
+    if (int(sent.size())>inputLag) {now=sent.front();sent.pop_front();}
+    const bool left=now.left,pressed=now.leftEdge,use=now.use,used=now.useEdge;
     if (useDelay) --useDelay;
     if (breakDelay) --breakDelay;
     if (screen!=Screen::None) {digging.reset();progress=0;eating=0;return;}
@@ -563,9 +571,12 @@ void Game::command(const std::string& text) {
 }
 void Game::step() {
     ++tick; clockReads=0;
-    const double began=realMs();
+    const double began=cpuMs()-generating;
     bot::Bot::get().onTick(&player);
-    slowest=std::max(slowest,realMs()-began);
+    if (const double spent=cpuMs()-generating-began; spent>slowest) {
+        slowest=spent;
+        if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
+    }
     stepScreen();stepHands();stepPlayer();stepEntities();stepWorld();
     if (health<=0) throw std::runtime_error("the player died: "+(damage.empty()?std::string("?"):damage.back()));
 }

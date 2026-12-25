@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.27-dev**.
+This document describes the experimental development branch through **1.6.28-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -485,3 +485,22 @@ walk past an enderman; check that the bot returns to the ore after a fight.
 Simulated water follows Java Edition physics. Device checks, on a copy of a world:
 `!goto` across a river at least three blocks deep; `!goto` into the middle of a
 lake, and wait until the bot is ashore; watch the air bubbles.
+
+## 1.6.28-dev building and defence
+
+`build` had never run in the simulated game before. Times are simulated seconds.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| The third row of a wall was never placed | Climbs on blocks of its own, up to ten, and digs them up again | Wall 5x3: 10 of 15 blocks before, all in 11 s now; wall 6x8 in 80 s |
+| Crossed the site for the next cell of the list | Everything in reach first, then the closest cell | House 9x8x7 with two floors: all 292 blocks in 326 s; the first version with scaffolds had not finished it after 900 s |
+| Searched up to four separate routes for one cell | One search for all places at once; a dead end is recognized | Building scenarios |
+| Waited 0.25 s before every block | Only after changing the item | Solid block of 125: 87 s before, 57 to 65 s now |
+| Placing came before defending, and a fight ended after nine seconds with the camera "lost" | Defends first; keeps aiming; one second instead of three without defence | Wall attacked by pairs of zombies: died before, unhurt now |
+
+Buttons in the simulated game can arrive late. All scenarios pass with a delay of
+0, 2 and 4 ticks (`SIM_LAG=4 build/host-tests/scenarios`).
+
+Device checks, on a flat test world with a small plan: a wall four blocks high with
+ten dirt on the hotbar. Watch whether each jump puts exactly one block under the
+player and whether all of them are gone at the end.

@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.27-dev**.
+This guide describes the experimental development branch through **1.6.28-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -74,7 +74,7 @@ world. It is not a complete worn-equipment report.
 | `!goto 100 -20;` | Travel toward X/Z coordinates without a fixed Y |
 | `!getto crafting_table;` | Walk to the nearest loaded block with that name |
 | `!farm;` | Harvest the crops nearby at any growth stage and replant them with owned seeds |
-| `!build house.litematic;` | Build a `.litematic` or `.mcstructure` file from the mod's data folder, starting at your position and using owned blocks. It raises no scaffolds and does not turn stairs or doors |
+| `!build house.litematic;` | Build a `.litematic` or `.mcstructure` file from the mod's data folder, starting at your position and using owned blocks. Climbs on spare blocks for high parts; does not turn stairs or doors |
 | `!follow;` / `!follow name;` | Follow the nearest player, or the one whose name contains that text |
 | `!explore;` | Walk in widening directions until stopped |
 | `!status;` | Show the current task, goal and route |
@@ -349,7 +349,8 @@ walks up to skeletons it can see within 14 blocks. On a journey it only stops fo
 monsters in its way. It never attacks endermen or zombified piglins, nor piglins
 while it wears gold armor. It uses the best sword, axe or pickaxe on the hotbar.
 After 20 seconds, or when it cannot reach the monster, it continues the task and
-does not defend itself for up to ten seconds. It does not know its own health and
+does not defend itself for one second, or longer after several such fights in a
+row, up to ten seconds. It does not know its own health and
 never flees. `!set v21Combat false;` turns the defense off.
 
 ### Swimming in 1.6.27-dev
@@ -364,6 +365,24 @@ If a task ends in deep water, for example because a `goto` target lies in a lake
 the bot swims to the nearest shore. With no shore in sight it stays at the surface
 until you use `!stop;`, which hands you the controls. `!set allowSwim false;` keeps
 routes out of deep water.
+
+### Building in 1.6.28-dev
+
+`!build` places everything it can reach before it walks, and continues with the
+closest cell of the layer. For a part it cannot reach from the ground it looks
+straight down, jumps and puts blocks under itself, up to ten high. From up there
+it also builds the next layers of the wall, then digs its blocks up again on the
+way down and takes them along.
+
+Keep some spare blocks for climbing: dirt is best, because it needs no tool.
+Cobblestone, netherrack and similar stone count only with a pickaxe, and wooden
+planks are used last. Without any, the build goes on with the rest and then shows
+`Build waiting for: 3 dirt to climb on`. `!set buildScaffold false;` keeps the bot
+on the ground, as in older versions.
+
+The bot interrupts building to defend itself. It does not open doors, so leave the
+door out of the plan if rooms still have to be finished from inside. Stairs, doors
+and logs keep the direction the game gives them.
 
 ### Automatic meals on Android
 

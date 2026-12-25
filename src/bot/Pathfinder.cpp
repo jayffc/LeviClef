@@ -496,7 +496,7 @@ double heuristicWeight() {
 
 double goalHeuristic(const Goal& goal, const BlockPos& pos, double weight) {
     if (goal.type == Goal::Type::Land) return 0;
-    const double radius = (goal.type==Goal::Type::Near||goal.type==Goal::Type::NearXZ) ? std::max(0,goal.radius) : 0;
+    const double radius = (goal.type==Goal::Type::Near||goal.type==Goal::Type::NearXZ||goal.type==Goal::Type::Any) ? std::max(0,goal.radius) : 0;
     const double dx = std::max(0.0, std::abs(double(pos.x) - goal.x) - radius);
     const double dz = std::max(0.0, std::abs(double(pos.z) - goal.z) - radius);
     const double horizontal = weight * (std::max(dx, dz) + (std::sqrt(2.0) - 1) * std::min(dx, dz));
@@ -518,6 +518,8 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
     case Goal::Type::NearXZ:
         return std::abs(double(pos.x)-goal.x)<=goal.radius && std::abs(double(pos.z)-goal.z)<=goal.radius &&
                (goal.type==Goal::Type::NearXZ||std::abs(double(pos.y)-goal.y)<=goal.radius);
+    case Goal::Type::Any:
+        return std::find(goal.cells.begin(), goal.cells.end(), pos) != goal.cells.end();
     case Goal::Type::Land:
         return true; // The search itself refuses to end afloat.
     }
@@ -525,6 +527,14 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
 }
 
 } // namespace
+
+Goal Goal::any(const BlockPos &around, std::vector<BlockPos> cells) {
+    Goal goal{Type::Any, around.x, around.y, around.z, 0, {}};
+    for (const auto &p : cells)
+        goal.radius = std::max({goal.radius, std::abs(p.x - around.x), std::abs(p.y - around.y), std::abs(p.z - around.z)});
+    goal.cells = std::move(cells);
+    return goal;
+}
 
 bool Goal::isInGoal(const BlockPos &pos) const { return inGoal(*this, pos); }
 

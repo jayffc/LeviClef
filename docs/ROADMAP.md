@@ -18,7 +18,9 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 15 | `farm` needed a block broken by hand first | Use the same held input as mining | Done in 1.6.25 |
 | 16 | Combat starts late and is interrupted by knockback | Engage earlier and keep fighting while the monster is near | Done in 1.6.26 |
 | 17 | Deep water is walked around, never crossed | Swim at the surface as part of a route | Done in 1.6.27 |
+| 18 | `build` leaves out everything above two blocks | Climb on blocks of its own and remove them again | Done in 1.6.28 |
+| 19 | Placing a block came before defending | Fight first; no pause while a monster is close | Done in 1.6.28 |
 | 8 | Player health is unknown, so the bot cannot retreat | Needs a verified health read for 1.26.60 | Blocked: device analysis |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
-| 10 | `build` raises no scaffolds and ignores orientation | Scaffolding first; orientation needs block states | Open |
+| 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |
 | 11 | `Bot.cpp` holds about 4000 lines of state machine | Move one task at a time into tested headers | Ongoing |

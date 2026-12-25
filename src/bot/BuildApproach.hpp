@@ -2,6 +2,7 @@
 #include "AimController.hpp"
 #include "Pathfinder.hpp"
 #include "Ray18.hpp"
+#include "SurvivalTasks.hpp"
 #include "Terrain14.hpp"
 #include "UseSafety.hpp"
 #include <algorithm>
@@ -18,12 +19,17 @@ inline bool support(const World& world, const BlockPos& p) {
     return world.canWalkOn(p) && !interceptsFoodUse(terrain14::name(world, p));
 }
 
-inline v18::Hit look(const World& world, sdk::Vec3 eye, sdk::Vec3 point) {
+inline v18::Hit view(const World& world, sdk::Vec3 eye, sdk::Vec2 rotation, float reach = 4.f) {
     const BlockPos start{int(std::floor(eye.x)), int(std::floor(eye.y)), int(std::floor(eye.z))};
-    return v18::ray(eye, AimController::angles(eye, point), [&](const BlockPos& p) {
+    return v18::ray(eye, rotation, [&](const BlockPos& p) {
         const auto c = world.classify(p);
         return c == World::Class::Air || (p == start && c == World::Class::Passable);
-    });
+    }, reach);
+}
+
+// Stops short of the real reach: at its very end the camera never settles.
+inline v18::Hit look(const World& world, sdk::Vec3 eye, sdk::Vec3 point) {
+    return view(world, eye, AimController::angles(eye, point), 3.9f);
 }
 
 inline constexpr int kFaces[6][4] = {{0,-1,0,1}, {1,0,0,4}, {-1,0,0,5}, {0,0,1,2}, {0,0,-1,3}, {0,1,0,0}};
@@ -50,34 +56,53 @@ inline bool visibleBlock(const World& world, sdk::Vec3 eye, const BlockPos& targ
     return false;
 }
 
-// Cells near the target where the player can stand and do the work, closest to
-// the player first. An empty result means that no route could help right now.
-inline std::vector<BlockPos> stands(const World& world, const BlockPos& from, const BlockPos& target,
-                                    bool breaking, std::size_t limit = 4) {
-    std::vector<BlockPos> open;
-    for (int dy = -5; dy <= 3; ++dy) for (int dx = -3; dx <= 3; ++dx) for (int dz = -3; dz <= 3; ++dz) {
-        const BlockPos p{target.x + dx, target.y + dy, target.z + dz};
-        const BlockPos head{p.x, p.y + 1, p.z}, floor{p.x, p.y - 1, p.z};
-        if (p == from || p == target || head == target || floor == target) continue;
-        if (!world.canWalkOn(floor) || !world.canWalkThrough(p) || !world.canWalkThrough(head)) continue;
-        if (terrain14::hazard(world, p) || terrain14::hazard(world, head)) continue;
-        open.push_back(p);
+inline constexpr int kMaxRaise = 10; // blocks the player climbs on to reach a cell
+
+// Whether the work can be done from above `feet`, after putting `raise` blocks
+// there. `reserved` cells belong to the plan and take no scaffold.
+inline bool reaches(const World& world, const BlockPos& target, const BlockPos& feet, bool breaking, int raise, const auto& reserved) {
+    const sdk::Vec3 eye{feet.x + .5f, feet.y + raise + 1.62f, feet.z + .5f};
+    const auto c = sdk::blockCenter(target);
+    if (std::hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) > 4.9f) return false;
+    const BlockPos floor{feet.x, feet.y - 1, feet.z};
+    if (floor == target || !world.canWalkOn(floor)) return false;
+    for (int y = 0; y < raise + 2; ++y) {
+        const BlockPos p{feet.x, feet.y + y, feet.z};
+        if (p == target || !world.canWalkThrough(p) || terrain14::hazard(world, p)) return false;
+        if (y < raise && (world.classify(p) != World::Class::Air || reserved(p))) return false;
     }
-    std::stable_sort(open.begin(), open.end(), [&](const BlockPos& a, const BlockPos& b) {
-        const auto away = [&](const BlockPos& p) {
-            const long long x = p.x - from.x, y = p.y - from.y, z = p.z - from.z;
-            return x * x + y * y + z * z;
-        };
-        return away(a) < away(b);
-    });
+    return breaking ? visibleBlock(world, eye, target) : visibleFace(world, eye, target).has_value();
+}
+
+// Close by and with the eyes above the layer, where one climb serves many cells.
+inline bool overlooks(const BlockPos& target, const BlockPos& feet, int raise) {
+    return feet.y + raise >= target.y - 1 && std::max(std::abs(feet.x - target.x), std::abs(feet.z - target.z)) <= 2;
+}
+
+// All places around the target to work from. An empty result means that no
+// route could help right now.
+inline std::vector<BlockPos> spots(const World& world, const BlockPos& target, bool breaking, int raise, bool overlooking, const auto& reserved) {
     std::vector<BlockPos> result;
-    for (const auto& p : open) {
-        const sdk::Vec3 eye{p.x + .5f, p.y + 1.62f, p.z + .5f};
-        if (breaking ? !visibleBlock(world, eye, target) : !visibleFace(world, eye, target).has_value()) continue;
-        result.push_back(p);
-        if (result.size() == limit) break;
+    for (int dy = -5; dy <= 3; ++dy) for (int dx = -3; dx <= 3; ++dx) for (int dz = -3; dz <= 3; ++dz) {
+        const BlockPos p{target.x + dx, target.y + dy - raise, target.z + dz};
+        if (overlooking && !overlooks(target, p, raise)) continue;
+        if (reaches(world, target, p, breaking, raise, reserved)) result.push_back(p);
     }
     return result;
+}
+
+// Something to climb on that comes back when it is dug up again.
+inline std::string scaffoldItem(const v12::Stock& stock, int blocks) {
+    const bool pickaxe = std::any_of(stock.begin(), stock.end(), [](const auto& s) { return s.second > 0 && v12::tier(s.first, "pickaxe") > 0; });
+    for (const char* id : {"dirt", "netherrack", "cobblestone", "cobbled_deepslate", "blackstone", "andesite", "diorite", "granite", "tuff"})
+        if (v12::quantity(stock, id) >= blocks && (pickaxe || std::string_view(id) == "dirt")) return id;
+    for (const auto& [id, count] : stock) if (count >= blocks && v12::woodPlanks(id)) return id;
+    return {};
+}
+
+// Layer by layer from the bottom.
+inline bool lower(const BlockPos& a, const BlockPos& b) {
+    return a.y != b.y ? a.y < b.y : a.x != b.x ? a.x < b.x : a.z < b.z;
 }
 
 // Cells that could not be done yet are tried again once other blocks exist.
@@ -89,13 +114,15 @@ public:
     void clear() { *this = {}; }
     void defer(const Cell& cell) { later.push_back(cell); }
     void deferMissing(const Cell& cell, const std::string& item) { later.push_back(cell); ++missing[item]; }
+    void deferScaffold(const Cell& cell, int blocks) { later.push_back(cell); climb = climb ? std::min(climb, blocks) : blocks; }
     void placed() { progress = true; }
     std::size_t pending() const { return later.size(); }
     const std::map<std::string, int>& lacking() const { return missing; }
+    int scaffold() const { return climb; } // blocks to climb on that would help, or 0
     Next finished() const {
         if (later.empty()) return Next::Done;
         if (progress) return Next::Again;
-        return missing.empty() ? Next::Done : Next::WaitForMaterial;
+        return missing.empty() && !climb ? Next::Done : Next::WaitForMaterial;
     }
     std::vector<Cell> take() {
         auto cells = std::move(later);
@@ -105,6 +132,7 @@ public:
 private:
     std::vector<Cell> later;
     std::map<std::string, int> missing;
+    int climb = 0;
     bool progress = false;
 };
 }

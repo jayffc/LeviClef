@@ -2044,7 +2044,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     if(step.action=="mine"){
         auto result=executeCommand("mine "+step.item+" "+std::to_string(std::min(64,step.item=="gravel"?step.count*8:step.count)));
         if(mMode==Mode::Mine){mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches-1;result.push_back("V20 supply gathering: "+desc);
-            if(step.item=="obsidian")result.push_back("Obsidian is rare to find ready-made. Quicker: stop, put "+std::to_string(step.count)+" in your inventory and use resume");}
+            if(step.item=="obsidian")result.push_back("Obsidian is rare to find ready-made. Quicker: use stop, put "+std::to_string(step.count)+" in your inventory and give the command again");}
         else mSupplySession.paused=true;
         return result;
     }

@@ -532,6 +532,7 @@ SCENARIO(portal_waits_for_obsidian) { // Nothing to be found: it says so, and go
     netherKit(g);
     g.command("endprep");
     CHECK(g.run(20, [&] { return g.said("takes 10 obsidian"); }));
+    CHECK(g.run(20, [&] { return g.said("give the command again"); }));
     CHECK(g.run(900, [&] { return g.said("No obsidian around here"); })); CHECK(!g.holdsInput());
     g.give("obsidian", 10);
     g.command("resume");

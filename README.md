@@ -106,8 +106,9 @@ Use item IDs such as `iron_ingot`, not translated display names.
 - Hotbar rearrangement using owned inventory items, tool replacement and early
   equipment transfer attempts. A full hotbar requires free main-inventory space.
 - Wood collection in batches; survival goals no longer request or place torches.
-- Cave-return breadcrumbs, terrain excavation, adjacent stair construction and
-  bounded recovery from failed food-search routes.
+- Routes that dig, place blocks and swim, for hunting as well as for travelling.
+- Building a Nether portal from ten obsidian that you provide, lighting it and
+  going through.
 - Defense against nearby monsters during active tasks, without hitting endermen
   or zombified piglins.
 

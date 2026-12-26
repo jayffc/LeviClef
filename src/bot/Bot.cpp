@@ -170,7 +170,7 @@ std::string Bot::modeLabel() const {
             return "supply paused "+(mSupplySession.goal.empty()?mV20Wait->item:mSupplySession.goal);
         return mV20Wait?mV20Wait->action+"/checkpoint "+mV20Wait->item:!mSupplySession.goal.empty()?(mSupplySession.paused?"supply paused ":"supply resuming ")+mSupplySession.goal:"idle";
     case Mode::Goto:
-        return mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"?"to the stronghold":mHuntTravelling&&mV20Wait&&mV20Wait->action=="cast"?"making obsidian":mHuntTravelling?"hunt/route "+(mV20Wait?mV20Wait->item:std::string{}):"goto";
+        return mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"?"to the stronghold":mHuntTravelling&&mV20Wait&&mV20Wait->action=="dragon"?"fighting the dragon":mHuntTravelling&&mV20Wait&&mV20Wait->action=="cast"?"making obsidian":mHuntTravelling?"hunt/route "+(mV20Wait?mV20Wait->item:std::string{}):"goto";
     case Mode::GotoBlock:
         return "getto " + mMineTarget;
     case Mode::Mine:
@@ -252,7 +252,7 @@ void Bot::onWorldLeft() {
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
-    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mLookedAt.clear();mOnward=false;
+    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mLookedAt.clear();mOnward=mBeat=false;
     mPortalBookmarks={};mLastDimensionId=-1;mTrail.clear();mTrailDimension=-1;mPortalLook=0;
     core::attack::releaseUse();
     mHuntTravelling=false;
@@ -367,7 +367,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     if (command == "stop" || command == "cancel") {
         const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mLiquidTicks>0 || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
-        mSupplySession.clear();stop();mUserStopped=true;mOnward=false;
+        mSupplySession.clear();stop();mUserStopped=true;mOnward=mBeat=false;
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
@@ -574,7 +574,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
         auto stock=mV13Inventory.stock;for(const auto& [id,count]:mVerifiedArmor)stock[id]=std::max(stock[id],count);
-        std::vector<std::string> lines={"Progression: Nether supplies -> portal -> blaze rods/pearls -> End supplies -> stronghold survey (!strongeye) -> portal; dragon fight not automated"};
+        std::vector<std::string> lines={"Progression: Nether supplies -> portal -> blaze rods/pearls -> End supplies -> stronghold -> End portal -> dragon -> home (beatgame does all of it)"};
         for(const auto& goal:std::vector<std::string>{"food","nether_prep","end_prep","netherite_prep"}){
             auto need=v21::next(stock,mV12Hotbar,goal,goal=="food"?16:1,mV13CommandPlayer->dimension()?mV13CommandPlayer->dimension()->id():-1);
             lines.push_back(goal+": "+need.action+" "+std::to_string(need.count)+" "+need.item);
@@ -634,7 +634,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mDiscard.retryWhenStoneMoves=enabled;
         return {enabled?"Excess stone disposal enabled (default Q binding)":"Excess stone disposal disabled; free inventory space manually"};
     }
-    const bool portals=command=="lightnether"||command=="enternether"||command=="returnoverworld"||command=="activateend"||command=="enterend"||command=="stronghold";
+    const bool portals=command=="lightnether"||command=="enternether"||command=="returnoverworld"||command=="activateend"||command=="enterend"||command=="stronghold"||command=="dragon";
     const bool needsInventory=portals||command=="supply"||command=="mine"||command=="goto"||command=="get"||command=="craftplan"||command=="fight";
     // These also work without it, but then cannot eat, fight or replant.
     const bool usesInventory=needsInventory||command=="farm"||command=="follow"||command=="explore"||command=="getto"||command=="build";
@@ -686,10 +686,25 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mV20Wait=v12::Need{"seek","end_portal",1,""};
         return {"Looking for the stronghold and its End portal; close panel"};
     }
+    if(command=="dragon"){
+        if(args.size()>2||(args.size()==2&&args[1]!="exit"))return {"usage: dragon [exit]"};
+        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||(!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
+        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
+        auto* dimension=mV13CommandPlayer->dimension();
+        if(!dimension||dimension->id()!=2)return {"The dragon lives in the End; enterend goes there"};
+        std::string error;
+        if(!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
+        const int arrows=v12::quantity(mV13Inventory.stock,"arrow"),bows=v12::quantity(mV13Inventory.stock,"bow");
+        mSupplySession.clear();resetV20Wait();mOwnedBefore=mV13Inventory.stock;
+        mV20Wait=v12::Need{"dragon","dragon",1,""};mDragon.exit=args.size()==2;
+        std::vector<std::string> result{"Fighting the dragon; close panel and keep an eye on it"};
+        if(!bows||arrows<16)result.push_back("Without a bow and 16 arrows the crystals keep healing it");
+        return result;
+    }
     if(command=="beatgame"||command=="zerar"){
         if(args.size()!=1)return {"usage: beatgame"};
         auto result=executeCommand("supply end_prep 1");
-        if(mSupplySession.goal=="end_prep"){mOnward=true;result.push_back("Then the stronghold and its End portal. The dragon is still yours");}
+        if(mSupplySession.goal=="end_prep"){mOnward=mBeat=true;result.push_back("Then the stronghold, the End portal and the dragon. stop ends it at any time");}
         return result;
     }
     if(command=="activateend"||command=="enterend"){
@@ -731,7 +746,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
            !mV13Live||!mV12AutoTool)return {"Supply requires idle bot, live inventory and autotool; stop existing goal first"};
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
-        mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=false;
+        mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=mBeat=false;
         return {"Supply goal queued: "+mSupplySession.goal+"; close panel to plan from live terrain"};
     }
     if(command=="get"||command=="craftplan"){
@@ -954,7 +969,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             "goto <x> [y] <z>; getto <block>; follow [name]; explore",
             "mine <block> [count]; farm; build <file>",
             "get <item> [count]; craft <item> [count]; food [count]",
-            "netherprep; endprep; stronghold; beatgame; strongeye; torch",
+            "netherprep; endprep; stronghold; dragon; beatgame; torch",
             "stop; resume; status; inventory [page]",
             "set <key> <value>; settings; autotool on|off",
         };
@@ -1169,14 +1184,14 @@ void Bot::requestPath(sdk::Player *player) {
             }
             budget.bridgeTerrain = !bridgeMaterial.empty();
             budget.blocks = v21::buildingStock(mV13Inventory.stock);
-            budget.deepBridges = budget.bridgeTerrain && player->dimension() && player->dimension()->id()==1 && !mV21Combat;
+            budget.deepBridges = budget.bridgeTerrain && player->dimension() && player->dimension()->id()!=0 && !mV21Combat;
         }
     }
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;budget.shun=nests(player);for(const auto& d:mDangers)budget.shun.push_back({d.at,5});
     if(mV20Wait&&mV20Wait->item=="end_portal")budget.shun.insert(budget.shun.end(),mRoomDangers.begin(),mRoomDangers.end());
-    if((player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
+    if((player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
     if(mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room){budget.greed=3;budget.maxNodes=std::min(budget.maxNodes,12000);}
     const bool wasSearching=mRoutePlanner.searching();
     auto route=mRoutePlanner.next(start,*mGoal,budget,12);
@@ -1999,7 +2014,7 @@ void Bot::resetV20Wait(){
     mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=mPortalApproachAttempts=mPortalReentries=0;mPortalStepOut=false;
     if(mCast.digging)core::attack::release();
     if(mCast.sent)core::attack::releaseUse();
-    mCast={};mSeek={};mRoomDangers.clear();mEndRaise=mEndRounds=0;mHunt={};mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
+    mCast={};mSeek={};if(mDragon.bow!=DragonHunt::Bow::Rest)core::attack::releaseUse();mDragon={};mBreath.clear();mRoomDangers.clear();mEndRaise=mEndRounds=0;mHunt={};mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
     if(mBlazes.active){core::attack::release();core::attack::keyUp();}
     mBlazes={};mFort.reset();mCloserFort=false;mNoFort=0;mBadForts.clear();mFlight.reset();
     resetStationRecovery();
@@ -2133,7 +2148,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     if(step.action=="have"){
         mSupplySession.clear();
         if(item=="end_prep"&&std::exchange(mOnward,false)){queueCommand("stronghold");return {"End supplies ready; on to the stronghold"};}
-        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use stronghold to find and open the End portal, then enterend; dragon fight is not automated"};
+        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use stronghold to find and open the End portal, then enterend and dragon exit; beatgame does all of it"};
         if(item=="netherite_prep")return {"V28 netherite upgrade materials ready, including upgrade template", "Apply diamond gear + template + ingot at smithing table manually"};
         if(item=="food")return {"V28 cooked food reserve ready: "+std::to_string(n)};
         if(item=="nether_prep")return {"V28 Nether supplies ready, including a cooked meat reserve", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};
@@ -2747,8 +2762,13 @@ std::vector<combat::Threat> Bot::threats(sdk::Player* player){
     // Piglins leave anyone wearing gold alone.
     if(std::any_of(mVerifiedArmor.begin(),mVerifiedArmor.end(),[](const auto& a){return a.second>0&&a.first.starts_with("golden_");}))spare(combat::kPiglin);
     const auto isTame=[&](void* actor){return std::find(tame.begin(),tame.end(),actor)!=tame.end();};
-    const bool accused=mStruck>0&&std::none_of(bodies.begin(),bodies.end(),[&](const auto& b){return !isTame(b.first)&&beside(b.first);});
+    // In the End the dragon strikes as well: there it takes one that stays at the player's side.
+    const bool dragonfight=mV20Wait&&mV20Wait->action=="dragon"&&!awayFromDragon(player);
+    if(dragonfight)mDragon.crowded=std::any_of(tame.begin(),tame.end(),beside)?mDragon.crowded+4:0;
+    const bool accused=mStruck>0&&(!dragonfight||mDragon.crowded>40)&&std::none_of(bodies.begin(),bodies.end(),[&](const auto& b){return !isTame(b.first)&&beside(b.first);});
     std::erase_if(bodies,[&](const auto& b){return isTame(b.first)&&!(accused&&beside(b.first));});
+    if(player->dimension()&&player->dimension()->id()==2)if(const sdk::NearbyActors actors(player,far,dragon::kDragon);valid(actors)) // Not one for the usual fight.
+        for(auto it=actors.begin;it!=actors.end;++it)std::erase_if(bodies,[&](const auto& b){return b.first==it->mActor;});
     std::vector<void*> blazes;
     if(const sdk::NearbyActors actors(player,fire,combat::kBlaze);valid(actors))for(auto it=actors.begin;it!=actors.end;++it)blazes.push_back(it->mActor);
     const auto isBlaze=[&](void* actor){return std::find(blazes.begin(),blazes.end(),actor)!=blazes.end();};
@@ -3679,7 +3699,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     const auto here=standingBlock(player);
     std::optional<combat::Step> step;
     const bool far=target->range>combat::kReach+.2f; // or in a hole, however near it looks from above
-    const bool careful=(player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&(mV20Wait->action=="cast"||mV20Wait->item=="end_portal")); // Lava and long drops all over.
+    const bool careful=(player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||mV20Wait->item=="end_portal")); // Lava and long drops all over.
     // The portal room has open lava, and silverfish push: back to where no blow ends in it, and let them come.
     if(room&&!target->shoots&&combat::exposed(World::get(),here)){
         if(const auto way=combat::nearest(World::get(),here,400,[&](const BlockPos& cell){return !combat::exposed(World::get(),cell);}))step=way->first;
@@ -4207,7 +4227,7 @@ bool Bot::tickEndPortal(sdk::Player* player){
     if(mEndEntering&&dimension){
         const auto transition=netherportal::transition(mPortalDeparture,dimension->id(),2);
         if(transition==netherportal::Transition::Unexpected)return fail("unexpected destination dimension");
-        if(transition==netherportal::Transition::Arrived){stop();log("End portal destination dimension verified");return true;}
+        if(transition==netherportal::Transition::Arrived){stop();log("End portal destination dimension verified");if(mBeat)queueCommand("dragon exit");else log("dragon starts the fight");return true;}
     }
     if(!core::attack::gameplay()){core::attack::releaseUse();return true;}
     if(++mEndTotal>7200)return fail("operation timeout");
@@ -4231,7 +4251,19 @@ bool Bot::tickEndPortal(sdk::Player* player){
     if(!endportal::ring(world,*mEndCenter))return fail("frame ring changed");
     if(endportal::active(world,*mEndCenter)){
         core::attack::releaseUse();
-        if(!mEndEnter){stop();log("End portal activation verified: all nine portal blocks observed");log("The End portal is open. Get ready for the dragon; enterend goes through");return true;}
+        if(!mEndEnter){stop();log("End portal activation verified: all nine portal blocks observed");log("The End portal is open. Get ready for the dragon; enterend goes through");
+            if(mBeat){
+                std::string error,missing;
+                if(refreshV13(player,error)){
+                    const auto& stock=mV13Inventory.stock;int meals=0,sword=0;
+                    for(const auto& [id,count]:stock)if(count>0){if(v12::cookedMeat(id))meals+=count;sword=std::max(sword,v12::tier(id,"sword"));}
+                    const auto lack=[&](bool good,const char* what){if(!good)missing+=(missing.empty()?"":", ")+std::string(what);};
+                    lack(v12::quantity(stock,"bow")>0,"a bow");lack(v12::quantity(stock,"arrow")>=24,"24 arrows");lack(sword>0,"a sword");lack(meals>=5,"5 cooked meals");lack(v21::buildingStock(stock)>=32,"32 blocks");
+                }
+                if(missing.empty())queueCommand("enterend");
+                else{mBeat=false;log("Before the dragon you still need "+missing+"; then enterend and dragon exit");}
+            }
+            return true;}
         const auto feet=standingBlock(player);
         auto frame=*std::min_element(mEndFrames.begin(),mEndFrames.end(),[&](auto a,auto b){return distSq(a,feet)<distSq(b,feet);});
         if(mTower.left>0||mEndRaise>0){raiseAtPortal(player);return true;}
@@ -4846,7 +4878,7 @@ bool Bot::tickCast(sdk::Player* player){
 // ----- Stronghold -----
 
 static constexpr int kSeekPatience=72000; // an hour
-bool Bot::roaming()const{return mV20Wait&&(mV20Wait->action=="hunt"||mV20Wait->action=="cast"||mV20Wait->action=="seek");}
+bool Bot::roaming()const{return mV20Wait&&(mV20Wait->action=="hunt"||mV20Wait->action=="cast"||mV20Wait->action=="seek"||mV20Wait->action=="dragon");}
 bool Bot::pauseSeek(const std::string& why){stop();log("Stronghold paused: "+why);return true;}
 void Bot::beginSeekLeg(sdk::Player* player,const Goal& goal,Seek::Leg leg){
     if(mCast.digging)core::attack::release();
@@ -5157,7 +5189,7 @@ void Bot::endHuntLeg(sdk::Player* player){
     mRouteFailures=0;mV14EdgeDest.reset();mV14RouteDig=false;mDirectBreakTarget.reset();
 }
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
-    if(recoverCastRoute(player,reason)||recoverSeekRoute(player,reason))return true;
+    if(recoverCastRoute(player,reason)||recoverSeekRoute(player,reason)||recoverDragonRoute(player,reason))return true;
     if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt")return false;
     // Many a blaze hovers where nobody can walk to. That says nothing about the rest: on to the fortress.
     if(mHunt.leg==Hunt::Leg::Prey&&mV20Wait->item=="blaze_rod")mHunt.apart=mHunt.clock+600;
@@ -5174,6 +5206,7 @@ bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
 bool Bot::tickHuntLeg(sdk::Player* player){
     if(mV20Wait&&mV20Wait->action=="cast")return tickCastLeg(player);
     if(mV20Wait&&mV20Wait->action=="seek")return tickSeekLeg(player);
+    if(mV20Wait&&mV20Wait->action=="dragon")return tickDragonLeg(player);
     auto& hunt=mHunt;
     if(!mV20Wait||mV20Wait->action!="hunt"||!mGoal){endHuntLeg(player);return true;}
     const auto profile=huntProfile(player);
@@ -5471,7 +5504,7 @@ void Bot::tickV20Wait(sdk::Player* player){
         }
         if(result!=1)return;
     }
-    if(tickCast(player)||tickSeek(player))return;
+    if(tickCast(player)||tickSeek(player)||tickDragon(player))return;
     if(tickV28Hunt(player))return;
     if(tickV22Smelt(player))return;
     if(mV20Wait&&mV20Wait->action=="smelt"&&mV22Phase<0)return;
@@ -5973,6 +6006,334 @@ void Bot::tickEndRingSurvey(sdk::Player* player,int dimension){
     }
 }
 
+// ----- The dragon -----
+// First the crystals that heal it, shot from the ground; those in cages stay. Then
+// arrows while it flies, and the sword from below whenever it sits on the portal.
+static constexpr int kDragonPatience=72000; // an hour
+bool Bot::awayFromDragon(sdk::Player* player)const{
+    const auto me=feetPosition(player->position());
+    if(inBreath(me,dragon::kBreath))return false;
+    if(!mDragon.body)return true;
+    const float far=dragon::apart(me,mDragon.body->x,mDragon.body->z);
+    return mDragon.still>=8?far<4.f||far>9.5f:far>9.5f; // Neither its head nor its wings are down there.
+}
+bool Bot::pauseDragon(const std::string& why){stop();log("Dragon paused: "+why);return true;}
+int Bot::inHand(const std::string& item){
+    for(int i=0;i<9;++i)if(mV12Hotbar[std::size_t(i)]==item)return i+1;
+    if(v12::quantity(mV13Inventory.stock,item)<1)return -1;
+    mInventoryRequired=item;mEquippingArmor=false;mV37HotbarPhase=0;return 0;
+}
+void Bot::lowerBow(){
+    if(mDragon.bow!=DragonHunt::Bow::Rest)core::attack::releaseUse();
+    mDragon.bow=DragonHunt::Bow::Rest;mDragon.draw=0;
+}
+Bot::Volley Bot::shootAt(sdk::Player* player,sdk::Vec2 look,float within){
+    auto& d=mDragon;using Bow=DragonHunt::Bow;
+    const int slot=inHand("bow");
+    if(slot<=0){lowerBow();return slot?Volley::Unable:Volley::Busy;}
+    mExecutor.pause(player);
+    if(d.bow==Bow::Rest){
+        if(!holdBlaze(slot))return Volley::Busy;
+        if(!core::attack::pressUse())return Volley::Unable;
+        d.bow=Bow::Draw;d.draw=0;
+    }
+    const auto rotation=player->rotation();
+    const auto off=AimController::error(look,rotation);
+    if(d.draw>90)within=std::max(within,1.3f); // As close as this phone gets.
+    if(++d.draw>=dragon::kDraw&&std::abs(off.x)<=within&&std::abs(off.y)<=within){lowerBow();return Volley::Shot;}
+    if(d.draw>200){lowerBow();return Volley::Unable;}
+    const auto step=mV21CombatAim.tick(rotation,look,within*.6f);
+    if(step.state==AimController::State::Failed)mV21CombatAim=AimController{};
+    else if(step.state==AimController::State::Aligned)mV21CombatAim.resetTarget();
+    if((step.delta.x||step.delta.y)&&core::actions.applyTurnDelta)core::actions.applyTurnDelta(player,step.delta);
+    return Volley::Busy;
+}
+void Bot::watchDragon(sdk::Player* player){
+    auto& d=mDragon;const auto& world=World::get();const auto me=feetPosition(player->position());
+    if(std::exchange(d.watched,mTicks)==mTicks)return;
+    ++d.clock;if(d.unseen<1000000)++d.unseen;
+    if(!sdk::nearbyAvailable())return;
+    const auto each=[&](float range,int type,auto visit){
+        const sdk::NearbyActors actors(player,{range,range,range},type);
+        if(!actors.begin||actors.end<actors.begin||actors.end-actors.begin>256)return false;
+        for(auto it=actors.begin;it!=actors.end;++it)if(it->mActor)if(const auto at=static_cast<sdk::Actor*>(it->mActor)->position();usablePlayerPosition(at))visit(at);
+        return true;
+    };
+    std::optional<sdk::Vec3> body;
+    each(110.f,dragon::kDragon,[&](const sdk::Vec3& at){if(!body)body=at;});
+    if(body){
+        if(d.body&&d.unseen<=2){
+            const sdk::Vec3 v{body->x-d.body->x,body->y-d.body->y,body->z-d.body->z};
+            d.speed={d.speed.x*.6f+v.x*.4f,d.speed.y*.6f+v.y*.4f,d.speed.z*.6f+v.z*.4f};
+            d.still=std::hypot(v.x,v.y,v.z)<.08f?d.still+1:0;
+        }else{d.speed={};d.still=0;}
+        d.body=body;d.unseen=0;d.met=true;
+    }else if(d.unseen>20){d.body.reset();d.still=0;}
+    std::vector<sdk::Vec3> balls;
+    each(48.f,dragon::kBall,[&](const sdk::Vec3& at){balls.push_back(at);});
+    if(d.clock%20==0||!balls.empty())mBreath.clear();
+    for(const auto& ball:balls){
+        std::optional<sdk::Vec3> before;float least=2.5f;
+        for(const auto& old:d.balls)if(const float far=std::hypot(old.x-ball.x,old.y-ball.y,old.z-ball.z);far<least){least=far;before=old;}
+        mBreath.push_back(dragon::impact(ball,before,me));
+    }
+    d.balls=std::move(balls);
+    if(d.body){
+        const bool low=dragon::apart(*d.body,.5f,.5f)<24.f&&d.body->y<(d.top?float(*d.top):66.f)+12.f;
+        const sdk::Vec3 to{me.x-d.body->x,me.y-d.body->y,me.z-d.body->z};const float far=std::hypot(to.x,to.y,to.z);
+        const bool coming=far<60.f&&(to.x*d.speed.x+to.y*d.speed.y+to.z*d.speed.z)>.85f*far*std::hypot(d.speed.x,d.speed.y,d.speed.z)&&d.speed.y<-.2f;
+        d.calm=low||coming?0:d.calm+1;
+    }else d.calm=1000;
+    if(d.clock%4==0){d.clouds.clear();each(26.f,dragon::kCloud,[&](const sdk::Vec3& at){d.clouds.push_back(at);});}
+    if(d.clock%10==0){
+        std::vector<sdk::Vec3> now;
+        if(each(110.f,dragon::kCrystal,[&](const sdk::Vec3& at){now.push_back(at);})||d.unseen==0){
+            const auto same=[](const sdk::Vec3& a,const sdk::Vec3& b){return dragon::apart(a,b.x,b.z)<2.f;};
+            for(auto& p:d.pillars)if(!p.caged)p.caged=dragon::caged(world,p.at);
+            const auto gone=std::erase_if(d.pillars,[&](const auto& p){return dragon::apart(me,p.at.x,p.at.z)<62.f&&std::none_of(now.begin(),now.end(),[&](const auto& at){return same(at,p.at);});});
+            for(const auto& at:now)if(std::none_of(d.pillars.begin(),d.pillars.end(),[&](const auto& p){return same(at,p.at);}))d.pillars.push_back({at,0,0,dragon::caged(world,at),false});
+            if(gone)log("Dragon: crystal destroyed, "+std::to_string(d.pillars.size())+" left");
+        }
+    }
+    if(!d.top&&d.clock%20==0&&dragon::apart(me,0,0)<72.f)
+        for(int y=100;y>40;--y)if(terrain14::name(world,{0,y,0})=="bedrock"&&terrain14::name(world,{0,y-1,0})=="bedrock"){d.top=y;break;}
+}
+bool Bot::inBreath(const sdk::Vec3& at,float reach)const{return dragon::breathed(mDragon.clouds,at,reach)||dragon::breathed(mBreath,at,reach);}
+bool Bot::guardDragon(sdk::Player* player){
+    if(!mV20Wait||mV20Wait->action!="dragon"||!player->dimension()||player->dimension()->id()!=2||!core::attack::gameplay()||
+       !World::get().refresh(player->dimension()->blockSource()))return false;
+    watchDragon(player);
+    const auto me=feetPosition(player->position());
+    const auto here=standingBlock(player);const auto& hole=mDragon.hole;
+    if(!inBreath(me,mDragon.still>8?5.6f:dragon::kBreath)||(hole&&here.x==hole->x&&here.z==hole->z&&here.y<=hole->y+1)){mDragon.escape.reset();return false;}
+    return leaveBreath(player);
+}
+// Out of its breath before anything else, and away from where a ball of it will land.
+bool Bot::leaveBreath(sdk::Player* player){
+    auto& d=mDragon;const auto me=feetPosition(player->position());
+    if(!inBreath(me,d.still>8?5.6f:dragon::kBreath))return false;
+    const auto& world=World::get();
+    const auto here=standingBlock(player);std::optional<combat::Way> way;
+    if(d.escape&&*d.escape!=here&&!inBreath(sdk::blockCenter(*d.escape),dragon::kBreath+.3f))way=combat::nearest(world,here,1500,[&](const BlockPos& p){return p==*d.escape;});
+    if(!way)way=combat::nearest(world,here,1500,[&](const BlockPos& p){return !inBreath(sdk::blockCenter(p),dragon::kBreath+.6f);});
+    if(!way)return healInHole(player); // In a pit, its own half-dug hole for one: out of reach downwards.
+    d.escape=way->end;d.hole.reset();
+    if(!mEatItem.empty()){core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;mV12Selected=false;}
+    if(mV21Place)resetV21Place();
+    if(mHuntTravelling)endHuntLeg(player);
+    if(mV21Combat)resetV21Combat();
+    lowerBow();mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump,!way->first.jump);return true;
+}
+void Bot::beginDragonLeg(sdk::Player* player,const Goal& goal,DragonHunt::Leg leg){lowerBow();mDragon.leg=leg;beginHuntLeg(player,goal,Hunt::Leg::Search);}
+bool Bot::tickDragonLeg(sdk::Player* player){
+    auto& d=mDragon;auto& leg=mHunt;using Leg=DragonHunt::Leg;
+    if(!mGoal){endHuntLeg(player);return true;}
+    if(d.clock>kDragonPatience)return pauseDragon("it takes too long; use dragon to go on");
+    watchDragon(player);
+    const bool sitting=d.still>=8&&d.body&&dragon::apart(*d.body,.5f,.5f)<4.f;
+    if(d.leg!=Leg::Island&&(inBreath(feetPosition(player->position()),dragon::kBreath)||(sitting?d.leg!=Leg::Spot&&d.leg!=Leg::Under:d.leg==Leg::Under))){endHuntLeg(player);return true;}
+    if(d.leg!=Leg::Exit&&!mDirectBreakTarget&&!mV21Place&&mayCharge(player)&&terrain14::name(World::get(),{standingBlock(player).x,standingBlock(player).y-1,standingBlock(player).z})=="end_stone"){endHuntLeg(player);return true;}
+    if(++leg.legTicks%10||mDirectBreakTarget||mV21Place||mV21Combat||mV26LandingWait>0)return false;
+    if(d.leg!=Leg::Exit&&healthLost(player)>=10&&!d.resting){endHuntLeg(player);return true;}
+    const double left=mGoal->heuristic(standingBlock(player));
+    if(leg.legTicks==10||left<leg.nearest-1){leg.nearest=left;leg.stall=0;}
+    else if(++leg.stall>40)return recoverDragonRoute(player,"not getting closer");
+    return false;
+}
+bool Bot::recoverDragonRoute(sdk::Player* player,const std::string& reason){
+    if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="dragon"||!mGoal)return false;
+    auto& d=mDragon;core::attack::release();resetV21Place();endHuntLeg(player);
+    if(d.leg==DragonHunt::Leg::Spot&&d.spot){d.bad.push_back(*d.spot);d.spot.reset();d.columns.clear();}
+    if(++d.failures>30)return pauseDragon("no way on from here, "+reason+"; walk towards the middle of the island and use dragon again");
+    log("Dragon: another way, "+reason);return true;
+}
+// From below, where its breath does not reach.
+bool Bot::strikeDragon(sdk::Player* player){
+    auto& d=mDragon;const auto& world=World::get();const auto here=standingBlock(player);const auto eye=eyePosition(player->position());
+    lowerBow();
+    // Close to the middle: its head and its breath reach whoever stands farther out. Best in the basin
+    // of the portal, whose rim holds against the push of the wings.
+    const auto basin=[&](const BlockPos& p){return p.y<=*d.top-3&&dragon::apart(sdk::blockCenter(p),.5f,.5f)<2.4f&&combat::standable(world,p)&&dragon::reaches(combat::eyeIn(p),*d.body);};
+    bool deep=false;
+    for(int x=-2;x<=2&&!deep;++x)for(int z=-2;z<=2&&!deep;++z)deep=basin({x,*d.top-3,z});
+    const auto good=[&](const BlockPos& p){return (deep?basin(p):dragon::apart(sdk::blockCenter(p),d.body->x,d.body->z)<3.4f)&&dragon::reaches(combat::eyeIn(p),*d.body)&&!dragon::breathed(d.clouds,sdk::blockCenter(p),5.6f);};
+    const auto look=AimController::angles(eye,dragon::belly(eye,*d.body));
+    const bool reach=dragon::reaches(eye,*d.body);
+    int sword=v12::choose(mV12Hotbar,{"sword",1});
+    if(sword<1)for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::tier(id,"sword")>0){inHand(id);return true;}
+    if(sword<1)sword=std::max(1,v12::choose(mV12Hotbar,{"axe",1}));
+    const bool armed=holdBlaze(sword);const auto off=faceAngles(player,look);
+    if(armed&&reach&&!d.stroke&&std::abs(off.x)<9.f&&std::abs(off.y)<9.f&&core::attack::press()){d.pressed=true;d.stroke=combat::kSwing;++d.swing;}
+    if(good(here)){mExecutor.steer(player,sdk::blockCenter(here),false);return true;}
+    if(const auto way=combat::nearest(world,here,2500,good,[&](const BlockPos& p){return dragon::breathed(d.clouds,sdk::blockCenter(p),5.4f);})){mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump,!way->first.jump&&!reach);return true;}
+    std::vector<BlockPos> under;
+    for(int x=-4;x<=4;++x)for(int z=-4;z<=4;++z)for(int y=*d.top-4;y<=*d.top;++y)if(const BlockPos p{x,y,z};combat::standable(world,p)&&good(p))under.push_back(p);
+    if(!under.empty()&&!reach){const auto first=under.front();beginDragonLeg(player,Goal::any(first,std::move(under)),DragonHunt::Leg::Under);return true;}
+    mExecutor.pause(player);return reach;
+}
+// It charges at whoever stays away while it sits. Near the edge of the island that is the end.
+bool Bot::mayCharge(sdk::Player* player)const{
+    const auto& d=mDragon;const auto me=feetPosition(player->position());
+    if(!d.body||dragon::apart(me,.5f,.5f)<56.f)return false;
+    return d.calm<60;
+}
+// Its breath lies on the ground, and it cannot see into a hole three deep.
+bool Bot::healInHole(sdk::Player* player){
+    auto& d=mDragon;const auto& world=World::get();const auto here=standingBlock(player);const auto me=feetPosition(player->position());
+    if(!d.hole){
+        // From where the body would come to rest, and only as deep as is missing.
+        BlockPos at=here;while(at.y>here.y-6&&world.canWalkThrough({at.x,at.y-1,at.z}))--at.y;
+        const auto closed=[&](int y){
+            for(const auto& [x,z]:{std::pair{1,0},{-1,0},{0,1},{0,-1}})if(world.canWalkThrough({at.x+x,y,at.z+z}))return false;
+            return true;
+        };
+        int more=3;while(more>0&&closed(at.y+3-more))--more;
+        for(int down=1;down<=more+2;++down)if(!terrain14::fullSupport26(world,{at.x,at.y-down,at.z})||(down<=more&&terrain14::name(world,{at.x,at.y-down,at.z})!="end_stone"))return false;
+        lowerBow();d.hole=BlockPos{at.x,at.y-more,at.z};mCast.dug.reset();mCast.digging=false;
+    }
+    const auto& hole=*d.hole;
+    const auto let=[&]{if(mCast.digging)core::attack::release();mCast.digging=false;};
+    if(here.x!=hole.x||here.z!=hole.z||here.y>hole.y+7){let();d.hole.reset();return false;}
+    if(here.y<=hole.y){let();mExecutor.pause(player);return true;}
+    if(std::hypot(me.x-hole.x-.5f,me.z-hole.z-.5f)>.16f&&!mCast.digging){mExecutor.steer(player,sdk::blockCenter(hole),false);return true;}
+    if(world.canWalkThrough({hole.x,here.y-1,hole.z})){let();mExecutor.pause(player);return true;}
+    if(!digCell(player,{hole.x,here.y-1,hole.z})){d.hole.reset();return false;}
+    return true;
+}
+bool Bot::shootCrystals(sdk::Player* player){
+    auto& d=mDragon;const auto& world=World::get();const auto here=standingBlock(player);const auto me=feetPosition(player->position());
+    const auto open=[](const auto& p){return !p.caged&&!p.given;};
+    if(std::none_of(d.pillars.begin(),d.pillars.end(),open))return false;
+    const auto& stock=mV13Inventory.stock;
+    if(v12::quantity(stock,"bow")<1||v12::quantity(stock,"arrow")<1){
+        if(!std::exchange(d.told,true))log("Dragon: no bow or no arrows left, so the crystals stay");
+        return false;
+    }
+    auto target=d.pillars.end();
+    if(d.target)target=std::find_if(d.pillars.begin(),d.pillars.end(),[&](const auto& p){return open(p)&&dragon::apart(p.at,d.target->x,d.target->z)<2.f;});
+    if(target==d.pillars.end()){
+        float least=1e9f;
+        for(auto it=d.pillars.begin();it!=d.pillars.end();++it)if(open(*it))if(const float far=dragon::apart(me,it->at.x,it->at.z);far<least){least=far;target=it;}
+        lowerBow();d.target=target->at;d.spot.reset();d.columns.clear();d.searched=false;d.wait=0;
+    }
+    auto& p=*target;
+    if(d.wait>0){ // It is on its way.
+        mExecutor.pause(player);
+        if(--d.wait)return true;
+        if(++p.misses%9==0&&d.spot){d.bad.push_back(*d.spot);d.spot.reset();d.columns.clear();d.searched=false;if(++p.spots>=3){p.given=true;log("Dragon: that crystal cannot be hit from here; leaving it");}}
+        return true;
+    }
+    const auto shot=[&](const sdk::Vec3& eye)->std::optional<dragon::Shot>{
+        for(const float up:{.0f,.6f}){
+            auto to=dragon::heart(p.at);to.y+=up;
+            if(const auto s=dragon::aim(eye,to);s&&dragon::clear(world,eye,to,*s,1.2))return s;
+        }
+        return {};
+    };
+    if(d.spot&&dragon::breathed(d.clouds,sdk::blockCenter(*d.spot)))d.spot.reset();
+    if(!d.spot){
+        mExecutor.pause(player);lowerBow();
+        if(!d.searched){d.searched=true;d.columns=dragon::around(p.at,here);if(combat::standable(world,here))d.columns.insert(d.columns.begin(),here);std::reverse(d.columns.begin(),d.columns.end());}
+        for(int n=0;n<8&&!d.columns.empty();++n){
+            const auto c=d.columns.back();d.columns.pop_back();
+            const auto cell=c==here?std::optional(here):dragon::ground(world,c.x,c.z,d.top?*d.top-3:here.y);
+            if(!cell||dragon::apart(sdk::blockCenter(*cell),p.at.x,p.at.z)<16.f||combat::exposed(world,*cell)||dragon::breathed(d.clouds,sdk::blockCenter(*cell))||
+               std::any_of(d.bad.begin(),d.bad.end(),[&](const auto& b){return distSq(b,*cell)<=36;}))continue;
+            if(shot(combat::eyeIn(*cell))){d.spot=cell;d.searched=false;return true;}
+        }
+        if(d.columns.empty()){d.searched=false;p.given=true;log("Dragon: no place to shoot that crystal from; leaving it");}
+        return true;
+    }
+    if(here!=*d.spot){beginDragonLeg(player,{Goal::Type::Block,d.spot->x,d.spot->y,d.spot->z},DragonHunt::Leg::Spot);return true;}
+    const auto s=shot(eyePosition(player->position()));
+    if(!s){d.bad.push_back(*d.spot);d.spot.reset();return true;}
+    auto look=s->look;look.x-=dragon::correction(d.zero+p.misses);
+    switch(shootAt(player,look,.45f)){
+    case Volley::Shot:d.wait=dragon::kReload;break;
+    case Volley::Unable:if(++d.failures>30)return pauseDragon("the bow does not work here");break;
+    case Volley::Busy:break;
+    }
+    return true;
+}
+// Through the portal that opens when it is dead.
+bool Bot::leaveEnd(sdk::Player* player){
+    auto& d=mDragon;const auto& world=World::get();const auto here=standingBlock(player);
+    if(endExitStep(world,here)){
+        resetV20Wait();mV20Wait=v12::Need{"portal","end_exit",1,"end_portal"};mPortalDeparture=2;
+        log("The dragon is dead; going home");return true;
+    }
+    std::vector<BlockPos> rim;
+    for(int x=-4;x<=4;++x)for(int z=-4;z<=4;++z)for(int y=*d.top-4;y<=*d.top;++y)
+        if(const BlockPos p{x,y,z};combat::standable(world,p)&&endExitStep(world,p))rim.push_back(p);
+    if(rim.empty()){mExecutor.pause(player);if(++d.wait>400)return pauseDragon("the way home is blocked; clear the portal in the middle and step in");return true;}
+    const auto first=rim.front();beginDragonLeg(player,Goal::any(first,std::move(rim)),DragonHunt::Leg::Exit);return true;
+}
+bool Bot::tickDragon(sdk::Player* player){
+    if(!mV20Wait||mV20Wait->action!="dragon")return false;
+    using Leg=DragonHunt::Leg;
+    auto& d=mDragon;const auto& world=World::get();
+    if(mTicks!=d.seen+1){lowerBow();mBlazes.held=0;d.stroke=0;}
+    d.seen=mTicks;
+    if(d.pressed){core::attack::release();d.pressed=false;}
+    if(d.stroke>0)--d.stroke;
+    if(!player->dimension()||player->dimension()->id()!=2)return pauseDragon("it lives in the End; enterend goes there");
+    if(!core::attack::gameplay()){lowerBow();return true;}
+    if(!sdk::nearbyAvailable())return pauseDragon("it cannot be seen on this version of the game");
+    if(d.clock>kDragonPatience)return pauseDragon("it takes too long; use dragon to go on");
+    if(std::string error;d.clock%4==1&&!refreshV13(player,error))return true;
+    watchDragon(player);
+    const auto me=feetPosition(player->position());const auto here=standingBlock(player);const float middle=dragon::apart(me,.5f,.5f);
+    if(leaveBreath(player))return true;
+    if(mayCharge(player)&&(d.hiding||d.hole||healInHole(player))){
+        if(!std::exchange(d.hiding,true))log("Dragon: digging in until it flies again");
+        if(healInHole(player))return true;
+    }
+    if(std::exchange(d.hiding,false))d.hole.reset();
+    if(middle>74.f&&(!d.top||middle>86.f)){beginDragonLeg(player,{Goal::Type::NearXZ,0,0,0,68,{}},Leg::Island);return true;}
+    if(!d.top){if(middle>40.f)beginDragonLeg(player,{Goal::Type::NearXZ,0,0,0,30,{}},Leg::Home);else if(d.clock>1200)return pauseDragon("no portal in the middle of the island");else mExecutor.pause(player);return true;}
+    // Dead: the portal below it opens.
+    if(d.unseen>=80){
+        bool portal=false;
+        for(int x=-2;x<=2;++x)for(int z=-2;z<=2;++z)for(int y=*d.top-4;y<=*d.top;++y)portal=portal||terrain14::name(world,{x,y,z})=="end_portal";
+        if(portal){
+            if(d.exit)return leaveEnd(player);
+            const bool met=d.met;stop();
+            log(met?"The dragon is dead! dragon exit takes you home and ends the game":"The dragon here is already dead; dragon exit takes you home");return true;
+        }
+    }
+    const int lost=healthLost(player);
+    if(lost)mHealTicks=std::max(mHealTicks,200);
+    if(lost>=(d.still>=8||(d.body&&dragon::apart(*d.body,.5f,.5f)<16.f)?10:7)&&!d.resting){d.resting=true;log("Dragon: hurt; keeping away until healed");}
+
+    if(lost<=3&&std::exchange(d.resting,false)){d.hole.reset();log("Dragon: healed; going on");}
+    if(d.resting&&(d.hole||middle>14.f)&&healInHole(player))return true;
+    const bool low=d.body&&dragon::apart(*d.body,.5f,.5f)<4.f&&std::abs(d.body->y-float(*d.top+1))<6.f;
+    const bool sitting=low&&d.still>=8;
+    if(sitting&&d.still==8){++d.landings;log("Dragon: it has landed");}
+    const bool crystals=std::any_of(d.pillars.begin(),d.pillars.end(),[](const auto& p){return !p.caged&&!p.given;})&&v12::quantity(mV13Inventory.stock,"arrow")>0&&v12::quantity(mV13Inventory.stock,"bow")>0;
+    if(sitting&&(!d.resting||middle<5.5f)&&(!crystals||middle<14.f)&&strikeDragon(player))return true; // Right below it nothing reaches the player.
+    if(!d.resting&&shootCrystals(player))return true;
+    const bool landing=!crystals&&d.body&&!sitting&&dragon::apart(*d.body,.5f,.5f)<16.f&&d.body->y<float(*d.top+12)&&d.speed.y<.05f;
+    // Not under it when it lands, and near enough to be there soon.
+    const auto waiting=[&](const BlockPos& p){const float r=dragon::apart(sdk::blockCenter(p),.5f,.5f);return r>=(d.resting?20.f:landing?5.3f:11.f)&&r<=(d.resting?32.f:landing?7.f:19.f)&&!dragon::breathed(d.clouds,sdk::blockCenter(p),dragon::kBreath+1);};
+    if(middle>36.f){beginDragonLeg(player,{Goal::Type::NearXZ,0,0,0,d.resting?26:16,{}},Leg::Home);return true;}
+    if(!waiting(here))if(const auto way=combat::nearest(world,here,2500,waiting)){lowerBow();mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump,!way->first.jump);return true;}
+    else if(d.clock%40==0){beginDragonLeg(player,{Goal::Type::NearXZ,0,0,0,d.resting?26:15,{}},Leg::Home);return true;}
+    if(!d.resting&&d.body&&!low&&!landing&&d.speed.y>-2&&v12::quantity(mV13Inventory.stock,"arrow")>0&&v12::quantity(mV13Inventory.stock,"bow")>0){
+        const auto eye=eyePosition(player->position());
+        sdk::Vec3 to{d.body->x,d.body->y+2,d.body->z};std::optional<dragon::Shot> s;
+        for(int i=0;i<3;++i){
+            s=dragon::aim(eye,to);if(!s)break;
+            const float t=float(s->ticks+1);to={d.body->x+d.speed.x*t,d.body->y+2+d.speed.y*t,d.body->z+d.speed.z*t};
+        }
+        if(s&&dragon::apart(eye,to.x,to.z)<56.f&&dragon::apart(eye,to.x,to.z)>6.f&&(d.bow==DragonHunt::Bow::Rest||d.draw<dragon::kDraw||dragon::clear(world,eye,to,*s,3))){shootAt(player,s->look,1.6f);return true;}
+        if(d.bow!=DragonHunt::Bow::Rest&&++d.draw<160){mExecutor.pause(player);return true;}
+    }
+    lowerBow();mExecutor.pause(player);
+    if(player->rotation().x<30.f)faceAngles(player,{45.f,player->rotation().y});
+    return true;
+}
+
 bool Bot::tickCrystalAim(sdk::Player* player,int dimension){
     if(!mCrystalAimActive)return false;
     auto finish=[&](const char* reason){
@@ -6062,6 +6423,7 @@ void Bot::tickImpl(sdk::Player *player) {
             }
         }
         terrain14::throughFortress=dimension==1;
+        mExecutor.look(dimension==2?35.f:0.f);
         terrain14::throughStronghold=dimension==0&&mV20Wait&&mV20Wait->action=="seek";
         trackTrail(player);sampleLiquids(player);
         if(dimension>=0)mLastDimensionId=dimension;
@@ -6114,6 +6476,7 @@ void Bot::tickImpl(sdk::Player *player) {
     const bool canEat = player && (mMode!=Mode::Idle || (roaming() && !mSeek.thrown))
         && mBlazes.safe && !(mFort&&mFort->refuge&&!mFort->ready) && !mV26LandingWait && !mLiquidTicks && !mV12Slot && !mV12Fight && !mV12FightHeld
         && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos && !mTower.left && !inDeepWater(player);
+    if(player&&guardDragon(player))return;
     if(canEat && tickEating(player))return;
     if(!canEat && !mEatItem.empty()){
         core::attack::releaseUse();mEatItem.clear();mEatHeld=false;mEatTicks=0;mEatCooldown=20;

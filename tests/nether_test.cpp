@@ -254,6 +254,7 @@ void mealTests() {
     bag.slots[2].count = 64; bag.slots[3].count = 12;
     CHECK(v13::mealSpare(bag) == "netherrack"); // The smaller pile of blocks.
     bag.slots[3] = {"furnace", 1}; CHECK(v13::mealSpare(bag).empty()); // Nothing to spare.
+    { auto more = bag; more.slots[8] = more.slots[3] = {"cobblestone", 64}; CHECK(v13::mealSpare(more) == "cobblestone"); } // A second stack of the same.
     bag.slots[5] = {"oak_log", 9}; CHECK(v13::mealSpare(bag) == "oak_log");
     bag.slots[7] = {"poppy", 1}; CHECK(v13::mealSpare(bag) == "poppy");
 }

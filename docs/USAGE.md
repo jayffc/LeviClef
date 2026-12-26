@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.36-dev**.
+This guide describes the experimental development branch through **1.6.37-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -156,15 +156,17 @@ A diamond sword and gold boots are not required when all Nether ingredients are
 already covered. Hostile mobs must be enabled for relevant drops. What the bot does
 in the Nether is described in [The Nether since 1.6.34-dev](#the-nether-since-1634-dev).
 `!stronghold;` then finds the End portal and opens it, see
-[The stronghold since 1.6.36-dev](#the-stronghold-since-1636-dev). Nothing fights the dragon yet.
+[The stronghold since 1.6.36-dev](#the-stronghold-since-1636-dev),
+and `!dragon exit;` ends the game, see [The dragon since 1.6.37-dev](#the-dragon-since-1637-dev).
 The bot verifies a return portal before a Nether hunt. If a bounded pearl search
 runs out after securing blaze supplies, it can return and search in the Overworld.
 `!endprep status;` reports the kit and current/forecast step without restarting it.
 
 ### The stronghold since 1.6.36-dev
 
-`!beatgame;` does everything the bot can do towards the end of the game: the same
-as `!endprep;`, then `!stronghold;` by itself. After a pause `!resume;` goes on.
+`!beatgame;` (or `!zerar;`) does everything up to the end of the game: the same as
+`!endprep;`, then `!stronghold;`, then through the portal, the dragon and the way home.
+After a pause `!resume;` goes on; once the portal is open, use the single commands below.
 
 `!stronghold;` needs at least 13 Eyes of Ender (20 are better), a pickaxe and some
 building blocks; wear armor. The bot
@@ -176,12 +178,29 @@ building blocks; wear armor. The bot
 3. digs down to the portal room, breaks the silverfish spawner and fills the frames.
    Frames above its eyes it reaches from a small tower of its own blocks.
 
-It stops with "The End portal is open". Going through is your decision, because the
-way back leads past the dragon: `!enterend;` steps in.
+By itself it stops with "The End portal is open". Going through is your decision, because
+the way back leads past the dragon: `!enterend;` steps in.
 
 The bot digs through stronghold walls on the way. The room has open lava, and
 silverfish push, so stay close to the screen there. Not every stronghold has a portal;
 if the bot says so, go about a thousand blocks away and use `!stronghold;` again.
+
+### The dragon since 1.6.37-dev
+
+`!dragon;` works in the End only. Bring iron armor or better, a sword, a bow with 64
+arrows, a pickaxe, 16 cooked meals and about 128 building blocks. The bot
+
+1. bridges from the arrival platform to the island. **This is the most dangerous part:**
+   a charge of the dragon can throw the player into the void;
+2. shoots the crystals it can hit from the ground. The two behind iron bars stay and keep
+   healing the dragon a little, which only makes the fight longer;
+3. shoots at the dragon while it flies, and strikes from the basin of the exit portal
+   when it sits, where its breath and wings hardly reach;
+4. steps out of the breath, and digs itself into a hole to eat and heal when it is hurt.
+
+It looks at the ground while walking so as not to anger endermen. After the win it stays;
+`!dragon exit;` also walks into the exit portal, which shows the credits and ends the
+game. `!beatgame;` always does that. Close the credits yourself if they stay open.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;
@@ -208,6 +227,8 @@ Netherite is optional for beating the game.
 | `!endring;` | Survey loaded blocks for a complete End portal ring, without moving or digging |
 | `!activateend;` | Fill a nearby complete stronghold portal ring using owned eyes |
 | `!enterend;` | Activate if needed, then attempt entry |
+| `!dragon;` | In the End: destroy crystals, fight the dragon and stay there |
+| `!dragon exit;` | The same, then leave through the exit portal to the credits |
 | `!endscout;` | Report nearby loaded dragon and crystal observations once in the End; no combat |
 | `!endaim;` | Turn toward a clear crystal at 8 to 30 blocks; no shooting |
 | `!endaim bow;` | Aim along an approximate full-draw arrow arc; no shots or verified impacts |

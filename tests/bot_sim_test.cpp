@@ -528,7 +528,7 @@ void endKit(Game& g, int eyes = 20) {
     g.give("diamond_pickaxe"); g.give("iron_sword"); g.give("iron_shovel"); g.give("shield"); g.give("bow"); g.give("arrow", 64);
     g.armor = {{{"iron_helmet", 1}, {"iron_chestplate", 1}, {"iron_leggings", 1}, {"iron_boots", 1}}};
     if (eyes > 16) g.give("ender_eye", 16);
-    g.give("ender_eye", eyes > 16 ? eyes - 16 : eyes);
+    if (eyes) g.give("ender_eye", eyes > 16 ? eyes - 16 : eyes);
     for (int i = 0; i < 3; ++i) g.give("cobblestone", 64);
     g.give("cooked_beef", 32); g.give("torch", 32); g.give("iron_pickaxe");
 }
@@ -557,6 +557,27 @@ SCENARIO(beatgame_goes_on_to_the_stronghold) {
     g.command("beatgame");
     CHECK(g.run(60, [&] { return g.said("on to the stronghold"); }));
     CHECK(g.run(500, [&] { return g.said("The End portal is open"); }));
+    g.endSeed = 32; // And through it, past the dragon and home by the credits.
+    CHECK(g.run(60, [&] { return g.dimension == 2; }));
+    CHECK(g.run(1500, [&] { return g.won; }));
+    CHECK(g.run(30, [&] { return g.dimension == 0 && g.said("End exit: Overworld transition verified"); }));
+}
+static void intoEnd(Game& g, int seed) {
+    g.endSeed = seed; g.dimension = 2; g.monsters = false; g.buildEnd(); g.place(100.5, 49, .5); endKit(g, 0);
+}
+SCENARIO(dragon_falls_and_the_bot_stays) { // The exit is only taken when asked for.
+    intoEnd(g, 33);
+    g.command("dragon");
+    CHECK(g.run(1500, [&] { return g.dragon.phase == Dragon::Dead && g.said("The dragon is dead!"); }));
+    g.run(20, [] { return false; });
+    CHECK(g.dimension == 2 && !g.won);
+    g.command("dragon exit");
+    CHECK(g.run(120, [&] { return g.won; }));
+}
+SCENARIO(dragon_only_in_the_end) {
+    endKit(g);
+    g.command("dragon"); g.run(3, [] { return false; });
+    CHECK(g.dimension == 0 && !g.arrowsShot);
 }
 SCENARIO(portal_with_a_full_hotbar) { // The frame wants cobblestone, the way up earth, and only one of them had a place.
     g.give("diamond_pickaxe"); g.give("iron_sword"); g.give("iron_shovel"); g.give("flint_and_steel"); g.give("shield"); g.give("bucket");

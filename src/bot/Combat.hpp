@@ -180,7 +180,8 @@ struct Way { Step first; BlockPos end; int steps = 0; };
 template <class Accept, class Avoid>
 std::optional<Way> nearest(const World& world, BlockPos here, std::size_t limit, Accept accept, Avoid avoid) {
     // On the rim of a ledge the body is still up here, but over the cell below.
-    for (int i = 0; i < 3 && world.canWalkThrough({here.x, here.y - 1, here.z}); ++i) --here.y;
+    int drop = 0;
+    for (; drop < 3 && world.canWalkThrough({here.x, here.y - 1, here.z}); ++drop) --here.y;
     constexpr int kSide = 16, kUp = 7;
     std::vector<bool> seen((2 * kSide + 1) * (2 * kSide + 1) * (2 * kUp + 1));
     const auto fresh = [&](const BlockPos& p) {
@@ -195,7 +196,11 @@ std::optional<Way> nearest(const World& world, BlockPos here, std::size_t limit,
     fresh(here);
     for (std::size_t next = 0; next < queue.size() && next < limit; ++next) {
         const Way way = queue[next];
-        if (next && accept(way.end)) return way;
+        if (next && accept(way.end)) {
+            // Down first: a step to the side would lead back onto the ledge.
+            if (drop > 1) return Way{Step{here}, way.end, way.steps + 1};
+            return way;
+        }
         moves(world, way.end, 3, [&](const Step& s) {
             if (fresh(s.cell) && !avoid(s.cell)) queue.push_back({next ? way.first : s, s.cell, way.steps + 1});
         });

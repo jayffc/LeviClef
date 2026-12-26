@@ -312,7 +312,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
 
     if(Settings::get().getBool("v14LookWalk",true)&&core::actions.applyTurnDelta&&!mV14WalkAimFailed&&horizontal>.15f){
         const auto eye=eyePosition(player->position());
-        auto desired=AimController::angles(eye,{center.x,eye.y,center.z});
+        auto desired=AimController::angles(eye,{center.x,eye.y,center.z});desired.x=mGaze;
         auto turn=mV14WalkAim.tick(rotation,desired);
         if(turn.state==AimController::State::Failed)mV14WalkAimFailed=true;
         else if(turn.delta.x!=0||turn.delta.y!=0)core::actions.applyTurnDelta(player,turn.delta);

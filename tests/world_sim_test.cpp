@@ -46,6 +46,14 @@ const std::vector<Task> tasks{
     {"stronghold", {{"diamond_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"shield",1},{"bow",1},{"arrow",64},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
                     {"iron_boots",1},{"ender_eye",16},{"ender_eye",4},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"torch",32},{"iron_pickaxe",1}},
                    "stronghold", "", 0, 3600, "The End portal is open"},
+    // The End, from the platform until the credits.
+    {"dragon", {{"diamond_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"shield",1},{"bow",1},{"arrow",64},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
+                {"iron_boots",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",16},{"torch",32},{"iron_pickaxe",1}},
+               "dragon exit", "", 0, 3600, "End exit: Overworld transition verified"},
+    // The same where the game differs from what the bot expects: see below.
+    {"dragon_rough", {{"diamond_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"shield",1},{"bow",1},{"arrow",64},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
+                {"iron_boots",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",16},{"torch",32},{"iron_pickaxe",1}},
+               "dragon exit", "", 0, 3600, "End exit: Overworld transition verified"},
     {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 
@@ -78,20 +86,29 @@ Result run(const Task& task, unsigned seed, bool watch) {
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     nature::enter(g, seed, task.done);
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
-    if (!std::strcmp(task.name, "stronghold")) {
+    const bool dragon = !std::strncmp(task.name, "dragon", 6);
+    if (!std::strcmp(task.name, "dragon_rough")) {
+        const auto roll = [&](int salt, int n) { return int(nature::mix(seed + 500, salt, 0, 0) >> 8) % n; };
+        g.dragonWidth = roll(1, 2) ? 13 : 4; g.wings = roll(2, 3) * .5; g.inputLag = roll(3, 4); g.healthKnown = roll(4, 3) > 0;
+        g.breath = 3 + roll(5, 4); g.arrowFall = .045 + roll(6, 3) * .005; g.endermen = 10 + roll(7, 25);
+    }
+    if (dragon) {g.endSeed=seed;g.monsters=false;g.buildEnd();g.place(100.5,49,.5);}
+    if (!std::strcmp(task.name, "stronghold") || dragon) {
         for (auto& slot : g.slots) for (const auto& [end, n] : {std::pair{"_helmet", 0}, {"_chestplate", 1}, {"_leggings", 2}, {"_boots", 3}})
             if (slot.item.ends_with(end)) g.armor[std::size_t(n)] = std::exchange(slot, {});
+        if (!std::strcmp(task.name, "stronghold")) {
         const auto roll = [&](int salt) { return int(nature::mix(seed + 3000, salt, 0, 0) >> 8); };
         const double angle = roll(1) % 6283 / 1000., far = 300 + roll(2) % 400;
         const BlockPos c{int(std::cos(angle) * far), roll(3) % 40 - 5, int(std::sin(angle) * far)};
         buildStronghold(g, c, {c.x + roll(4) % 80 - 40, c.y, c.z - 15 - roll(5) % 30}, nature::mix(seed, 9, 9, 9) & nature::mix(seed, 8, 8, 8) & nature::mix(seed, 7, 7, 7) & 0xFFF);
+        }
     }
     std::string why;
     const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
     Plan plan = hut();
     try {
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) surroundings(g);

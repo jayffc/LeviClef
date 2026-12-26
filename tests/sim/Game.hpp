@@ -43,9 +43,19 @@ enum class Screen { None, Inventory, Table, Furnace, Other };
 
 enum Type { ItemType = 64, PlayerType = 319, Chicken = 4874, Cow = 4875, Pig = 4876, Sheep = 4877,
             Zombie = 199456, Skeleton = 1116962, Spider = 264995, Creeper = 2849, Enderman = 2854, ZombiePigman = 68388,
-            Blaze = 2859, WitherSkeleton = 1116976, SmallFireball = 4194398, Silverfish = 264999, EyeOfEnder = 70 };
+            Blaze = 2859, WitherSkeleton = 1116976, SmallFireball = 4194398, Silverfish = 264999, EyeOfEnder = 70,
+            EnderDragon = 2869, EnderCrystal = 71, PlayerArrow = 4194384, BreathCloud = 95, DragonFireball = 4194383 };
 
 struct Spawner { BlockPos at; int delay = 40; int type = Blaze; };
+
+struct Dragon {
+    enum Phase { Circling, Strafe, Charge, Approach, Scanning, Flaming, Dying, Dead } phase = Circling;
+    int clock = 0, breaths = 0, alone = 0;
+    double angle = 0, height = 80, facing = 0, taken = 0;
+    V target;
+    Entity* healer = nullptr;
+    bool sitting() const { return phase == Scanning || phase == Flaming; }
+};
 
 struct Furnace { Stack input, fuel, output; int burning = 0, cooking = 0; };
 
@@ -102,6 +112,16 @@ public:
     std::vector<Spawner> spawners;
     std::optional<BlockPos> stronghold;           // where Eyes of Ender fly to
     int eyesThrown = 0;
+    // The End, see End.inl.
+    unsigned endSeed = 1;
+    int endermen = 14;
+    double dragonWidth = 5, wings = .5;           // of the body a sword can hit; how hard the wings push
+    double arrowFall = .05, breath = 4;           // per tick; damage per second in its breath
+    BlockPos endPortal{};
+    Dragon dragon;
+    int arrowsShot = 0, arrowsLanded = 0, crystalsShot = 0, landings = 0, fireballs = 0, rammed = 0, stared = 0, dragonsKilled = 0;
+    bool won = false;
+    void buildEnd();
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
@@ -149,6 +169,13 @@ private:
     std::vector<V> fallen;                        // eyes that did not break
     void openEnd(BlockPos frame);
     void enterEnd();
+    void stepEnd();
+    void stepDragon(Entity& e);
+    void stepArrow(Entity& e);
+    void stepCloud(Entity& e);
+    void shootBow(int ticks);
+    void burst(const V& at, double power, const std::string& why);
+    int drawn = 0;                                // ticks the bow has been held
     void stepBlaze(Entity& e);
     void stepFireball(Entity& ball);
     BlockPos landing(int x, int z);

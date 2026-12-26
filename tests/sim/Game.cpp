@@ -302,7 +302,7 @@ bool Game::hurt(double amount, const std::string& why) {
         amount*=1-.04*points;
     }
     health-=amount; damage.push_back(why);
-    if (verbose) std::cout<<"  !! "<<amount<<" damage: "<<why<<" (health "<<health<<")\n";
+    if (verbose) std::cout<<"  !! "<<amount<<" damage: "<<why<<" (health "<<health<<", at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<")\n";
     return true;
 }
 
@@ -399,7 +399,7 @@ Game::Hit Game::look(double reach) {
             if (const auto t=enter(moved(b,{double(x),double(y),double(z)}),eye,dir);t&&t->first<=reach&&t->first<best.distance)
                 best={{x,y,z},t->second,t->first,nullptr,true};
     }
-    for (auto& e:entities) if (e->type!=ItemType&&e->health>0)
+    for (auto& e:entities) if (e->type!=ItemType&&e->type!=PlayerArrow&&e->type!=BreathCloud&&e->type!=DragonFireball&&e->health>0)
         if (const auto t=enter(boxOf(e->body),eye,dir);t&&t->first<=std::min(reach,3.)&&t->first<best.distance)
             best={{},-1,t->first,e.get(),false};
     return best;
@@ -542,9 +542,9 @@ void Game::stepHands() {
         if (hit.entity&&pressed&&hit.distance<=3) { // Monsters have to be closer than blocks.
             auto& e=*hit.entity;e.angry=true;
             if (e.age>=e.immune) {
-                e.immune=e.age+10;e.health-=damageOf(slots[selected].item);e.panic=60;exhaustion+=.1;
+                e.immune=e.age+10;const bool big=e.type==EnderDragon;const double blow=damageOf(slots[selected].item);e.health-=big?blow/4+1:blow;e.panic=60;exhaustion+=.1;
                 const double dx=e.body.at.x-body.at.x,dz=e.body.at.z-body.at.z,n=std::max(.01,std::hypot(dx,dz));
-                e.body.speed={dx/n*.4,.36,dz/n*.4};
+                if (!big) e.body.speed={dx/n*.4,.36,dz/n*.4};
             }
         }
         static constexpr int beside[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
@@ -563,6 +563,8 @@ void Game::stepHands() {
             }
         } else {digging.reset();progress=0;}
     } else {digging.reset();progress=0;}
+    if (use&&slots[selected].item=="bow"&&count("arrow")>0) {++drawn;return;}
+    if (drawn) {if (slots[selected].item=="bow") shootBow(drawn);drawn=0;}
     if (used||use) {
         const auto& food=slots[selected];
         const auto hit=look(5);
@@ -667,6 +669,7 @@ void Game::stepEntities() {
     std::vector<std::pair<V,Stack>> loot;
     for (std::size_t i=0;i<entities.size();++i) {
         auto& e=*entities[i];auto& b=e.body;
+        if (e.type==EnderDragon||e.type==EnderCrystal||e.type==PlayerArrow||e.type==BreathCloud||e.type==DragonFireball) {e.location={float(b.at.x),float(b.at.y),float(b.at.z)};continue;}
         if (std::hypot(b.at.x-body.at.x,b.at.z-body.at.z)>54) continue; // Not simulated.
         ++e.age;if (e.cooldown>0) --e.cooldown;if (e.panic>0) --e.panic;
         if (e.type==SmallFireball) {stepFireball(e);continue;}
@@ -728,7 +731,7 @@ void Game::stepEntities() {
         }
         e.location={float(b.at.x),float(b.at.y),float(b.at.z)};
     }
-    std::erase_if(entities,[](auto& e){return e->health<=0;});
+    std::erase_if(entities,[&](auto& e){return e->health<=0&&(e->type!=EnderDragon||dragon.phase==Dragon::Dead);});
     for (const auto& at:std::exchange(fallen,{})) drop(at,{"ender_eye",1});
     for (auto& [at,stack]:loot) drop({at.x,at.y+.3,at.z},stack);
 }
@@ -814,11 +817,9 @@ void Game::openEnd(BlockPos frame) {
     }
 }
 void Game::enterEnd() {
-    chunks.clear();populate=nullptr;entities.clear();updates.clear();fires.clear();levels.clear();spawners.clear();digging.reset();
-    generate=[](Chunk& c,int,int) {for (int x=0;x<16;++x) for (int z=0;z<16;++z) for (int y=30;y<49;++y) cell(c,x,y,z)=id("end_stone");};
-    dimension=2;std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId,&dimension,sizeof(dimension));
-    place(100.5,49,.5);screen=Screen::Other;loading=40;
+    buildEnd();place(100.5,49,.5);screen=Screen::Other;loading=40;
 }
+#include "End.inl"
 // The Nether: who appears depends on the ground, and spawners make blazes.
 void Game::stepNether() {
     if (tick%200==0) std::erase_if(entities,[&](auto& e){
@@ -884,7 +885,7 @@ void Game::step() {
         slowest=spent;
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
     }
-    stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepWorld();
+    stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepEnd();stepWorld();
     if (loading&&!--loading) screen=Screen::None;
     if (!touches(body,[](auto& n){return n=="portal";})) inPortal=0; // Out of it once, then it works again.
     else if (inPortal>=0&&++inPortal>=80) travel();

@@ -87,12 +87,12 @@ inline std::string hotbarSpare(const Snapshot& s,std::string_view keep={}){
 // the last blocks to build with. Empty when there is no such thing.
 inline std::string mealSpare(const Snapshot& s){
  const auto block=[](const std::string& i){return i=="cobblestone"||i=="cobbled_deepslate"||i=="stone"||i=="dirt"||i=="netherrack"||i=="blackstone"||v12::woodPlanks(i);};
- int most=-1;std::string wood,spare;
+ int most=-1;std::string wood,spare,again; // The last: one more stack of the blocks that stay.
  for(int i=0;i<9&&i<s.size;++i)if(s.slots[i].count>0&&block(s.slots[i].item)&&(most<0||s.slots[i].count>s.slots[most].count))most=i;
  for(int i=0;i<9&&i<s.size;++i){
   const auto& item=s.slots[i].item;
   if(s.slots[i].count<=0||item.empty()||i==most)continue;
-  if(block(item)){if(item!=s.slots[most].item)spare=item;continue;}
+  if(block(item)){(item!=s.slots[most].item?spare:again)=item;continue;}
   if(v12::woodLog(item)||item=="stick"){wood=item;continue;}
   bool tool=false;for(auto kind:{"pickaxe","sword","axe","shovel","hoe"})tool|=v12::tier(item,kind)>0;
   if(tool||v12::rawMeat(item)||v12::cookedMeat(item)||item=="bread"||item=="baked_potato"||item=="golden_apple"||item=="crafting_table"||item=="furnace"||
@@ -100,7 +100,7 @@ inline std::string mealSpare(const Snapshot& s){
      item=="coal"||item=="charcoal"||item=="ender_pearl"||item=="ender_eye"||item.starts_with("blaze_"))continue;
   return item;
  }
- return !spare.empty()?spare:wood;
+ return !spare.empty()?spare:!wood.empty()?wood:again;
 }
 inline bool conserved(const v12::Stock& before,const v12::Stock& after){
  for(const auto& [item,count]:before)if(v12::quantity(after,item)<count)return false;

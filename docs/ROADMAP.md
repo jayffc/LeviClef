@@ -33,7 +33,8 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 30 | The stronghold has to be found by hand | Combine the `strongeye` steps into one search, dig to the room, fill the frames | Done in 1.6.36 |
 | 31 | The portal takes 10 obsidian, and the bot only looks for ready-made ones | Carry lava to a hole beside a water source and mine it there, away from the lava | Done in 1.6.35 |
 | 32 | A full bag stopped the task until the player made room | Throw junk away in good time, also from the rest of the bag | Done in 1.6.35 |
-| 33 | Nothing fights the dragon | Add the End, crystals and the dragon to the simulated game first | Open |
+| 33 | Nothing fights the dragon | Add the End, crystals and the dragon to the simulated game first | Done in 1.6.37: 34 of 36 simulated worlds |
+| 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Look it up in the attribute list where hunger is, and go by an estimate where that fails | Done in 1.6.34; the reading itself needs a device check |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |

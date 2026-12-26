@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.36-dev**.
+This document describes the experimental development branch through **1.6.37-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -320,7 +320,7 @@ the Nether does not prevent checking a later feature in a separate world copy.
 
 If a step fails, save the final HUD caption and the matching timestamp from
 `data/diagnostics/events.jsonl`. These checks do not certify an unattended
-new-world run. Fortress navigation, the actual dragon fight, and end-to-end
+new-world run. Fortress navigation, the dragon fight on a device, and end-to-end
 device validation remain open.
 
 ## End-prep progression smoke test (Android)
@@ -613,6 +613,31 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.37-dev the dragon
+
+The simulated game now has the End: the island, ten pillars with crystals (two of them
+caged), endermen that mind being looked at, and a dragon that circles, spits, charges,
+lands, breathes and pushes. Sizes, health and damage come from the published game data;
+how long it sits, whom it charges at and how hard it pushes are assumed.
+
+| Task in unseen worlds, iron armor and 64 arrows | Result |
+|---|---|
+| `dragon exit` from the arrival platform to the credits | 34 of 36 worlds, 6 minutes on average |
+| The same when the game differs: other width, push, lag, breath, arrows, more endermen, health sometimes unknown | 17 of 24 worlds |
+
+Both failures of the first row are on the bridge to the island, within half a minute. One
+scenario goes from the finished End supplies through stronghold and dragon to the credits
+with a single `beatgame`; no run has gone there from an empty inventory.
+
+| Fault found on the way | Correction | Test |
+|---|---|---|
+| With tools and blocks in all nine hotbar places the bot never ate and died slowly | A second stack of the same blocks makes room for food | `nether_test.cpp`, `dragon_falls_and_the_bot_stays` |
+| At the edge of a pit it stepped to and fro between two cells | It drops to the bottom first | `dragon` bench |
+
+Device check, in a copy of a test world, in the End: `!dragon;`. Watch whether the arrows
+hit the crystals, whether the bot leaves the purple clouds and whether its blows count
+while the dragon sits.
 
 ## 1.6.36-dev the stronghold and its portal
 

@@ -25,6 +25,7 @@
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
 #include "PortalRoom.hpp"
+#include "DragonFight.hpp"
 #include "NetherPortal.hpp"
 #include "InventoryPressure.hpp"
 #include "InventoryProbe.hpp"
@@ -290,6 +291,53 @@ private:
     std::optional<EyeSurvey::Result> mEyeFlight;     // of the last eye thrown
     std::optional<sdk::Vec3> mEyeEnd;
     bool mOnward=false;                              // after the supplies, on to the stronghold
+    bool mBeat=false;                                // and through the portal, to the dragon, and home
+    // The dragon, see DragonFight.hpp.
+    struct DragonHunt {
+        enum class Leg { Island, Spot, Home, Under, Exit };
+        enum class Bow { Rest, Raise, Draw };
+        struct Pillar { sdk::Vec3 at; int misses=0,spots=0; bool caged=false,given=false; };
+        Leg leg=Leg::Home;
+        Bow bow=Bow::Rest;
+        int clock=0,failures=0,wait=0,draw=0,swing=0,stroke=0;
+        int unseen=0,still=0,settled=0;              // ticks without the dragon; that it has sat; since it left
+        int landings=0;
+        std::uint64_t watched=0;
+        int crowded=0;                               // ticks that an enderman has been beside the player
+        bool met=false,exit=false,resting=false,pressed=false,told=false;
+        std::uint64_t seen=0;
+        std::optional<sdk::Vec3> body;               // of the dragon
+        sdk::Vec3 speed{};
+        std::optional<int> top;                      // of the pillar in the middle
+        std::vector<sdk::Vec3> clouds,balls;         // its breath: on the ground, and in the air
+        std::vector<Pillar> pillars;
+        std::optional<sdk::Vec3> target;
+        std::optional<BlockPos> spot,hole,escape;    // to shoot from; to heal in; out of the breath
+        std::vector<BlockPos> columns,bad;           // still to look at; not from there again
+        bool searched=false,hiding=false;
+        int calm=0;                                  // ticks that it has been flying about again
+        int zero=0;                                  // the correction that hit last
+    } mDragon;
+    bool tickDragon(sdk::Player*);
+    bool tickDragonLeg(sdk::Player*);
+    bool recoverDragonRoute(sdk::Player*,const std::string&);
+    void beginDragonLeg(sdk::Player*,const Goal&,DragonHunt::Leg);
+    bool pauseDragon(const std::string&);
+    bool awayFromDragon(sdk::Player*)const;          // so whatever has just struck was something else
+    void watchDragon(sdk::Player*);
+    bool guardDragon(sdk::Player*);                  // each tick, before eating, resting or fighting anything else
+    bool leaveBreath(sdk::Player*);
+    bool inBreath(const sdk::Vec3&,float reach)const;
+    std::vector<sdk::Vec3> mBreath;                  // where it is about to come down
+    bool strikeDragon(sdk::Player*);
+    bool healInHole(sdk::Player*);
+    bool mayCharge(sdk::Player*)const;               // and throw the player off the island
+    bool shootCrystals(sdk::Player*);
+    bool leaveEnd(sdk::Player*);
+    enum class Volley { Busy, Shot, Unable };
+    Volley shootAt(sdk::Player*,sdk::Vec2 look,float within);
+    void lowerBow();
+    int inHand(const std::string& item);             // its hotbar slot; asks for it if it is in the bag
     std::vector<Pathfinder::Shun> mRoomDangers;      // lava in the portal room
     int mEndRaise=0,mEndRounds=0;                    // blocks to stand on for looking over the frames
     BlockPos mEndTower{};

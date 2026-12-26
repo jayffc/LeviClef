@@ -519,6 +519,15 @@ SCENARIO(portal_finished_later) { // Two blocks short: it mines them and comes b
     unharmed(g);
 }
 
+SCENARIO(portal_moved_elsewhere) { // Where it cannot be finished it is given up, obsidian and all.
+    netherKit(g); g.give("obsidian", 10);
+    g.command("set allowPlace false"); g.command("endprep");
+    CHECK(g.run(120, [&] { return g.said("frame cannot be finished here"); })); CHECK(!g.holdsInput());
+    g.command("set allowPlace true"); g.place(30.5, 64, 30.5);
+    g.command("resume");
+    CHECK(g.run(300, [&] { return g.dimension == 1; }));
+    unharmed(g);
+}
 SCENARIO(portal_waits_for_obsidian) { // Nothing to be found: it says so, and goes on once it is there.
     netherKit(g);
     g.command("endprep");

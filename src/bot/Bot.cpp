@@ -3018,7 +3018,7 @@ void Bot::finishPortal() {
         mSupplySession.progress(steps);
         log("The portal frame is not whole yet; planning again");
     }else{
-        mPortalTries=0;
+        mPortalTries=0;mPortalBuildFrame.reset(); // Its obsidian is mined again for the next one.
         log("Portal construction paused: the frame cannot be finished here; go somewhere flat and use resume");
     }
 }

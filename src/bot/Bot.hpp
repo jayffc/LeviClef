@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "SupplySession.hpp"
 #include "Pickup.hpp"
 #include "FoodSearch.hpp"
+#include "Foundry.hpp"
 #include "FortressScan.hpp"
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
@@ -213,7 +215,16 @@ private:
     int mDiscardSurprises=0;
     AimController mDiscardAim;
     std::optional<v12::Stock> mOwnedBefore; // when the command was given: not the bot's to drop
+    std::optional<float> mDiscardHeading; // of the last throw
     int mPressurePoll=0;
+    // Throwing junk away in good time, before the bag is full.
+    bool mTidying=false;
+    int mTidyPoll=0;
+    std::string mLastBrought; // to the hotbar
+    std::string mTidyItem; // on its way to the hotbar
+    bool tickTidy(sdk::Player*);
+    std::optional<v12::Stock> keptStock()const;
+    std::optional<inventorypressure::Candidate> pickDiscard(const std::string& wanted,inventorypressure::Last& last)const;
     std::optional<BlockPos> mDiscardPlace;
     // Thrown away, and not to be collected again. The actor is only compared, never used.
     struct Debris { void* actor; sdk::Vec3 at; int ticks; };
@@ -264,6 +275,32 @@ private:
     bool tickHuntLeg(sdk::Player*);
     bool pauseHunt(sdk::Player*,const std::string& why,bool searched=false);
     bool mHuntTravelling=false;
+    // Making obsidian, see Foundry.hpp.
+    struct Cast {
+        enum class Leg { Search, Water, Lava, Stand, Shop };
+        Leg leg=Leg::Search;
+        int clock=0,ticks=0,wait=0,gather=0,had=0;   // ticks: at the job in hand; gather: left to wait for what was mined
+        int searches=0,failures=0,look=0;
+        std::uint64_t seen=0;                        // the last tick it had the hands for itself
+        bool sent=false,digging=false,breaking=false; // the bucket was used; the button is held; on obsidian
+        bool lava=false;int count=0;                 // what the search is for; buckets of that kind before the use
+        std::optional<BlockPos> job,dug;             // the cell to dip into, and the one being dug
+        std::vector<BlockPos> badCells,badStands,badSites,badPools,visited;
+    } mCast;
+    bool mNoObsidian=false;                          // none ready-made in sight
+    std::optional<foundry::Site> mForge;             // stays in the world when the task is interrupted
+    std::vector<BlockPos> mLavaSeen,mWaterSeen;      // pools in the Overworld
+    std::minstd_rand mLookout;
+    std::uint64_t mTicks=0;
+    void sampleLiquids(sdk::Player*);
+    bool tickCast(sdk::Player*);
+    bool tickCastLeg(sdk::Player*);
+    void beginCastLeg(sdk::Player*,const Goal&,Cast::Leg);
+    bool recoverCastRoute(sdk::Player*,const std::string&);
+    bool pauseCast(const std::string&);
+    void searchLiquid(sdk::Player*,bool lava);
+    int useBucket(sdk::Player*,const std::string& item,const BlockPos& cell,bool fill); // 0 at it, 1 done, -1 failed
+    void digForge(sdk::Player*,const BlockPos&);
     bool mHuntWeaponReady=false;
     int mHuntEquipWait=0,mHuntEquipRetries=0;
     void beginPortal(const netherportal::Works&);
@@ -410,6 +447,7 @@ private:
     } mBlazes;
     bool tickBlazes(sdk::Player*);
     bool holdBlaze(int slot);                                 // true once it is in the hand
+    sdk::Vec2 faceAngles(sdk::Player*,const sdk::Vec2& desired);
     sdk::Vec2 faceBlaze(sdk::Player*,const sdk::Vec3& at);    // turns there, returns what is left
     std::vector<sdk::Vec3> blazesAround(sdk::Player*)const;   // in sight or not
     // The shelter near a spawner that they are fought from.

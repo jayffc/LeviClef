@@ -410,8 +410,26 @@ void Game::breakBlock(BlockPos p) {
     if (r.tier>0&&(held.kind!=r.tool||held.tier<r.tier)) return;
     for (auto& s:drops(name,int(random()%1000))) if (s.count>0) drop({p.x+.5,p.y+.4,p.z+.5},s);
 }
+// The nearest liquid in sight, if nothing else is in front of it.
+std::optional<BlockPos> Game::lookAtLiquid(double reach) {
+    const V eye{body.at.x,body.at.y+1.62,body.at.z};
+    const double pitch=player.facing.x*3.14159265358979/180,yaw=player.facing.y*3.14159265358979/180;
+    const V dir{-std::sin(yaw)*std::cos(pitch),-std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+    const int r=int(std::ceil(reach));const auto c=cellOf(eye);
+    double nearest=std::min(reach,look(reach).distance);std::optional<BlockPos> best;
+    for (int x=c.x-r;x<=c.x+r;++x) for (int y=c.y-r;y<=c.y+r;++y) for (int z=c.z-r;z<=c.z+r;++z)
+        if (isLiquid(at({x,y,z}))) if (const auto t=enter({double(x),double(y),double(z),x+1.,y+.89,z+1.},eye,dir);t&&t->first<nearest) {nearest=t->first;best={x,y,z};}
+    return best;
+}
 bool Game::useOn(const Hit& hit) {
     auto& held=slots[selected];
+    if (held.count>0&&held.item=="bucket") if (const auto cell=lookAtLiquid(5)) {
+        if (levels.contains(spot(*cell))) return true; // Flowing: nothing to take, but in the way all the same.
+        const std::string full=isLava(at(*cell))?"lava_bucket":"water_bucket";
+        put(*cell,"air");update(*cell,5);
+        if (!--held.count) held={full,1}; else add({full,1});
+        return true;
+    }
     if (!hit.block) return false;
     if (opens(at(hit.cell))) {
         const auto n=at(hit.cell);
@@ -419,6 +437,12 @@ bool Game::useOn(const Hit& hit) {
         screenBlock=hit.cell;openedAt=tick;return true;
     }
     static constexpr int faces[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+    if (held.item=="water_bucket"||held.item=="lava_bucket") { // Poured against that face, also into what flows there.
+        const BlockPos to{hit.cell.x+faces[hit.face][0],hit.cell.y+faces[hit.face][1],hit.cell.z+faces[hit.face][2]};
+        if (!replaceable(at(to))&&!isLiquid(at(to))) return false;
+        levels.erase(spot(to));put(to,held.item=="water_bucket"?"water":"lava");update(to,5);
+        held={"bucket",1};return true;
+    }
     if (held.count>0&&held.item=="flint_and_steel") {
         const BlockPos to{hit.cell.x+faces[hit.face][0],hit.cell.y+faces[hit.face][1],hit.cell.z+faces[hit.face][2]};
         if (!isAir(at(to))) return false;
@@ -576,6 +600,22 @@ void Game::stepWorld() {
         if (falls(name)&&replaceable(at(under))) {put(under,name);put(p,"air");update(p,2);update(under,8);continue;} // about 0.5 s a block
         if (isFlat(name)&&collision(at(under)).empty()&&!name.ends_with("torch")) {
             put(p,"air");for (auto& s:drops(name,int(random()%1000))) drop({p.x+.5,p.y+.3,p.z+.5},s);update(p,2);continue;
+        }
+        if (isLava(name)) { // Quenched by water above or beside it.
+            bool cold=isWater(at(over));
+            for (const auto& d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}) cold|=isWater(at({p.x+d.x,p.y,p.z+d.z}));
+            if (cold) {const bool source=!levels.contains(spot(p));levels.erase(spot(p));put(p,source?"obsidian":"cobblestone");update(p,2);continue;}
+        }
+        if (levels.contains(spot(p))&&isLiquid(name)) { // Without anything to feed it, it dries up.
+            const bool hot=isLava(name);const auto same=[&](BlockPos q){return hot?isLava(at(q)):isWater(at(q));};
+            int fed=same(over)?8:0;
+            for (const auto& d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}) {
+                const BlockPos q{p.x+d.x,p.y,p.z+d.z};if (!same(q)||replaceable(at({q.x,q.y-1,q.z}))) continue;
+                const auto it=levels.find(spot(q));fed=std::max(fed,(it==levels.end()?8:it->second)-(hot?3:1));
+            }
+            if (fed==levels[spot(p)]) continue;
+            if (fed>0) levels[spot(p)]=fed; else {levels.erase(spot(p));put(p,"air");}
+            update(p,hot?30:5);continue;
         }
         if (!isAir(name)&&!isFlat(name)) continue;
         // Liquids flow down first, then sideways with a falling level.

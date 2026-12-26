@@ -36,6 +36,11 @@ const std::vector<Task> tasks{
     {"portal", {{"diamond_pickaxe",1},{"iron_sword",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
                 {"iron_boots",1},{"golden_boots",1},{"bucket",1},{"obsidian",10},{"cobblestone",64},{"cobblestone",32},{"cooked_beef",24},{"oak_log",24},{"torch",16}},
                "endprep", "", 0, 900, "Nether portal transition verified"},
+    // The same without the obsidian: it has to make its own.
+    {"obsidian", {{"diamond_pickaxe",1},{"iron_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
+                  {"iron_leggings",1},{"iron_boots",1},{"golden_boots",1},{"bucket",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"oak_log",24},{"torch",32}},
+                 "endprep", "", 0, 3600, "Nether portal transition verified"},
+    {"from_nothing", {}, "endprep", "", 0, 14400, "Nether portal transition verified"},
     {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 

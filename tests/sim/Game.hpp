@@ -129,6 +129,7 @@ public:
 
     struct Hit { BlockPos cell{}; int face = -1; double distance = 1e9; Entity* entity = nullptr; bool block = false; };
     Hit look(double reach);
+    std::optional<BlockPos> lookAtLiquid(double reach);
 
 private:
     Chunk* chunk(int cx, int cz, bool force);

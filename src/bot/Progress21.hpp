@@ -4,6 +4,7 @@ namespace levibatone::bot::v21 {
 inline bool satisfied(const v12::Stock& s,const v12::Hotbar& h,const std::string& id,int n){
  if(v12::quantity(s,id)>=n)return true;
  if(n!=1||id=="golden_boots")return false;
+ if(id=="bucket")return v12::quantity(s,"water_bucket")+v12::quantity(s,"lava_bucket")>0;
  for(auto kind:{"pickaxe","sword","axe","shovel","hoe","helmet","chestplate","leggings","boots"}){
   const int required=v12::tier(id,kind);if(required>0&&v12::availableTier(h,s,kind)>=required)return true;
  }
@@ -31,6 +32,7 @@ inline bool preferGoldBoots(const std::string& goal,int dimension,const v12::Sto
 }
 inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
  if(step.action=="hunt")return kind=="sword";
+ if(step.action=="cast")return kind=="pickaxe";
  if(step.action=="mine")return v12::requirement(step.item).kind==kind;
  return false;
 }

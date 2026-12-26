@@ -24,7 +24,7 @@ beat Minecraft automatically.**
 | Game | Minecraft Bedrock **1.26.60**, Android **arm64-v8a** |
 | Loader | LeviLauncher with its compatible native mod runtime |
 | Default branch | `leviclef-20261129-232203`; earlier V40-based code |
-| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.34-dev** |
+| Experimental development | `improve/survival-1.6.2-dev`; latest package version **1.6.35-dev** |
 | Development review | [Pull request #1](https://github.com/jayffc/LeviClef/pull/1) |
 | Validation | Host tests and Android cross-compilation; game validation remains necessary |
 
@@ -107,7 +107,7 @@ Use item IDs such as `iron_ingot`, not translated display names.
   equipment transfer attempts. A full hotbar requires free main-inventory space.
 - Wood collection in batches; survival goals no longer request or place torches.
 - Routes that dig, place blocks and swim, for hunting as well as for travelling.
-- Building a Nether portal from ten obsidian that you provide, lighting it and
+- Building a Nether portal, making the obsidian from lava and water, lighting it and
   going through.
 - Defense against nearby monsters during active tasks, without hitting endermen
   or zombified piglins.

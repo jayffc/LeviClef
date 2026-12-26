@@ -38,7 +38,7 @@ const std::unordered_map<std::string, std::string> kDefaults{
     {"mineScanRadius", "32"},
     {"v23NativeSlots", "true"}, {"v23UiPulse", "true"},
     {"v21AutoCraft", "true"},
-    {"discardExcessStone", "true"}, {"v22AutoSmelt", "true"},
+    {"discardExcessStone", "true"}, {"tidyInventory", "true"}, {"v22AutoSmelt", "true"},
     {"v21Combat", "true"}, {"v21ShieldUse", "false"}, {"v21Bridge", "true"},
     {"followRadius", "3"},
     {"followRange", "30"},

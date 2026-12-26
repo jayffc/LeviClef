@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.34-dev**.
+This guide describes the experimental development branch through **1.6.35-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -119,9 +119,13 @@ including when an older configuration enabled it.
 `endprep` starts with the same supplies and then builds or reuses a Nether portal
 and travels between dimensions. This does not include locating a fortress.
 
-**Bring ten obsidian for the portal.** The bot cannot make obsidian and rarely finds
-any that it can mine. Put it in your inventory before `!endprep;`, or when the bot
-says that there is none around, followed by `!resume;`.
+**Obsidian since 1.6.35-dev.** The bot makes the ten obsidian for the portal itself. It
+needs a diamond pickaxe and a bucket, which `endprep` gets first. It fills the bucket
+with water, looks for lava on the way down, digs two holes side by side at a safe
+distance from it, pours the water into one and carries lava to the other. The lava
+hardens there and is mined, one piece at a time. `!mine obsidian 10;` and
+`!supply obsidian 10;` do the same. Water and lava that the bot has passed are
+remembered until you leave the world. Ten obsidian in your inventory still save time.
 
 ### Food
 
@@ -151,8 +155,7 @@ portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow
 A diamond sword and gold boots are not required when all Nether ingredients are
 already covered. Hostile mobs must be enabled for relevant drops. What the bot does
 in the Nether is described in [The Nether since 1.6.34-dev](#the-nether-since-1634-dev).
-It cannot make the ten obsidian for the portal, find the stronghold on its own or
-fight the dragon.
+It cannot find the stronghold on its own or fight the dragon.
 The bot verifies a return portal before a Nether hunt. If a bounded pearl search
 runs out after securing blaze supplies, it can return and search in the Overworld.
 `!endprep status;` reports the kit and current/forecast step without restarting it.
@@ -218,15 +221,26 @@ and tracks diamonds collected. A generic `wood_log` search includes Nether wood
 and stripped logs. A specific `spruce_log` request searches for that exact log.
 
 The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
-With a full bag it first tries to merge common blocks from the hotbar. If that
-cannot free a slot, it throws things away from the hotbar: first junk such as
-flowers, seeds, saplings, wool, bones and rotten flesh, then surplus stone, and raw
-meat last. It never throws away junk or meat that you owned when the task began. It
-turns towards an open side first and does not collect the thrown items again.
+Since 1.6.35-dev it also cleans up in good time: with three or fewer free slots it
+throws junk away until seven are free, and brings junk from the rest of the bag to the
+hotbar for that. It throws away, in this order:
+
+1. rotten flesh, spider eyes, poisonous potatoes, andesite, diorite, granite, tuff,
+   calcite, dripstone and basalt, also when you had them before;
+2. flowers, seeds, saplings, leaves, wool, leather, bones, gunpowder, raw copper, sand,
+   gravel and the like, and wooden or stone tools next to a better one;
+3. surplus stone, dirt and netherrack;
+4. raw meat, only when the bag is full.
+
+What you owned of 2 and 4 when the task began stays. Only when the bag is full and the
+task would stand still does it also throw away your own junk of 2, and as a last resort
+one stack of building blocks from the hotbar. Whatever the task needs stays. **Put wool,
+saplings or granite that you want to keep in a chest first.** It
+turns away from where it is going first and does not collect the thrown items again.
 It verifies the selected stack and keeps at least 128 building
 blocks in total. Supply goals also protect the cobblestone scaffold reserve.
 When it cannot free space, it waits and checks again after you free a slot.
-Use `!discardstone off;` to disable automatic disposal. Merging remains available.
+Use `!discardstone off;` to disable all automatic disposal. Merging remains available.
 Replacing worn armor still requires space for the old piece.
 
 Crafting tables and furnaces are reused and recovered where supported. Furnace
@@ -252,7 +266,7 @@ monster comes close and goes on smelting afterwards.
 | The bot walks up to a block and only stands there | LeviLauncher 1.7.3 and later ignore the bot's button while their own Pojav Controls are off. 1.6.32-dev turns that input on by itself; with an older version, turn on Pojav Controls in the launcher's mods. |
 | `Stopped: the game does not receive the bot's button` | Turn on Pojav Controls in LeviLauncher's mods and repeat the command. Report the line with `input=` below the message. |
 | The touch buttons disappear while the bot works | Expected on current launchers; they return about two seconds after the last press. STOP and the mod panel stay available. |
-| `No obsidian around here` | Put ten obsidian in your inventory and use `!resume;`. |
+| `Obsidian paused` | The message says what is missing. Go near lava or water and use `!resume;`. |
 | `Hunt paused: nothing gained for a long time` | There is no suitable animal or monster nearby. Walk to another area and use `!resume;`. |
 | A command has no effect | Check syntax, clear repeated text, stop a conflicting task and close the mod panel. |
 

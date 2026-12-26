@@ -4,14 +4,33 @@
 #include <optional>
 
 namespace levibatone::bot::inventorypressure {
+// Stone and earth: thrown away beyond what is kept for building.
 inline constexpr bool expendable(std::string_view item){
- return item=="cobblestone"||item=="stone"||item=="cobbled_deepslate";
+ return item=="cobblestone"||item=="stone"||item=="cobbled_deepslate"||item=="dirt"||item=="netherrack";
+}
+// Of no use whatsoever: goes even if the player had it before.
+inline bool rubbish(std::string_view item){
+ for(const auto name:{"rotten_flesh","spider_eye","poisonous_potato","andesite","diorite","granite","tuff","calcite","dripstone_block","pointed_dripstone",
+                      "basalt","smooth_basalt"})if(item==name)return true;
+ return false;
 }
 // Picked up along the way and of little use to anyone.
 inline bool junk(std::string_view item){
- for(const auto name:{"rotten_flesh","spider_eye","poisonous_potato","wheat_seeds","beetroot_seeds","melon_seeds","pumpkin_seeds",
-                      "leather","bone","andesite","diorite","granite","tuff","calcite","poppy","dandelion"})if(item==name)return true;
- return item.ends_with("_wool")||item.ends_with("_sapling")||item.ends_with("_tulip");
+ for(const auto name:{"wheat_seeds","beetroot_seeds","melon_seeds","pumpkin_seeds","leather","bone","bone_meal","gunpowder","ink_sac","glow_ink_sac","rabbit_hide",
+                      "rabbit_foot","egg","raw_copper","copper_ingot","gravel","sand","red_sand","sandstone","red_sandstone","clay_ball","clay","snowball",
+                      "poppy","dandelion","blue_orchid","allium","azure_bluet","cornflower","oxeye_daisy","lily_of_the_valley","sunflower","lilac","rose_bush","peony",
+                      "short_grass","tall_grass","fern","large_fern","deadbush","vine","kelp","seagrass","waterlily","cactus","bamboo","reeds","sugar_cane",
+                      "brown_mushroom","red_mushroom","moss_block","moss_carpet","mud","magma","soul_sand","soul_soil","crimson_fungus","warped_fungus",
+                      "crimson_nylium","warped_nylium","web","amethyst_shard"})if(item==name)return true;
+ return rubbish(item)||item.ends_with("_wool")||item.ends_with("_sapling")||item.ends_with("_tulip")||item.ends_with("_leaves");
+}
+// A wooden or stone tool next to a better one of its kind.
+inline bool outclassed(const v12::Stock& stock,const std::string& item){
+ for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})
+  if(const int t=v12::tier(item,kind);t==1||t==2){
+   for(const auto& [id,n]:stock)if(n>0&&v12::tier(id,kind)>t)return true;
+  }
+ return false;
 }
 inline int stackLimit(std::string_view item){
  if(item=="ender_pearl")return 16;
@@ -35,37 +54,60 @@ inline bool hasRoom(const v13::Snapshot& bag,std::string_view wanted,bool hotbar
 }
 struct Candidate {int slot=-1;std::string item;int count=0;};
 // What to part with first: junk, then spare stone, then raw meat.
-inline int worth(std::string_view item){return junk(item)?0:v12::rawMeat(item)?2:1;}
-// `kept` is what the player owned before: none of that junk goes.
-inline bool permits(const v13::Snapshot& bag,const Candidate& candidate,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr){
- const bool rubbish=kept&&(junk(candidate.item)||v12::rawMeat(candidate.item));
- if(bag.size!=36||candidate.slot<0||candidate.slot>=9||
-    !(rubbish||expendable(candidate.item))||candidate.item==wanted)return false;
+inline int worth(std::string_view item){return rubbish(item)?0:v12::rawMeat(item)?3:expendable(item)?2:1;}
+inline constexpr int kNeeded=1<<20; // in `kept`: the task calls for it
+// How far to go when the bag is full and the task stands still.
+enum class Last { No, Junk /* also what the player owned before */, Blocks /* also the last building blocks */ };
+// `kept` is what the player owned before the task: none of that goes, except for rubbish.
+inline bool spare(const v12::Stock& stock,const std::string& item,int count,int buildingReserve,int cobbleReserve,const v12::Stock* kept,Last last=Last::No){
+ const int owned=v12::quantity(stock,item),before=kept?v12::quantity(*kept,item):0;
+ if(count<1||owned<count||before>=kNeeded)return false;
+ if(rubbish(item))return true;
+ const bool worn=outclassed(stock,item);
+ if(junk(item)||worn||v12::rawMeat(item))return kept&&(owned-count>=before||(last!=Last::No&&junk(item)));
+ if(last==Last::Blocks&&v21::buildingBlock(item))return true;
+ if(!expendable(item)||(item=="cobblestone"&&owned-count<cobbleReserve))return false;
+ // Budget for the entire selected stack even if the mapping only drops one item.
+ return v21::buildingStock(stock,buildingReserve+count)>=buildingReserve+count;
+}
+inline bool permits(const v13::Snapshot& bag,const Candidate& candidate,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr,Last last=Last::No){
+ if(bag.size!=36||candidate.slot<0||candidate.slot>=9||candidate.item==wanted)return false;
  const auto& slot=bag.slots[candidate.slot];
  if(slot.item!=candidate.item||slot.count!=candidate.count||slot.count<1||slot.count>64)return false;
- const int owned=v12::quantity(bag.stock,candidate.item);
- if(rubbish)return owned-slot.count>=v12::quantity(*kept,candidate.item);
- if(owned<slot.count||(candidate.item=="cobblestone"&&owned-slot.count<cobbleReserve))return false;
- // Budget for the entire selected stack even if the mapping only drops one item.
- return v21::buildingStock(bag.stock,buildingReserve+slot.count)>=buildingReserve+slot.count;
+ return spare(bag.stock,candidate.item,slot.count,buildingReserve,cobbleReserve,kept,last);
 }
-inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr){
+inline bool sooner(const Candidate& a,const Candidate& b){
+ if(worth(a.item)!=worth(b.item))return worth(a.item)<worth(b.item);
+ return a.count<b.count||(a.count==b.count&&a.item=="cobblestone"&&b.item!="cobblestone");
+}
+inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr,Last last=Last::No){
  std::optional<Candidate> best;
  for(int i=0;i<9;++i){
   Candidate option{i,bag.slots[i].item,bag.slots[i].count};
-  if(!permits(bag,option,wanted,buildingReserve,cobbleReserve,kept))continue;
-  const int rank=worth(option.item),bestRank=best?worth(best->item):9;
-  if(rank<bestRank||(rank==bestRank&&(option.count<best->count||
-     (option.count==best->count&&option.item=="cobblestone"&&best->item!="cobblestone"))))
-      best=std::move(option);
+  if(permits(bag,option,wanted,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
  }
  return best;
+}
+// The same for the part of the bag that has to come to the hotbar first.
+inline std::optional<Candidate> stored(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr,Last last=Last::No){
+ std::optional<Candidate> best;
+ if(bag.size==36)for(int i=9;i<36;++i){
+  Candidate option{i,bag.slots[i].item,bag.slots[i].count};
+  if(!option.item.empty()&&option.item!=wanted&&spare(bag.stock,option.item,option.count,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
+ }
+ return best;
+}
+inline int freeSlots(const v13::Snapshot& bag){
+ int n=0;for(int i=0;i<bag.size&&i<36;++i)n+=bag.slots[i].count<=0;
+ return n;
 }
 struct Discard {
  enum class Phase { Idle, Selecting, Held, Verify, Manual };
  Phase phase=Phase::Idle;
  int ticks=0,attempts=0;
  bool retryWhenStoneMoves=false;
+ bool tidy=false; // in good time, and the whole stack
+ Last last=Last::No;
  Candidate candidate;
  v12::Stock before;
  std::optional<float> heading;int turning=0; // thrown that way

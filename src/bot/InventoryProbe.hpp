@@ -61,7 +61,8 @@ inline std::string mergeableHotbarStack(const Snapshot& s){
  }
  return {};
 }
-inline std::string hotbarSpare(const Snapshot& s){
+// `keep` came last: two things needed in turn must not push each other out for ever.
+inline std::string hotbarSpare(const Snapshot& s,std::string_view keep={}){
  std::string result;int best=1000;
  for(int i=0;i<9;++i){
   const auto& item=s.slots[i].item;if(s.slots[i].count<=0||item.empty())continue;
@@ -77,6 +78,7 @@ inline std::string hotbarSpare(const Snapshot& s){
    // Prefer storing a weaker duplicate tool before useful supplies.
    for(int j=0;j<9;++j)if(j!=i){int other=v12::tier(s.slots[j].item,kind);if(other>tier)rank=1;else if(j<i&&other==tier)rank=std::min(rank,10);}
   }
+  if(!keep.empty()&&item==keep)rank=std::max(rank,94);
   if(rank<best){best=rank;result=item;}
  }
  return result;

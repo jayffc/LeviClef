@@ -109,6 +109,15 @@ int main(){
   assert(choose(bag,"coal",0,64,&leather)->item=="mutton");
   assert(!choose(bag,"mutton",0,64,&leather));
   assert(!choose(bag,"coal",0,64,&all));
+  assert(choose(bag,"coal",0,64,&all,Last::Junk)->item=="leather"); // Rather than stand still.
+  v12::Stock needed=nothing;needed["leather"]=kNeeded;
+  assert(choose(bag,"coal",0,64,&needed,Last::Junk)->item=="mutton");
+  bag.slots[20]={"granite",9};bag.stock["granite"]=9;
+  const v12::Stock granite{{"granite",9}};
+  assert(stored(bag,"coal",0,64,&granite)->item=="granite"&&freeSlots(bag)==31); // Rubbish goes in any case.
+  assert(!outclassed(bag.stock,"iron_pickaxe")&&outclassed(bag.stock,"stone_pickaxe")&&!outclassed(bag.stock,"stone_axe"));
+  for(const auto item:{"diamond","obsidian","ender_pearl","blaze_rod","bucket","water_bucket","cooked_beef","shield","torch","string","feather","flint","golden_boots"})
+   assert(!junk(item)&&!expendable(item));
  }
  {
   const auto leftovers=v22::expectedLeftovers("raw_iron","iron_ingot");

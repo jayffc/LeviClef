@@ -521,6 +521,15 @@ SCENARIO(portal_built_for_endprep) { // From ten obsidian to standing in the Net
     unharmed(g);
 }
 
+SCENARIO(portal_with_a_full_hotbar) { // The frame wants cobblestone, the way up earth, and only one of them had a place.
+    g.give("diamond_pickaxe"); g.give("iron_sword"); g.give("iron_shovel"); g.give("flint_and_steel"); g.give("shield"); g.give("bucket");
+    g.give("iron_axe"); g.give("torch", 9); g.give("cooked_beef", 24);
+    for (const char* piece : {"iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "golden_boots"}) g.give(piece);
+    g.give("dirt", 4); g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("obsidian", 10); g.give("oak_log", 24);
+    g.command("endprep");
+    CHECK(g.run(300, [&] { return g.dimension == 1; }));
+    unharmed(g);
+}
 SCENARIO(portal_dug_into_rock) { // In a mine there is no open place for it.
     g.fill({-20, 60, -20}, {20, 80, 20}, "stone"); g.fill({-6, 64, 0}, {6, 65, 0}, "air");
     g.put({2, 64, 1}, "chest"); g.put({-4, 66, 2}, "lava");
@@ -546,12 +555,11 @@ SCENARIO(portal_moved_elsewhere) { // Where it cannot be finished it is given up
     CHECK(g.run(300, [&] { return g.dimension == 1; }));
     unharmed(g);
 }
-SCENARIO(portal_waits_for_obsidian) { // Nothing to be found: it says so, and goes on once it is there.
+SCENARIO(portal_waits_for_obsidian) { // No water in the whole world to make it with: it says so, and goes on once it is there.
     netherKit(g);
     g.command("endprep");
-    CHECK(g.run(20, [&] { return g.said("takes 10 obsidian"); }));
-    CHECK(g.run(20, [&] { return g.said("give the command again"); }));
-    CHECK(g.run(900, [&] { return g.said("No obsidian around here"); })); CHECK(!g.holdsInput());
+    CHECK(g.run(30, [&] { return g.said("No obsidian around here; making it"); }));
+    CHECK(g.run(900, [&] { return g.said("Obsidian paused: no water found"); })); CHECK(!g.holdsInput());
     g.give("obsidian", 10);
     g.command("resume");
     CHECK(g.run(300, [&] { return g.dimension == 1; }));
@@ -609,6 +617,60 @@ SCENARIO(nether_bridge) { // No way around a chasm above lava, and the same way 
     g.command("returnoverworld");
     CHECK(g.run(200, [&] { return g.dimension == 0; })); unharmed(g);
 }
+// ----- Obsidian from lava and water -----
+
+static void pool(Game& g, BlockPos from, BlockPos to, const char* liquid) {
+    g.fill({from.x - 1, 61, from.z - 1}, {to.x + 1, 63, to.z + 1}, "stone");
+    g.fill({from.x, 63, from.z}, {to.x, 63, to.z}, liquid);
+}
+static void castKit(Game& g) {
+    g.give("diamond_pickaxe"); g.give("bucket"); g.give("iron_sword"); g.give("iron_shovel"); g.give("cobblestone", 32); g.give("cooked_beef", 16);
+}
+SCENARIO(cast_obsidian) {
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g);
+    g.command("supply obsidian 10");
+    CHECK(g.run(420, [&] { return g.count("obsidian") >= 10; })); unharmed(g);
+    CHECK(g.count("bucket") == 1);
+}
+SCENARIO(cast_obsidian_by_mine) { // Nothing ready-made anywhere: the same, without being told how.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g); g.give("obsidian", 2);
+    g.command("mine obsidian 2");
+    CHECK(g.run(300, [&] { return g.count("obsidian") >= 4; })); unharmed(g);
+}
+SCENARIO(cast_obsidian_makes_the_bucket) {
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    g.give("diamond_pickaxe"); g.give("iron_ingot", 3); g.give("crafting_table"); g.give("iron_shovel");
+    g.command("supply obsidian 1");
+    CHECK(g.run(200, [&] { return g.count("obsidian") >= 1; })); unharmed(g);
+}
+SCENARIO(cast_obsidian_in_a_cave) { // Lava lies under the ground, out of sight; water is up here.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water");
+    g.fill({-60, 20, -60}, {60, 61, 60}, "stone");
+    g.fill({-30, 24, -30}, {30, 30, 30}, "air"); g.fill({-24, 23, -24}, {-14, 23, 24}, "lava"); g.fill({14, 23, -24}, {24, 23, 24}, "lava");
+    castKit(g); g.give("torch", 32);
+    g.command("supply obsidian 3");
+    CHECK(g.run(900, [&] { return g.count("obsidian") >= 3; }));
+}
+SCENARIO(cast_obsidian_survives_a_stop) { // The water stands there already: on from there.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g);
+    g.command("supply obsidian 4");
+    CHECK(g.run(300, [&] { return g.count("obsidian") >= 1; }));
+    g.command("stop"); g.run(3, [] { return false; });
+    g.command("supply obsidian 4");
+    CHECK(g.run(300, [&] { return g.count("obsidian") >= 4; })); unharmed(g);
+}
+SCENARIO(endprep_without_obsidian) { // From the kit to the other side, with obsidian it has made itself.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g); g.give("shield"); g.give("flint_and_steel"); g.give("golden_boots");
+    for (const char* piece : {"iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots"}) g.give(piece);
+    g.give("cobblestone", 64); g.give("cooked_beef", 16); g.give("oak_log", 24); g.give("torch", 16);
+    g.command("endprep");
+    CHECK(g.run(900, [&] { return g.dimension == 1; }));
+}
+
 SCENARIO(nether_from_a_rim) { // The middle of the player is past the edge already: no bridge can begin there.
     intoNether(g, [](int x, int y, int) -> const char* { return x < 20 || x > 25 || y > 63 ? nullptr : y < 34 ? "lava" : "air"; });
     g.command("stop"); g.run(1, [] { return false; });
@@ -668,6 +730,42 @@ SCENARIO(drops_junk_for_room) { // Picked up along the way; what was there befor
     CHECK(g.count("coal") == 3 && g.count("bone") == 2 && g.count("leather") + g.count("white_wool") < 5); unharmed(g);
 }
 
+static void stuff(Game& g, const std::vector<const char*>& items, int from) { for (const char* item : items) g.give(item, 5, from++); }
+SCENARIO(tidies_the_bag) { // In good time, also what lies further down, and nothing of value.
+    g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("torch", 9, 3); g.give("cobblestone", 40, 4);
+    g.give("diamond", 5, 5); g.give("bucket", 1, 6); g.give("oak_log", 9, 7); g.give("shield", 1, 8);
+    for (int slot = 9; slot < 24; ++slot) g.give("paper", 64, slot);
+    stuff(g, {"rotten_flesh", "granite", "andesite", "tuff", "spider_eye", "diorite"}, 24); // There before.
+    g.give("white_wool", 3, 30); g.give("ender_pearl", 3, 31);
+    g.command("goto 60 64 0");
+    g.run(1, [] { return false; });
+    stuff(g, {"gravel", "leather"}, 32);
+    finish(g, 120);
+    CHECK(atXZ(g, 60, 0));
+    int left = 0; for (const char* item : {"rotten_flesh", "granite", "andesite", "tuff", "spider_eye", "diorite", "gravel", "leather"}) left += g.count(item) > 0;
+    CHECK(left <= 3);
+    CHECK(g.count("diamond") == 5 && g.count("ender_pearl") == 3 && g.count("white_wool") == 3 && g.count("paper") == 15 * 64 && g.count("cobblestone") == 40);
+    unharmed(g);
+}
+SCENARIO(full_bag_needs_no_help) { // Every slot taken, the junk below: one stack of the hotbar goes, then the junk.
+    g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("torch", 9, 3); g.give("cobblestone", 20, 4);
+    g.give("diamond", 5, 5); g.give("bucket", 1, 6); g.give("shield", 1, 7); g.give("oak_log", 9, 8);
+    for (int slot = 9; slot < 28; ++slot) g.give("paper", 64, slot);
+    stuff(g, {"rotten_flesh", "bone", "white_wool", "granite", "leather", "tuff", "poppy", "wheat_seeds"}, 28);
+    g.fill({12, 64, 0}, {12, 64, 2}, "coal_ore");
+    g.command("mine coal_ore 3");
+    finish(g, 90);
+    CHECK(g.count("coal") == 3 && g.count("diamond") == 5 && g.count("bucket") == 1 && g.count("paper") == 19 * 64); unharmed(g);
+}
+SCENARIO(keeps_what_the_task_needs) { // Junk otherwise.
+    g.give("stone_pickaxe", 1, 0); g.give("crafting_table", 1, 1); g.give("oak_planks", 3, 2);
+    for (int slot = 3; slot < 33; ++slot) g.give("paper", 64, slot);
+    g.command("supply white_bed 1");
+    g.run(1, [] { return false; });
+    g.give("white_wool", 3, 33); g.give("rotten_flesh", 4, 34);
+    g.run(40, [&] { return g.count("rotten_flesh") == 0; });
+    CHECK(g.count("white_wool") == 3 || g.count("white_bed") == 1);
+}
 SCENARIO(drop_found_later) { // Given up for lost, and then collected in passing: no need for another.
     g.give("stone_pickaxe");
     g.fill({12, 64, 0}, {12, 64, 2}, "coal_ore");

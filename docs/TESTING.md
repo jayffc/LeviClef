@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.34-dev**.
+This document describes the experimental development branch through **1.6.35-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,31 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.35-dev obsidian from lava and water, and a tidy bag
+
+The simulated game now has buckets that take liquid from sources only, liquids that dry
+up without a source, and lava that water turns to obsidian or cobblestone.
+
+| Task in unseen generated worlds | Before | Now |
+|---|---|---|
+| `endprep` with the supplies but no obsidian, until arrival in the Nether | never | 35 of 36 worlds, 13 minutes on average |
+| `endprep` with nothing at all, until arrival in the Nether | never | 34 of 36 worlds, 43 minutes on average |
+
+The three that fail are killed by monsters. An earlier build also lost one world of 36 to
+lava, in a fight beside it, so keep an eye on the bot there. Nothing stopped because of a
+full bag. The measurement also showed the bot swapping two kinds of block on a full hotbar
+for ever while building the portal; the scenario `portal_with_a_full_hotbar` covers it.
+
+```bash
+build/host-tests/natural_worlds obsidian 36       # about a minute
+build/host-tests/natural_worlds from_nothing 36   # about two minutes
+```
+
+Device check, in a test world with a diamond pickaxe, a bucket, food and a sword:
+`!supply obsidian 2;`. Watch whether the bucket fills at the first touch, whether the
+water goes into the hole and whether the lava turns to obsidian there. Then fill the bag
+with rotten flesh and granite and use `!goto` to a place 60 blocks away.
 
 ## 1.6.34-dev blazes, endermen and the way back
 

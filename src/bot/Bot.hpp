@@ -131,6 +131,8 @@ private:
         bool clearing = false; // not part of the plan, only in the way
     };
     bool loadBuild(const std::string &file, const BlockPos &origin, std::vector<BuildCell>& cellsOut);
+    void beginMovementTask();
+    void beginBuild(std::string name, std::vector<BuildCell> cells);
     void tickBuild(sdk::Player *player);
     bool directBreakInReach(sdk::Player *player, const BlockPos &target);
 
@@ -254,10 +256,10 @@ private:
     bool mHuntTravelling=false;
     bool mHuntWeaponReady=false;
     int mHuntEquipWait=0,mHuntEquipRetries=0;
-    bool tickPortalConstruction(sdk::Player*);
-    bool approachPortalCell(sdk::Player*,const netherportal::Cell&);
-    bool mPortalBuildTravelling=false;
-    int mPortalBuildMoves=0,mPortalBuildTicks=0,mPortalBuildDimension=-1;
+    void beginPortal(const netherportal::Works&);
+    void finishPortal();
+    bool mPortalBuilding=false; // the building under way is the frame of a portal
+    int mPortalTries=0,mPortalBuildDimension=-1;
     std::optional<netherportal::Frame> mPortalBuildFrame;
     bool tickNetherPortal(sdk::Player*);
     std::array<std::optional<netherportal::Frame>,2> mPortalBookmarks;
@@ -272,7 +274,8 @@ private:
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
     int mPortalDeparture=-1;const void* mEndOldBlock=nullptr;
-    int mPortalArrivalTicks=0,mPortalApproachAttempts=0;
+    int mPortalArrivalTicks=0,mPortalApproachAttempts=0,mPortalReentries=0;
+    bool mPortalStepOut=false;
     AimController mEndAim;
     int mToolWatchTicks=0,mActiveToolSlot=0,mToolSelectRetries=0;
     std::string mArmorToStore;

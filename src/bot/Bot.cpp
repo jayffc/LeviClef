@@ -216,7 +216,7 @@ void Bot::stop() {
     mBlacklist.clear();
     mDirectBreakTarget.reset();
     mFollowTarget = nullptr;
-    mBuildCells.clear();mBuildPlan.clear();mScaffold.clear();
+    mBuildCells.clear();mBuildPlan.clear();mScaffold.clear();mPortalBuilding=false;
     mBuildCursor = 0;mTower.left=0;mSite={};mSideJob={};
     mPendingPath.reset();
     mPendingScan.reset();
@@ -231,7 +231,7 @@ void Bot::onWorldLeft() {
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
-    mPortalBuildFrame.reset();mPortalBuildDimension=-1;
+    mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
     mPortalBookmarks={};mLastDimensionId=-1;
     core::attack::releaseUse();
     mHuntTravelling=false;
@@ -286,6 +286,51 @@ bool Bot::refreshV13(sdk::Player* player,std::string& error){
     mV13Inventory=std::move(fresh);mV13ProbeOk=true;
     if(mV13Live){mV12Hotbar=mV13Inventory.hotbar;mV12Stock=mV13Inventory.stock;}
     return true;
+}
+
+// A new task replaces whatever was going on, also in the middle of something.
+void Bot::beginMovementTask() {
+    mCrystalAimActive=false;mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
+    core::attack::keyUp();mDiscard.reset();mPressurePoll=0;
+    mRouteFailures=0;mRecoveringPortableStation=mPortalBuilding=false;
+    mV36RouteGoal.reset();mV36BlockedEdges.clear();
+    resetV26Landing();resetV21Combat();mFightTrouble=0;resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
+    resetV18Torch();mV18TorchRequested=false;
+    mV18Failures=0;mV18FailedOres.clear();
+    mV14RouteDig=false;mV14RouteBlocks=0;mV14EdgeDest.reset();
+    mV16Explore=false;mV16PathDelay=0;mV16Visited.clear();mV16AvoidStart.reset();mV16AvoidDest.reset();
+    core::attack::releaseSlot();core::attack::release(); mV10Finish=false; mV10PressLogged=false;
+    mV12Slot=mV12Fight=mV12FightDelay=mV12UiWait=0;mV12FightHeld=false;
+    mV12Selected=false;mV12ToolDelay=0;
+    // A command given mid-hunt, mid-meal or mid-transfer replaces that work.
+    mHuntTravelling=false;mInventoryRequired.clear();mEquippingArmor=false;
+    mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;
+    mRoutePlanner.clear();mExploreFailures=0;mGoal.reset();
+    mLiquidTicks=mLiquidEscapes=mSubmerged=mSwimTrouble=0;resetPickup();
+    mScanState.reset();mPendingScan.reset();mScanComputing=false;
+}
+
+void Bot::beginBuild(std::string name,std::vector<BuildCell> cells) {
+    beginMovementTask();
+    ++mGeneration;
+    mPendingPath.reset();
+    mPendingScan.reset();
+    mComputing = false;
+    mScanComputing = false;
+    mDirectBreakTarget.reset();
+    mBlacklist.clear();
+    mExecutor.reset();
+    mBuildFile=std::move(name);
+    mBuildCells=std::move(cells);
+    std::stable_sort(mBuildCells.begin(),mBuildCells.end(),
+                     [](const BuildCell& a,const BuildCell& b){return blueprint::lower(a.pos,b.pos);});
+    mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
+    mBuildPasses.clear();mSite={};mTower.left=0;mScaffold.clear();mTowerTrouble=0;mTowerFailedAt.reset();mBuildCleaning=false;mSideJob={};
+    mBuildPlan.clear();mBuildCleared.clear();mBuildChecks=0;mBuildSurveyed=false;mV14RouteBlocks=0;
+    for(const auto& cell:mBuildCells)mBuildPlan.add(cell.pos,buildBlockId(cell.name));
+    mBuildPlan.sort();
+    mGoal.reset();
+    mMode = Mode::Build;
 }
 
 std::vector<std::string> Bot::executeCommand(const std::string &line) {
@@ -445,30 +490,6 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         int n=3;if(args.size()>2||(args.size()==2&&(!parseInteger(args[1],n)||n<1||n>64)))return {"usage: diamonds [1-64]"};
         return executeCommand("supply diamond_route "+std::to_string(n));
     }
-    if(command=="lightnether"||command=="enternether"||command=="returnoverworld"){
-        if(args.size()!=1)return {"usage: lightnether | enternether | returnoverworld"};
-        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||
-           (!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
-        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
-        auto* dimension=mV13CommandPlayer->dimension();
-        const int from=dimension?dimension->id():-1;
-        if(from<0||from>1||(command=="enternether"&&from!=0)||(command=="returnoverworld"&&from!=1))
-            return {"Use enternether in the Overworld and returnoverworld in the Nether"};
-        resetV20Wait();mEndEnter=command!="lightnether";mPortalWantedDimension=command=="returnoverworld"?0:command=="enternether"?1:-1;mPortalDeparture=from;
-        mV20Wait=v12::Need{"portal","nether_portal",1,"obsidian"};
-        return {"Nether portal operation queued; requires an existing obsidian frame; close panel"};
-    }
-    if(command=="activateend"||command=="enterend"){
-        if(args.size()!=1)return {"usage: activateend | enterend"};
-        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||
-           (!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
-        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
-        auto* dimension=mV13CommandPlayer->dimension();
-        if(!dimension||dimension->id()!=0)return {"End portal activation and entry require the Overworld"};
-        resetV20Wait();mEndEnter=command=="enterend";mPortalWantedDimension=2;mPortalDeparture=0;
-        mV20Wait=v12::Need{"portal","end_portal",1,"end_portal_frame"};
-        return {mEndEnter?"End portal activation and entry queued; close panel":"End portal activation queued; close panel"};
-    }
     if(command=="hunt"){
         int n=1;if(args.size()<2||args.size()>3||(args.size()==3&&(!parseInteger(args[2],n)||n<1||n>64)))return {"usage: hunt <drop> [1-64]"};
         auto item=v12::normalize(toLower(args[1]));if(huntTarget(item).types.empty())return {"unsupported hunt drop"};
@@ -480,7 +501,15 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return executeCommand("supply food "+std::to_string(n));
     }
     if(command=="endprep"){
-        if(args.size()==1)return executeCommand("supply end_prep 1");
+        if(args.size()==1){
+            auto result=executeCommand("supply end_prep 1");
+            auto* player=mV13CommandPlayer;
+            const auto& stock=mV13Inventory.stock;
+            if(mSupplySession.goal=="end_prep"&&mV13Live&&player&&player->dimension()&&player->dimension()->id()==0&&
+               v12::quantity(stock,"obsidian")<10&&!reusableOverworldFrame(player,stock,mPortalBookmarks[0]))
+                result.push_back("The Nether portal takes 10 obsidian and the bot cannot make it: put it in your inventory, best before you start");
+            return result;
+        }
         if(args.size()!=2||toLower(args[1])!="status")return {"usage: endprep [status]"};
         auto* player=mV13CommandPlayer;
         std::string error;
@@ -590,7 +619,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mDiscard.retryWhenStoneMoves=enabled;
         return {enabled?"Excess stone disposal enabled (default Q binding)":"Excess stone disposal disabled; free inventory space manually"};
     }
-    const bool needsInventory=command=="supply"||command=="mine"||command=="goto"||command=="get"||command=="craftplan"||command=="fight";
+    const bool portals=command=="lightnether"||command=="enternether"||command=="returnoverworld"||command=="activateend"||command=="enterend";
+    const bool needsInventory=portals||command=="supply"||command=="mine"||command=="goto"||command=="get"||command=="craftplan"||command=="fight";
     // These also work without it, but then cannot eat, fight or replant.
     const bool usesInventory=needsInventory||command=="farm"||command=="follow"||command=="explore"||command=="getto"||command=="build";
     bool inventoryFresh=false;
@@ -608,6 +638,30 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     if(mV13Live&&(command=="tool"||command=="stock"))return {"V13 live inventory active; manual declarations disabled"};
     if(mV13Live&&needsInventory&&!inventoryFresh){
         std::string error;if(!refreshV13(mV13CommandPlayer,error))return {"V13 inventory unavailable: "+error};
+    }
+    if(command=="lightnether"||command=="enternether"||command=="returnoverworld"){
+        if(args.size()!=1)return {"usage: lightnether | enternether | returnoverworld"};
+        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||
+           (!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
+        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
+        auto* dimension=mV13CommandPlayer->dimension();
+        const int from=dimension?dimension->id():-1;
+        if(from<0||from>1||(command=="enternether"&&from!=0)||(command=="returnoverworld"&&from!=1))
+            return {"Use enternether in the Overworld and returnoverworld in the Nether"};
+        resetV20Wait();mEndEnter=command!="lightnether";mPortalWantedDimension=command=="returnoverworld"?0:command=="enternether"?1:-1;mPortalDeparture=from;
+        mV20Wait=v12::Need{"portal","nether_portal",1,"obsidian"};
+        return {"Nether portal operation queued; requires an existing obsidian frame; close panel"};
+    }
+    if(command=="activateend"||command=="enterend"){
+        if(args.size()!=1)return {"usage: activateend | enterend"};
+        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||
+           (!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
+        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
+        auto* dimension=mV13CommandPlayer->dimension();
+        if(!dimension||dimension->id()!=0)return {"End portal activation and entry require the Overworld"};
+        resetV20Wait();mEndEnter=command=="enterend";mPortalWantedDimension=2;mPortalDeparture=0;
+        mV20Wait=v12::Need{"portal","end_portal",1,"end_portal_frame"};
+        return {mEndEnter?"End portal activation and entry queued; close panel":"End portal activation queued; close panel"};
     }
     if(command=="tool"){
         if(args.size()!=3)return {"usage: tool <1-9> <item|empty>"};
@@ -664,26 +718,6 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         return {"V5: movement locked for diagnostic; check HUD first"};
     }
 
-    const auto beginMovementTask=[&]{
-        mCrystalAimActive=false;mStrongholdTravelling=false;mEyeSurvey.cancel();mRingSurvey.cancel();mEyeThrowQueued=false;
-        core::attack::keyUp();mDiscard.reset();mPressurePoll=0;
-        mRouteFailures=0;mRecoveringPortableStation=false;
-        mV36RouteGoal.reset();mV36BlockedEdges.clear();
-        resetV26Landing();resetV21Combat();mFightTrouble=0;resetV21Place();resetV20Wait();mV19Supply.clear();mV19SupplyCount=mV19SupplyBatches=0;
-        resetV18Torch();mV18TorchRequested=false;
-        mV18Failures=0;mV18FailedOres.clear();
-        mV14RouteDig=false;mV14RouteBlocks=0;mV14EdgeDest.reset();
-        mV16Explore=false;mV16PathDelay=0;mV16Visited.clear();mV16AvoidStart.reset();mV16AvoidDest.reset();
-        core::attack::releaseSlot();core::attack::release(); mV10Finish=false; mV10PressLogged=false;
-        mV12Slot=mV12Fight=mV12FightDelay=mV12UiWait=0;mV12FightHeld=false;
-        mV12Selected=false;mV12ToolDelay=0;
-        // A command given mid-hunt, mid-meal or mid-transfer replaces that work.
-        mHuntTravelling=false;mInventoryRequired.clear();mEquippingArmor=false;
-        mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;
-        mRoutePlanner.clear();mExploreFailures=0;mGoal.reset();
-        mLiquidTicks=mLiquidEscapes=mSubmerged=mSwimTrouble=0;resetPickup();
-        mScanState.reset();mPendingScan.reset();mScanComputing=false;
-    };
     if (command == "goto") {
         if (args.size() < 2) return {"usage: goto <x> [y] <z>"};
         Goal goal;
@@ -818,24 +852,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         std::vector<BuildCell> staged;
         if (!loadBuild(file,*origin,staged))
             return {"failed to load " + file + " (put it in the mod data folder)"};
-        beginMovementTask();
-        ++mGeneration;
-        mPendingPath.reset();
-        mPendingScan.reset();
-        mComputing = false;
-        mScanComputing = false;
-        mDirectBreakTarget.reset();
-        mBlacklist.clear();
-        mExecutor.reset();
-        mBuildFile=file;
-        mBuildCells=std::move(staged);
-        mBuildCursor=mBuildPlaced=mBuildBroken=mBuildSkipped=mBuildCooldown=0;
-        mBuildPasses.clear();mSite={};mTower.left=0;mScaffold.clear();mTowerTrouble=0;mTowerFailedAt.reset();mBuildCleaning=false;mSideJob={};
-        mBuildPlan.clear();mBuildCleared.clear();mBuildChecks=0;mBuildSurveyed=false;mV14RouteBlocks=0;
-        for(const auto& cell:mBuildCells)mBuildPlan.add(cell.pos,buildBlockId(cell.name));
-        mBuildPlan.sort();
-        mGoal.reset();
-        mMode = Mode::Build;
+        beginBuild(file,std::move(staged));
         log("building " + file + ": " + std::to_string(mBuildCells.size()) + " cells");
         return {"building " + file};
     }
@@ -1066,10 +1083,9 @@ void Bot::requestPath(sdk::Player *player) {
     if(mMode==Mode::Build)budget.keep=[this](const BlockPos& p){ // Nor what someone else may have built.
         return ownScaffold(p)||terrain14::building(terrain14::name(World::get(),p))||cellFinished(p);
     };
-    budget.allowShallowWater=!mEndTravelling&&!mPortalBuildTravelling;
+    budget.allowShallowWater=!mEndTravelling;
     budget.swim=swimming;
-    if(mEndTravelling||mPortalBuildTravelling||mStrongholdTravelling)budget.digTerrain=false;
-    if(mPortalBuildTravelling&&mPortalBuildFrame)budget.protectedCells=netherportal::protectedCells(*mPortalBuildFrame);
+    if(mEndTravelling||mStrongholdTravelling)budget.digTerrain=false;
     if(mV13Live){
         const auto best=[&](const char* kind){return v12::availableTier(mV12Hotbar,mV13Inventory.stock,kind);};
         budget.tools={best("pickaxe"),best("shovel"),best("axe"),best("hoe")};
@@ -1084,7 +1100,7 @@ void Bot::requestPath(sdk::Player *player) {
     if(mHuntTravelling&&mHunt.leg!=Hunt::Leg::Search)budget.maxNodes=std::min(budget.maxNodes,5000);
     std::string bridgeMaterial;
     bool bridgeMaterialOnHotbar = false;
-    if (!mStrongholdTravelling && !mPickup && mMode!=Mode::Build && (budget.digTerrain || mStationTerrainTravelling || mHuntTravelling || mPortalBuildTravelling) &&
+    if (!mStrongholdTravelling && !mPickup && mMode!=Mode::Build && (budget.digTerrain || mStationTerrainTravelling || mHuntTravelling) &&
         Settings::get().getBool("v21Bridge",true) && Settings::get().getBool("allowPlace",true) && mV13Live) {
         std::string error;
         if (refreshV13(player, error)) {
@@ -1207,7 +1223,9 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
         if (mMode == Mode::Mine) {
             log("V16 no eligible match: checked "+std::to_string(pending->checked)+" r="+std::to_string(pending->radius));
             if(beginV16Explore(player))return;
-            log("V16 search exhausted; target not found");stop();return;
+            log("V16 search exhausted; target not found");
+            if(mMineTarget=="obsidian"&&!mV19Supply.empty())log("No obsidian around here. Put 10 in your inventory and use resume");
+            stop();return;
         }
         if (mMode == Mode::Farm) {
             if (!mGoal) {log(mMinedCount?"farm finished: "+std::to_string(mMinedCount)+" harvested":"no crops in range");stop();}return;
@@ -1368,8 +1386,6 @@ bool Bot::loadBuild(const std::string &file, const BlockPos &origin,std::vector<
             return false;
         }
     }
-    std::stable_sort(cellsOut.begin(), cellsOut.end(),
-                     [](const BuildCell &a, const BuildCell &b) { return blueprint::lower(a.pos, b.pos); });
     return !cellsOut.empty();
 }
 
@@ -1555,6 +1571,7 @@ void Bot::finishBuildPass(sdk::Player* player) {
     };
     const auto next=mBuildPasses.finished();
     if (next==Next::Again) { restart();return; }
+    if (next==Next::WaitForMaterial&&mPortalBuilding) { finishPortal();return; } // The preparation gathers it.
     if (next==Next::WaitForMaterial) {
         mExecutor.pause(player);
         if (mBuildCooldown>0) { --mBuildCooldown;return; }
@@ -1596,7 +1613,7 @@ void Bot::finishBuildPass(sdk::Player* player) {
     log("build complete: " + std::to_string(mBuildPlaced) + " placed, " +
         std::to_string(mBuildBroken) + " broken, " + std::to_string(mBuildSkipped) + " skipped" +
         (mScaffold.empty()?"":"; "+std::to_string(mScaffold.size())+" scaffold blocks left"));
-    stop();
+    if (mPortalBuilding) finishPortal();else stop();
 }
 
 // Does another cell of this layer that is in reach, which saves a walk. From
@@ -1889,9 +1906,8 @@ void Bot::loseDrop(sdk::Player* player,const std::string& why){
 void Bot::resetV20Wait(){
     if(mPreparingPickupRoom)mInventoryRequired.clear();
     mPreparingPickupRoom=false;
-    mPortalBuildTravelling=false;mPortalBuildMoves=mPortalBuildTicks=0;
     mNetherFrame.reset();mEndCenter.reset();mEndIndex=mEndPhase=mEndTicks=mEndTotal=mEndBefore=mEndMoves=0;
-    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=mPortalApproachAttempts=0;
+    mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=mPortalApproachAttempts=mPortalReentries=0;mPortalStepOut=false;
     mHunt={};mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
     resetStationRecovery();
     mV37HotbarPhase=mV37HotbarTicks=0;mV37HotbarItem.clear();mV39EvictItem.clear();mV39Evicting=false;mV39HotbarBefore.clear();
@@ -1951,10 +1967,11 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
                 mSupplySession.paused=true;
                 return {"End prep paused: no known return portal. Move near the arrival portal and use resume."};
             }
-            if(mPortalBuildDimension!=dimension||!mPortalBuildFrame||distSq(mPortalBuildFrame->origin,feet)>64||!netherportal::buildable(world,*mPortalBuildFrame)){
-                mPortalBuildFrame=netherportal::site(world,feet);mPortalBuildDimension=dimension;
-            }
-            if(!mPortalBuildFrame){mSupplySession.paused=true;return {"Portal construction paused: no clear flat site for frame and scaffold"};}
+            // One that was begun is worth walking back to.
+            if(mPortalBuildFrame&&(mPortalBuildDimension!=dimension||!netherportal::works(world,*mPortalBuildFrame)||
+               distSq(mPortalBuildFrame->origin,feet)>(netherportal::missingObsidian(world,*mPortalBuildFrame)<10?1600:64)))mPortalBuildFrame.reset();
+            if(!mPortalBuildFrame){mPortalBuildFrame=netherportal::site(world,feet);mPortalBuildDimension=dimension;}
+            if(!mPortalBuildFrame){mSupplySession.paused=true;return {"Portal construction paused: no room for it around here; go somewhere flat and use resume"};}
             const int missing=netherportal::missingObsidian(world,*mPortalBuildFrame);
             if(v12::quantity(stock,"obsidian")<missing)step=v12::next(stock,mV12Hotbar,"obsidian",missing);
             else if(v12::quantity(stock,"cobblestone")<24)step=v12::next(stock,mV12Hotbar,"cobblestone",24);
@@ -2026,14 +2043,16 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     if(batches<=0){mSupplySession.paused=true;return {"Supply paused: step budget exhausted; goal retained"};}
     if(step.action=="mine"){
         auto result=executeCommand("mine "+step.item+" "+std::to_string(std::min(64,step.item=="gravel"?step.count*8:step.count)));
-        if(mMode==Mode::Mine){mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches-1;result.push_back("V20 supply gathering: "+desc);}
+        if(mMode==Mode::Mine){mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches-1;result.push_back("V20 supply gathering: "+desc);
+            if(step.item=="obsidian")result.push_back("Obsidian is rare to find ready-made. Quicker: stop, put "+std::to_string(step.count)+" in your inventory and use resume");}
         else mSupplySession.paused=true;
         return result;
     }
     if(step.action=="construct"){
-        mV20Wait=v12::Need{"construct","nether_portal",1,"obsidian"};
+        const auto works=netherportal::works(World::get(),*mPortalBuildFrame);
+        if(!works){mPortalBuildFrame.reset();return {"Portal site changed; planning again"};}
+        beginPortal(*works);
         mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches-1;
-        mPortalBuildMoves=mPortalBuildTicks=0;
         return {"Constructing Nether portal from verified owned blocks; retained goal "+item};
     }
     if(step.action=="portal"){
@@ -2464,7 +2483,7 @@ bool Bot::tickV21Craft(sdk::Player* player){
 Pathfinder::Swim Bot::swimPolicy() const {
     using enum Pathfinder::Swim;
     if(!Settings::get().getBool("allowSwim",true)||mSwimTrouble>=3||mDirectBreakTarget||mPickup||mV21Place||
-       mEndTravelling||mPortalBuildTravelling||mPortalReturning)return Never;
+       mEndTravelling||mPortalReturning)return Never;
     switch(mMode){
     case Mode::Follow:return Float;
     case Mode::Mine:case Mode::GotoBlock:return Cross;
@@ -2978,55 +2997,30 @@ bool Bot::approachEndFrame(sdk::Player* player,const BlockPos& frame){
     }
     return false;
 }
-bool Bot::approachPortalCell(sdk::Player* player,const netherportal::Cell& cell){
-    if(!mPortalBuildFrame||++mPortalBuildMoves>64)return false;
-    const auto feet=standingBlock(player);auto& world=World::get();
-    auto reserved=netherportal::protectedCells(*mPortalBuildFrame);
-    int searches=0;
-    for(auto p:station::nearby(cell.position,2,-1,0)){
-        if(p==feet||!world.canWalkThrough(p)||!world.canWalkThrough({p.x,p.y+1,p.z})||terrain14::hazard(world,p)||terrain14::hazard(world,{p.x,p.y+1,p.z}))continue;
-        if(std::find(reserved.begin(),reserved.end(),p)!=reserved.end())continue;
-        Goal g;g.type=Goal::Type::Block;g.x=p.x;g.y=p.y;g.z=p.z;
-        Pathfinder::Budget b;b.bridgeTerrain=true;b.protectedCells=reserved;b.maxNodes=512;b.timeoutMs=b.failureTimeoutMs=30;
-        if(++searches>4)break;
-        auto path=Pathfinder::calculate(feet,g,b);if(!path||path->edges.empty())continue;
-        // Partial routes must include scaffold progress; every action is revalidated at execution.
-        if(!path->complete&&std::none_of(path->edges.begin(),path->edges.end(),[](const PathEdge& e){return !e.toPlace.empty();}))continue;
-        mMode=Mode::Goto;mGoal=g;mPortalBuildTravelling=true;mEndTicks=0;mExecutor.reset(player);
-        mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;return true;
-    }
-    return false;
+// The frame is a small building of its own. Afterwards the preparation goes on.
+void Bot::beginPortal(const netherportal::Works& works) {
+    std::vector<BuildCell> cells;
+    for(const auto& c:netherportal::construction(*mPortalBuildFrame))
+        if(!netherportal::cellReady(World::get(),c))cells.push_back({c.position,"minecraft:"+c.item});
+    for(const auto& p:works.room)cells.push_back({p,"minecraft:air"});
+    beginBuild("Nether portal",std::move(cells));
+    mPortalBuilding=true;
 }
-bool Bot::tickPortalConstruction(sdk::Player* player){
-    if(!player||!mV20Wait||mV20Wait->action!="construct")return false;
-    auto fail=[&](const std::string& why){stop();log("Portal construction paused: "+why);return true;};
-    if(!core::attack::gameplay())return true;
-    if(!mPortalBuildFrame||!player->dimension()||player->dimension()->id()!=mPortalBuildDimension)return fail("construction site dimension mismatch");
-    if(++mPortalBuildTicks>2400)return fail("construction timeout");
-    auto& world=World::get();
-    if(mV21Place){const int result=tickV21Place(player);if(result<0)return fail(mLastPlaceFailure);return true;}
-    if(netherportal::ring(world,*mPortalBuildFrame)){
-        const auto frame=*mPortalBuildFrame;mPortalBookmarks[mPortalBuildDimension]=frame;
-        const auto parent=mV19Supply;const int count=mV19SupplyCount,steps=mV19SupplyBatches;
-        resetV20Wait();mV19Supply.clear();mSupplySession.progress(steps);
-        mV13CommandPlayer=player;std::string error;
-        if(!refreshV13(player,error))return fail("inventory verification unavailable after construction");
+void Bot::finishPortal() {
+    const int steps=mV19SupplyBatches;
+    const auto frame=mPortalBuildFrame;
+    stop();
+    if(frame&&netherportal::ring(World::get(),*frame)){
+        mPortalBookmarks[mPortalBuildDimension]=*frame;mPortalTries=0;
+        mSupplySession.progress(steps);
         log("Nether portal frame verified; resuming parent preparation");
-        for(auto& msg:advanceV19Supply(parent,count,steps))log(msg);mV13CommandPlayer=nullptr;return true;
+    }else if(++mPortalTries<3){
+        mSupplySession.progress(steps);
+        log("The portal frame is not whole yet; planning again");
+    }else{
+        mPortalTries=0;
+        log("Portal construction paused: the frame cannot be finished here; go somewhere flat and use resume");
     }
-    std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
-    for(auto cell:netherportal::construction(*mPortalBuildFrame)){
-        if(netherportal::cellReady(world,cell))continue;
-        if(world.classify(cell.position)!=World::Class::Air)return fail("frame target obstructed");
-        if(v12::quantity(mV13Inventory.stock,cell.item)<1)return fail("construction material missing");
-        if(std::find(mV12Hotbar.begin(),mV12Hotbar.end(),cell.item)==mV12Hotbar.end()){
-            mInventoryRequired=cell.item;mEquippingArmor=false;mV37HotbarPhase=0;return true;
-        }
-        if(beginV21Place(player,{cell.position,{cell.position.x,cell.position.y-1,cell.position.z},1},cell.item))return true;
-        if(approachPortalCell(player,cell))return true;
-        return fail("no verified scaffold route to next frame block");
-    }
-    return fail("frame blocks present but portal geometry/interior invalid");
 }
 bool Bot::tickNetherPortal(sdk::Player* player){
     if(!player||!mV20Wait||mV20Wait->item!="nether_portal")return false;
@@ -3060,8 +3054,11 @@ bool Bot::tickNetherPortal(sdk::Player* player){
         log(autoContinue?"Nether portal transition verified; resuming preparation":"Nether portal transition verified");return true;
     }
     if(mEndEntering){
-        if(++mEndTicks>200)return fail("dimension transition not observed");
-        return true;
+        if(++mEndTicks<=140)return true;
+        if(++mPortalReentries>2)return fail("dimension transition not observed");
+        // Whoever has just come through a portal must leave it before it works again.
+        mEndEntering=false;mEndTicks=0;mPortalStepOut=true;mExecutor.reset(player);
+        log("The portal does nothing; stepping out and in again");
     }
     if(!world.refresh(dimension?dimension->blockSource():nullptr))return fail("world unavailable");
     if(!mNetherFrame){
@@ -3082,7 +3079,9 @@ bool Bot::tickNetherPortal(sdk::Player* player){
         core::attack::releaseUse();
         if(!mEndEnter){stop();log("Nether portal ignition verified: six portal blocks observed");return true;}
         const auto feet=standingBlock(player);
-        if(feet==frame.at(1,1)||feet==frame.at(2,1)){
+        const bool inside=feet==frame.at(1,1)||feet==frame.at(2,1);
+        if(!inside)mPortalStepOut=false;
+        else if(!mPortalStepOut){
             mExecutor.reset(player);mEndEntering=true;mEndTicks=0;
             log("Standing inside the verified Nether portal; awaiting dimension change");return true;
         }
@@ -3722,7 +3721,6 @@ bool Bot::tickV28Hunt(sdk::Player* player){
 
 void Bot::tickV20Wait(sdk::Player* player){
     if(!mV20Wait||!player)return;
-    if(mV20Wait->action=="construct"){tickPortalConstruction(player);return;}
     if(mV20Wait->action=="portal"){
         if(mV20Wait->item=="nether_portal")tickNetherPortal(player);
         else if(mV20Wait->item=="end_exit")tickEndExit(player);
@@ -4054,10 +4052,6 @@ void Bot::onPathFinished(sdk::Player *player) {
         return;
     }
     mRouteFailures = 0;
-    if(mPortalBuildTravelling&&mMode==Mode::Goto){
-        mPortalBuildTravelling=false;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);mEndTicks=0;
-        log("Portal scaffold approach reached; resuming construction");return;
-    }
     if(mPortalReturning&&mMode==Mode::Goto){
         mPortalReturning=false;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);mEndTicks=0;
         log("Recorded portal approach reached; resuming dimension travel");return;
@@ -4433,7 +4427,6 @@ void Bot::tickImpl(sdk::Player *player) {
             completeSupplyCheckpoint(player);return;
         }
     }
-    if(player&&mPortalBuildTravelling&&core::attack::gameplay()&&++mEndTicks>600){stop();log("Portal scaffold route timed out; goal retained");return;}
     if(player&&mPortalReturning&&core::attack::gameplay()&&++mEndTicks>2400){stop();log("Recorded portal route timed out; parent goal retained");return;}
     if(player&&mEndTravelling&&core::attack::gameplay()&&++mEndTicks>600){
         stop();log("End portal approach paused: route timeout");return;

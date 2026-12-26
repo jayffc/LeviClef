@@ -67,6 +67,8 @@ public:
     Generator generate;
     std::function<void(Game&, int chunkX, int chunkZ)> populate; // after a chunk was generated
     int loadedChunks = 5;
+    int dimension = 0;                            // 1 is the Nether: a plain of netherrack unless set
+    Generator elsewhere;                          // the dimension the player is not in
 
     // Player.
     void place(double x, double y, double z, float yaw = 0);
@@ -134,6 +136,8 @@ private:
     void hurt(double amount, const std::string& why);
     void breakBlock(BlockPos p);
     bool useOn(const Hit& hit);
+    bool light(BlockPos p);
+    void travel();
     V collide(const Box& box, V d);
     void slide(Body& body, double stepUp, bool careful);
     bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
@@ -142,7 +146,9 @@ private:
     bool openSky(BlockPos p);
     std::vector<Box> solids(const Box& area);
 
-    std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks;
+    std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks, chunksElsewhere;
+    std::optional<V> portalElsewhere;             // where the portal used last leads back to
+    int inPortal = 0, loading = 0;                // ticks
     std::multimap<int, BlockPos> updates;
     std::map<std::array<int, 3>, int> levels;     // flowing liquids; sources have none
     std::mt19937 random;

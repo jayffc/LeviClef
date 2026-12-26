@@ -24,6 +24,11 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 21 | Nothing below sand or gravel could be dug, so the bot got stuck in it | Dig what comes down as well, unless water could follow | Done in 1.6.31 |
 | 22 | No crafting table where the bot stood (shallow water, leaves, behind a wall): the recipe failed, or took 20 s longer | One search for the nearest place that will do, spread over ticks instead of cut off after 8 ms | Done in 1.6.31 |
 | 23 | With LeviLauncher 1.7.3 or later the bot reached a block and never broke it: the launcher dropped its button | Turn the launcher's input on for each press; stop with an explanation if presses are still lost | Done in 1.6.32 |
+| 24 | `netherprep` never got through from nothing: hunts stuck, tables out of reach, a full bag, creepers and archers | Hunt with the routes of `goto`; walk back to a station or make another; throw junk away; run or hide from what cannot be fought | Done in 1.6.33: 46 of 48 simulated worlds, 0 of 8 before |
+| 25 | The Nether portal was never finished: half a frame, then no route | Build it with `build`, where it takes the least work | Done in 1.6.33: 48 of 48 simulated worlds |
+| 26 | The portal needs ten obsidian, and the bot can only find it | Make it from a lava pool with a water bucket, without falling in | Open |
+| 27 | Blazes, endermen, the way to a fortress and the way back have never been tried | Add them to the simulated game first, then fix what it shows | Open |
+| 28 | Without armor a skeleton can kill the bot | Shield up while closing in; get a chestplate before the other iron | Open |
 | 8 | Player health is unknown, so the bot cannot retreat | Needs a verified health read for 1.26.60 | Blocked: device analysis |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |

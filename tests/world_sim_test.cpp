@@ -33,6 +33,9 @@ const std::vector<Task> tasks{
     {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
     // Long ones, with animals and monsters; only when asked for by name.
     {"nether_prep", {}, "netherprep", "", 0, 10800, "Nether supplies ready"},
+    {"portal", {{"diamond_pickaxe",1},{"iron_sword",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
+                {"iron_boots",1},{"golden_boots",1},{"bucket",1},{"obsidian",10},{"cobblestone",64},{"cobblestone",32},{"cooked_beef",24},{"oak_log",24},{"torch",16}},
+               "endprep", "", 0, 900, "Nether portal transition verified"},
     {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 

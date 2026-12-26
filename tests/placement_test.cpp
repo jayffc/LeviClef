@@ -300,13 +300,25 @@ void netherPortalTests(){
  auto cells=netherportal::construction(frame);CHECK(cells.size()==14);
  CHECK(std::count_if(cells.begin(),cells.end(),[](const auto& c){return c.item=="obsidian";})==10);
  CHECK(netherportal::missingObsidian(world,frame)==0);
- auto protectedCells=netherportal::protectedCells(frame);CHECK(protectedCells.size()==20);
  CHECK(netherportal::find(world,{1,0,-2}));
  for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)testworld::put(frame.at(x,y),"portal");
  CHECK(netherportal::active(world,frame));testworld::put(frame.at(2,4),"crying_obsidian");CHECK(!netherportal::ring(world,frame));
- testworld::reset();CHECK(netherportal::buildable(world,frame));CHECK(netherportal::missingObsidian(world,frame)==10);
- auto site=netherportal::site(world,{0,0,-2});CHECK(site);
- testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::buildable(world,frame));
+ testworld::reset();auto works=netherportal::works(world,frame);CHECK(works&&works->cost==28&&works->room.size()==12);
+ CHECK(netherportal::missingObsidian(world,frame)==10);
+ CHECK(!netherportal::works(world,frame,20)); // Too much work.
+ auto site=netherportal::site(world,{0,0,-2});CHECK(site&&netherportal::works(world,*site)->cost<=28);
+ // Rock is dug out, on the side where there is less of it.
+ for(int x=0;x<4;++x)for(int y=0;y<5;++y)testworld::put({x,y,1},"stone");
+ works=netherportal::works(world,frame);CHECK(works&&works->cost==28);
+ for(const auto& p:works->room)CHECK(p.z<=0);
+ for(int x=0;x<4;++x)for(int y=0;y<5;++y)testworld::put({x,y,-1},y==4?"stone":"dirt");
+ works=netherportal::works(world,frame);CHECK(works&&works->cost>28);
+ for(const char* built:{"chest","oak_planks","glass","stone_bricks"}){testworld::put(frame.at(1,1),built);CHECK(!netherportal::works(world,frame));}
+ testworld::put(frame.at(1,1),"cobblestone");CHECK(netherportal::works(world,frame)->cost==works->cost+8); // Rather elsewhere.
+ testworld::put(frame.at(1,1),"lava");CHECK(!netherportal::works(world,frame));
+ testworld::reset();testworld::put({0,5,0},"gravel");testworld::put(frame.at(0,4),"stone");
+ CHECK(netherportal::works(world,frame)); // That corner may stay as it is.
+ testworld::put({1,5,0},"gravel");testworld::put(frame.at(1,4),"stone");CHECK(!netherportal::works(world,frame));
  const auto wheat=replantRule("minecraft:wheat"),wart=replantRule("nether_wart");
  CHECK(wheat.item=="wheat_seeds"&&wheat.support=="farmland");
  CHECK(wart.item=="nether_wart"&&wart.support=="soul_sand");

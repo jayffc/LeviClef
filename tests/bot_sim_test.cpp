@@ -470,6 +470,66 @@ SCENARIO(hunt_unreachable_first) { // The nearest one is walled in; the others a
     hunted(g, "beef", 2, 150); CHECK(g.at({7, 64, 0}) == "air" && g.near(12, Cow).size() + g.near(64, Cow).size() >= 1); unharmed(g);
 }
 
+// ----- Nether portals -----
+
+static void netherKit(Game& g) {
+    for (const char* item : {"diamond_pickaxe", "iron_sword", "flint_and_steel", "shield", "iron_helmet", "iron_chestplate",
+                             "iron_leggings", "iron_boots", "golden_boots", "bucket", "crafting_table", "furnace"}) g.give(item);
+    g.give("cobblestone", 128); g.give("cooked_beef", 24); g.give("oak_log", 24);
+}
+static void frame(Game& g, BlockPos p) { // Bottom left corner, along x.
+    g.fill(p, {p.x + 3, p.y + 4, p.z}, "obsidian"); g.fill({p.x + 1, p.y + 1, p.z}, {p.x + 2, p.y + 3, p.z}, "air");
+}
+SCENARIO(portal_light_and_enter) {
+    frame(g, {6, 63, 3});
+    g.give("flint_and_steel");
+    g.run(1, [] { return false; });
+    g.command("lightnether");
+    CHECK(g.run(30, [&] { return g.at({7, 64, 3}) == "portal"; }));
+    finish(g, 5);
+    g.command("enternether");
+    CHECK(g.run(40, [&] { return g.dimension == 1; }));
+    CHECK(g.run(20, [&] { return g.said("portal transition verified"); }));
+    g.command("returnoverworld");
+    CHECK(g.run(60, [&] { return g.dimension == 0; })); unharmed(g);
+}
+SCENARIO(portal_built_for_endprep) { // From ten obsidian to standing in the Nether.
+    netherKit(g); g.give("obsidian", 10);
+    g.command("endprep");
+    CHECK(g.run(240, [&] { return g.dimension == 1; }));
+    CHECK(g.run(20, [&] { return g.said("resuming preparation"); }));
+    const auto arrived = g.feet();
+    CHECK(g.run(60, [&] { return std::abs(g.feet().x - arrived.x) + std::abs(g.feet().z - arrived.z) > 12; })); // Off to look for blazes.
+    unharmed(g);
+}
+
+SCENARIO(portal_dug_into_rock) { // In a mine there is no open place for it.
+    g.fill({-20, 60, -20}, {20, 80, 20}, "stone"); g.fill({-6, 64, 0}, {6, 65, 0}, "air");
+    g.put({2, 64, 1}, "chest"); g.put({-4, 66, 2}, "lava");
+    netherKit(g); g.give("obsidian", 10);
+    g.command("endprep");
+    CHECK(g.run(300, [&] { return g.dimension == 1; }));
+    unharmed(g);
+}
+SCENARIO(portal_finished_later) { // Two blocks short: it mines them and comes back.
+    netherKit(g); g.give("obsidian", 8);
+    g.put({16, 64, 5}, "obsidian"); g.put({16, 64, 7}, "obsidian");
+    g.command("endprep");
+    CHECK(g.run(300, [&] { return g.dimension == 1; }));
+    unharmed(g);
+}
+
+SCENARIO(portal_waits_for_obsidian) { // Nothing to be found: it says so, and goes on once it is there.
+    netherKit(g);
+    g.command("endprep");
+    CHECK(g.run(20, [&] { return g.said("takes 10 obsidian"); }));
+    CHECK(g.run(900, [&] { return g.said("No obsidian around here"); })); CHECK(!g.holdsInput());
+    g.give("obsidian", 10);
+    g.command("resume");
+    CHECK(g.run(300, [&] { return g.dimension == 1; }));
+    unharmed(g);
+}
+
 // ----- Inventory -----
 
 SCENARIO(drops_junk_for_room) { // Picked up along the way; what was there before stays.

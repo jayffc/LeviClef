@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.32-dev**.
+This guide describes the experimental development branch through **1.6.33-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -116,8 +116,12 @@ and does not request a torch reserve. Automatic torch placement is disabled,
 including when an older configuration enabled it.
 
 `netherprep` prepares supplies; `nethermineprep` also requests obsidian.
-In 1.6.7, `endprep` can continue through constructing or reusing a Nether portal
-and travelling between dimensions. This does not include locating a fortress.
+`endprep` starts with the same supplies and then builds or reuses a Nether portal
+and travels between dimensions. This does not include locating a fortress.
+
+**Bring ten obsidian for the portal.** The bot cannot make obsidian and rarely finds
+any that it can mine. Put it in your inventory before `!endprep;`, or when the bot
+says that there is none around, followed by `!resume;`.
 
 ### Food
 
@@ -131,11 +135,8 @@ more hunting is requested. Animals and terrain must be available in loaded
 regions; the bot cannot create them. Peaceful difficulty removes hostile mobs,
 not farm animals. Easy difficulty can still spawn hostile mobs.
 
-Development builds try recorded return waypoints when leaving caves, then bounded
-ascending routes if no usable entry route is known. They can mine safe obstacles
-and place adjacent steps when the required owned materials and support faces
-are available. Lava, unknown blocks, unsuitable tools and an unreachable support
-can still prevent a route. The bot reports a pause rather than claiming it escaped.
+The hunt walks, digs and climbs like `goto`, so it also finds its way out of a cave;
+see [Hunting since 1.6.33-dev](#hunting-since-1633-dev).
 During active tasks the native mod checks hunger before selecting cooked meat. Nether preparation
 requests food below four cooked portions. An explicit food goal uses the requested
 quantity. Owned raw meat can be cooked before acquiring a hunting sword.
@@ -185,10 +186,15 @@ Netherite is optional for beating the game.
 
 Commands require an idle bot and live inventory access. Supply goals use portal
 steps internally and recover portable workstations before leaving. A missing
-Nether frame can be constructed on a suitable nearby clear site with obsidian
-and cobblestone scaffolding. Every placed block is checked; obstructed sites,
-unreachable supports or missing materials cause a bounded pause. Protect the
-world yourself before testing experimental terrain changes.
+Nether frame is built like a small `!build`, within about seven blocks of the
+player and where it takes the least work: ten obsidian, cobblestone for the four
+corners and some more to climb on. The bot digs away earth, rock and leaves that are
+in the way, but keeps clear of water and lava and does not dig up planks, bricks,
+glass, chests and the like. After three failed attempts at the frame it pauses.
+Protect the world yourself before testing experimental terrain changes.
+
+A portal you have just come out of works again only after you leave it once. The
+bot steps out and in again by itself.
 
 Transitions are accepted only after the observed dimension changes to the
 expected destination. End activation requires a complete twelve-frame ring and
@@ -211,8 +217,11 @@ and stripped logs. A specific `spruce_log` request searches for that exact log.
 
 The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
 With a full bag it first tries to merge common blocks from the hotbar. If that
-cannot free a slot, it can drop surplus stone, cobblestone or cobbled deepslate
-from the hotbar. It verifies the selected stack and keeps at least 128 building
+cannot free a slot, it throws things away from the hotbar: first junk such as
+flowers, seeds, saplings, wool, bones and rotten flesh, then surplus stone, and raw
+meat last. It never throws away junk or meat that you owned when the task began. It
+turns towards an open side first and does not collect the thrown items again.
+It verifies the selected stack and keeps at least 128 building
 blocks in total. Supply goals also protect the cobblestone scaffold reserve.
 When it cannot free space, it waits and checks again after you free a slot.
 Use `!discardstone off;` to disable automatic disposal. Merging remains available.
@@ -223,6 +232,9 @@ recovery drains its contents before mining it; breaking a furnace needs a suitab
 pickaxe. Do not assume a placed station is already back in the inventory until
 pickup is verified. Native furnace actions require a safe observed callback;
 missing context causes bounded reopen attempts and then a pause.
+A furnace that holds other items is left alone, and so is a table or furnace that
+cannot be reached; the bot places another one. It leaves the furnace screen when a
+monster comes close and goes on smelting afterwards.
 
 ## 7. Pauses and troubleshooting
 
@@ -238,6 +250,8 @@ missing context causes bounded reopen attempts and then a pause.
 | The bot walks up to a block and only stands there | LeviLauncher 1.7.3 and later ignore the bot's button while their own Pojav Controls are off. 1.6.32-dev turns that input on by itself; with an older version, turn on Pojav Controls in the launcher's mods. |
 | `Stopped: the game does not receive the bot's button` | Turn on Pojav Controls in LeviLauncher's mods and repeat the command. Report the line with `input=` below the message. |
 | The touch buttons disappear while the bot works | Expected on current launchers; they return about two seconds after the last press. STOP and the mod panel stay available. |
+| `No obsidian around here` | Put ten obsidian in your inventory and use `!resume;`. |
+| `Hunt paused: nothing gained for a long time` | There is no suitable animal or monster nearby. Walk to another area and use `!resume;`. |
 | A command has no effect | Check syntax, clear repeated text, stop a conflicting task and close the mod panel. |
 
 In development builds, persistent events are written to
@@ -255,15 +269,13 @@ possible. For movement failures, describe the ceiling, floor, water/lava and the
 available building blocks. Do not upload game APKs, proprietary libraries,
 account credentials or unrelated personal logs.
 
-### Food navigation in 1.6.6-dev
+### Hunting since 1.6.33-dev
 
-Food search exits the cave before choosing farm animals. Once on the surface,
-pursuit no longer digs toward animals through walls or terrain. When no suitable
-animal is found, the bot chooses another unattempted chunk region rather than
-repeating the same local ring. Surface movement is checked one edge at a time.
-Food routes may wade across verified one-block-deep water with firm floor and
-headroom. They never enter deep water on purpose; after a fall into it the bot
-swims to the nearest shore and resumes.
+`!food`, `!hunt` and the preparations look for animals or monsters within 32 blocks.
+With none in sight the bot keeps walking in one direction and looks around on the
+way, also up and out of a cave. It walks with the same routes as `goto`: it may dig,
+place blocks and swim. An animal it cannot get at is left alone for two minutes.
+After a long time without any gain the hunt pauses.
 
 
 ### Workstation and pickup recovery in 1.6.8-dev
@@ -327,24 +339,12 @@ the requested tool type. Stopping clears pending state even if the HUD was idle.
 
 ### Navigation in 1.6.13-dev
 
-During a surface food search, the bot can wade through one block of water above
-a verified floor with room to breathe. If the water deepens, it releases movement
-and looks for another route. To try this, start `!food 16;` with fewer than 16
-cooked food items and animals visible across a shallow stream.
-
 A bot starting a jump beside an overhang first moves toward the center of its
 takeoff block if that gives it enough room. When part of a route becomes
 obstructed, the next search can avoid that specific step. Blocks in the main
 inventory are moved to the hotbar when the next step actually requires building.
 
-### Food search and recovery in 1.6.14-dev
-
-If a cave waypoint is blocked, the hunter tries the preceding recorded waypoint.
-On the surface, it can search off-axis chunks and can approach more closely
-when a nearby animal is still outside attack range. The search has a limit of
-64 visited or attempted chunks, including the starting chunk.
-
-### Defense in 1.6.26-dev
+### Defense since 1.6.26-dev
 
 While a task is active the bot turns towards a monster about six blocks away,
 hits it as soon as it comes within reach and keeps just outside its reach. It
@@ -353,8 +353,14 @@ monsters in its way. It never attacks endermen or zombified piglins, nor piglins
 while it wears gold armor. It uses the best sword, axe or pickaxe on the hotbar.
 After 20 seconds, or when it cannot reach the monster, it continues the task and
 does not defend itself for one second, or longer after several such fights in a
-row, up to ten seconds. It does not know its own health and
-never flees. `!set v21Combat false;` turns the defense off.
+row, up to ten seconds. `!set v21Combat false;` turns the defense off.
+
+Since 1.6.33-dev it runs from a creeper that is about to blow up. When it cannot get
+at an archer it hides, or puts blocks in front of itself, and then leaves the ores
+near that place alone for three minutes. For a minute after a fight it eats earlier
+to heal.
+It still does not know its own health: **a skeleton can kill it as long as it has no
+armor**, so keep an eye on the health bar during the first half hour.
 
 ### Swimming in 1.6.27-dev
 
@@ -398,6 +404,7 @@ and logs keep the direction the game gives them.
 
 The native mod reads the hunger attribute in Bedrock 1.26.60.04_RC3 ARM64.
 During eligible active tasks it can select cooked chicken or mutton at 14/20
-or below and cooked beef or pork at 12/20 or below. An unknown build or
+or below and cooked beef or pork at 12/20 or below, and either one at 17/20 or below
+in the minute after a fight. An unknown build or
 unavailable reading skips the meal. Only LeviClef needs to be enabled.
 Disable the older Auto Food behavior pack if you previously installed it.

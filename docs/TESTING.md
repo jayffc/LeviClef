@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.32-dev**.
+This document describes the experimental development branch through **1.6.33-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -577,3 +577,39 @@ confirmed on the device that sent the report.
 
 To check on a device: with Pojav Controls off, `!mine oak_log 3;` must break the
 first log; about two seconds after the task ends the touch buttons must be back.
+
+## 1.6.33-dev preparing for the Nether from nothing
+
+`netherprep` with an empty inventory, in natural worlds with animals and monsters:
+
+| | 1.6.32-dev | 1.6.33-dev |
+| --- | --- | --- |
+| Everything from nothing | 0 of 8 worlds | 46 of 48 worlds, 26 minutes of game time on average |
+| With 24 cooked meat at the start | not measured | 24 of 24 worlds |
+| `endprep` with the supplies and ten obsidian, until arrival in the Nether | portal never finished, even on flat ground | 48 of 48 worlds, 36 s on average |
+
+The two worlds that fail end with the player shot by skeletons before it has any
+armor.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| Hunts followed waypoints of their own and got stuck in caves, at water and behind leaves | Hunts use the routes of `goto`, look around on the way and leave prey alone that cannot be got at | `hunt_` scenarios, natural worlds |
+| A table or furnace that was hidden, out of reach or in use ended the preparation | Walks back to it, digs a place for a new one or uses another | `craft_`, `smelt_` scenarios, natural worlds |
+| A full bag of wool, seeds and bones ended the preparation | Throws junk away behind itself and does not collect it again | `drops_junk_for_room`, unit tests |
+| Stood next to a creeper until it blew up | Hits it for half a second, then runs out of its reach or sight | `runs_from_creeper`, unit tests |
+| Kept digging while an archer out of reach shot at it | Hides, or builds cover, and leaves the ores there alone for a while | `archer_out_of_reach`, unit tests |
+| The frame of the portal got stuck half way up | It is a small building now, with room dug out where needed | `portal_` scenarios, natural worlds |
+| `lightnether`, `enternether`, `returnoverworld`, `activateend` and `enterend` refused to work as the first command | They read the inventory by themselves | `portal_light_and_enter` |
+| Waited forever in a portal it had just come out of | Steps out and in again | `portal_light_and_enter` |
+
+```bash
+build/host-tests/natural_worlds nether_prep 48   # about a minute
+build/host-tests/natural_worlds portal 48        # a few seconds
+```
+
+The simulated Nether is a flat plain without monsters. Hunting blazes and endermen
+there, the way back and everything about the End have not been tried anywhere.
+
+Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
+`!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
+the frame being built.

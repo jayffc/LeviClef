@@ -122,6 +122,10 @@ Game::Game(unsigned seed) : random(seed) {
         for (int x=0;x<16;++x) for (int z=0;z<16;++z) for (int y=Bottom;y<64;++y)
             cell(c,x,y,z) = id(y==Bottom ? "bedrock" : y<60 ? "stone" : y<63 ? "dirt" : "grass_block");
     };
+    elsewhere = [](Chunk& c, int, int) {
+        for (int x=0;x<16;++x) for (int z=0;z<16;++z) for (int y=Bottom;y<100;++y)
+            if (y<64||y>90) cell(c,x,y,z) = id(y==Bottom||y==99 ? "bedrock" : "netherrack");
+    };
     place(.5, 64, .5);
 }
 Game::~Game() { game = nullptr; }
@@ -397,9 +401,15 @@ bool Game::useOn(const Hit& hit) {
         screen=n=="crafting_table"?Screen::Table:n=="furnace"||n=="lit_furnace"?Screen::Furnace:Screen::Other;
         screenBlock=hit.cell;openedAt=tick;return true;
     }
+    static constexpr int faces[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+    if (held.count>0&&held.item=="flint_and_steel") {
+        const BlockPos to{hit.cell.x+faces[hit.face][0],hit.cell.y+faces[hit.face][1],hit.cell.z+faces[hit.face][2]};
+        if (!isAir(at(to))) return false;
+        if (!light(to)) put(to,"fire");
+        return true;
+    }
     const auto block=held.count>0?placedBlock(held.item):std::string{};
     if (block.empty()) return false;
-    static constexpr int faces[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
     BlockPos to=hit.cell;
     if (!replaceable(at(to))||isAir(at(to))) to={to.x+faces[hit.face][0],to.y+faces[hit.face][1],to.z+faces[hit.face][2]};
     if (!replaceable(at(to))) return false;
@@ -415,6 +425,40 @@ bool Game::useOn(const Hit& hit) {
     if (verbose) std::cout<<"  "<<tick/20.<<"s "<<block<<" placed at "<<to.x<<' '<<to.y<<' '<<to.z<<" from "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';
     if (!--held.count) held={};
     return true;
+}
+
+// Fills the smallest obsidian frame around `p`, two wide and three high inside.
+bool Game::light(BlockPos p) {
+    for (const bool alongX:{true,false}) for (int left=0;left<2;++left) for (int low=0;low<3;++low) {
+        const auto cell=[&](int x,int y){return BlockPos{p.x+(alongX?x-left:0),p.y+y-low,p.z+(alongX?0:x-left)};};
+        bool whole=true;
+        for (int x=-1;x<=2;++x) for (int y=-1;y<=3;++y) {
+            const bool side=x<0||x>1, end=y<0||y>2;
+            if (side&&end) continue; // Corners do not matter.
+            whole&=side||end?at(cell(x,y))=="obsidian":isAir(at(cell(x,y)));
+        }
+        if (!whole) continue;
+        for (int x=0;x<2;++x) for (int y=0;y<3;++y) put(cell(x,y),"portal");
+        return true;
+    }
+    return false;
+}
+// To the other dimension, into the portal that leads back.
+void Game::travel() {
+    const V left=body.at;
+    std::swap(chunks,chunksElsewhere);std::swap(generate,elsewhere);
+    entities.clear();updates.clear();levels.clear();digging.reset();
+    dimension=1-dimension;
+    std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId,&dimension,sizeof(dimension));
+    if (portalElsewhere) place(portalElsewhere->x,portalElsewhere->y,portalElsewhere->z);
+    else {
+        const BlockPos to{int(std::floor(left.x/8)),64,int(std::floor(left.z/8))};
+        fill({to.x-1,63,to.z},{to.x+2,67,to.z},"obsidian");fill({to.x,64,to.z},{to.x+1,66,to.z},"portal");
+        fill({to.x-1,64,to.z-1},{to.x+2,66,to.z-1},"air");fill({to.x-1,64,to.z+1},{to.x+2,66,to.z+1},"air");
+        place(to.x+.5,64,to.z+.5);
+    }
+    portalElsewhere=left;inPortal=-1;screen=Screen::Other;loading=40;
+    if (verbose) std::cout<<"  "<<tick/20.<<"s the portal leads to dimension "<<dimension<<'\n';
 }
 
 void Game::stepHands() {
@@ -625,6 +669,9 @@ void Game::step() {
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
     }
     stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepWorld();
+    if (loading&&!--loading) screen=Screen::None;
+    if (!touches(body,[](auto& n){return n=="portal";})) inPortal=0; // Out of it once, then it works again.
+    else if (inPortal>=0&&++inPortal>=80) travel();
     if (health<=0) throw std::runtime_error("the player died: "+(damage.empty()?std::string("?"):damage.back()));
 }
 bool Game::run(double limit, const std::function<bool()>& until) {

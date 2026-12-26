@@ -65,6 +65,7 @@ public:
     static std::uint16_t id(const std::string& name);
     static std::uint16_t& cell(Chunk& c, int x, int y, int z) { return c.cells[((y - Bottom) * 16 + z) * 16 + x]; }
     Generator generate;
+    std::function<void(Game&, int chunkX, int chunkZ)> populate; // after a chunk was generated
     int loadedChunks = 5;
 
     // Player.
@@ -89,6 +90,8 @@ public:
     Entity& drop(V at, Stack stack);
     std::vector<std::unique_ptr<Entity>> entities;
     std::vector<Entity*> near(double range, int filter);
+    bool monsters = false;                        // appear in the dark, 24 blocks away or more
+    bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
     // Time. One step is 50 ms of game time.
     void command(const std::string& text);
@@ -126,6 +129,7 @@ private:
     void stepScreen();
     void stepHands();
     void stepEntities();
+    void stepSpawns();
     void hurt(double amount, const std::string& why);
     void breakBlock(BlockPos p);
     bool useOn(const Hit& hit);
@@ -134,6 +138,7 @@ private:
     bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
     bool free(const Box& box);
     bool clear(V from, V to);
+    bool openSky(BlockPos p);
     std::vector<Box> solids(const Box& area);
 
     std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks;

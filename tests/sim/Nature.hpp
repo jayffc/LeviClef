@@ -96,9 +96,21 @@ inline Game::Generator world(std::uint32_t seed) {
     };
 }
 
+// Herds graze on about every seventh piece of land.
+inline void herds(Game& g, std::uint32_t seed, int chunkX, int chunkZ) {
+    if (chance(seed + 900, chunkX, 0, chunkZ) > .14) return;
+    const auto roll = mix(seed + 901, chunkX, 0, chunkZ);
+    const int type = roll % 4 == 0 ? Cow : roll % 4 == 1 ? Pig : roll % 4 == 2 ? Sheep : Chicken;
+    for (int i = 0; i < 4; ++i) {
+        const int x = chunkX * 16 + 5 + i % 2 * 4, z = chunkZ * 16 + 5 + i / 2 * 4, top = ground(seed, x, z);
+        if (g.at({x, top, z}) == "grass_block" && top > Sea) g.spawn(type, {x + .5, top + 1., z + .5}, type == Chicken ? 4 : type == Sheep ? 8 : 10);
+    }
+}
+
 // Starts the player on dry ground near the origin.
-inline void enter(Game& g, std::uint32_t seed) {
+inline void enter(Game& g, std::uint32_t seed, bool life = false) {
     g.generate = world(seed);
+    if (life) { g.monsters = true; g.populate = [seed](Game& game, int x, int z) { herds(game, seed, x, z); }; }
     for (int r = 0; r < 400; ++r) {
         const int x = int(mix(seed, r, 1, 0) % (20 + r)) - (20 + r) / 2, z = int(mix(seed, r, 2, 0) % (20 + r)) - (20 + r) / 2;
         const int top = ground(seed, x, z);

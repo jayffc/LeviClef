@@ -133,7 +133,9 @@ Game::Chunk* Game::chunk(int cx, int cz, bool force) {
     if (!c) {
         const double began=cpuMs();
         c = std::make_unique<Chunk>(); generate(*c,cx,cz);
+        auto* made=c.get(); if (populate) populate(*this,cx,cz);
         generating+=cpuMs()-began;
+        return made;
     }
     return c.get();
 }
@@ -272,6 +274,14 @@ bool Game::touches(const Body& b, const std::function<bool(const std::string&)>&
 }
 
 void Game::hurt(double amount, const std::string& why) {
+    if (why=="mob attack"||why=="arrow"||why=="creeper"||why=="fireball") {
+        double points=0;
+        for (const auto& a:armor) if (a.count>0) {
+            const std::string& n=a.item;const bool iron=n.starts_with("iron_"),diamond=n.starts_with("diamond_");
+            points+=ends(n,{"_helmet"})?diamond?3:2:ends(n,{"_chestplate"})?diamond?8:iron?6:5:ends(n,{"_leggings"})?diamond?6:iron?5:3:diamond?3:iron?2:1;
+        }
+        amount*=1-.04*points;
+    }
     health-=amount; damage.push_back(why);
     if (verbose) std::cout<<"  !! "<<amount<<" damage: "<<why<<" (health "<<health<<")\n";
 }
@@ -514,8 +524,9 @@ bool Game::clear(V from, V to) {
 void Game::stepEntities() {
     std::vector<std::pair<V,Stack>> loot;
     for (std::size_t i=0;i<entities.size();++i) {
-        auto& e=*entities[i];++e.age;if (e.cooldown>0) --e.cooldown;if (e.panic>0) --e.panic;
-        auto& b=e.body;
+        auto& e=*entities[i];auto& b=e.body;
+        if (std::hypot(b.at.x-body.at.x,b.at.z-body.at.z)>54) continue; // Not simulated.
+        ++e.age;if (e.cooldown>0) --e.cooldown;if (e.panic>0) --e.panic;
         const bool water=touches(b,[](auto& n){return isWater(n);});
         if (e.type==ItemType) {
             if (touches(b,[](auto& n){return isLava(n)||n=="fire";})||e.age>6000) {e.health=0;continue;}
@@ -566,6 +577,37 @@ void Game::stepEntities() {
     for (auto& [at,stack]:loot) drop({at.x,at.y+.3,at.z},stack);
 }
 
+// Monsters appear in the dark: on the surface at night, below ground at any time.
+void Game::stepSpawns() {
+    if (!monsters) return;
+    if (tick%200==0) std::erase_if(entities,[&](auto& e){
+        if (!(e->type&0x800)||(e->type&0xFFFF)==PlayerType) return false;
+        const double away=std::hypot(e->body.at.x-body.at.x,e->body.at.y-body.at.y,e->body.at.z-body.at.z);
+        const bool burns=(e->type==Zombie||e->type==Skeleton)&&!night()&&openSky(cellOf(e->body.at));
+        return away>54||burns;
+    });
+    if (tick%20) return;
+    int around=0;for (auto& e:entities) around+=(e->type&0x800)!=0&&e->type!=ItemType;
+    for (int tries=0;tries<6&&around<10;++tries) {
+        const double angle=double(random()%6283)/1000,away=24+double(random()%20);
+        const int x=int(std::floor(body.at.x+std::cos(angle)*away)),z=int(std::floor(body.at.z+std::sin(angle)*away));
+        BlockPos p{x,int(body.at.y)-24+int(random()%48),z};
+        for (int n=0;n<16&&collision(at({p.x,p.y-1,p.z})).empty();++n) --p.y;
+        if (!isAir(at(p))||!isAir(at({p.x,p.y+1,p.z}))||collision(at({p.x,p.y-1,p.z})).empty()) continue;
+        bool light=false; // Daylight reaches a few blocks into an opening.
+        for (int i=0;i<9&&!light&&!night();++i) light=openSky({p.x+(i%3-1)*5,p.y,p.z+(i/3-1)*5});
+        if (light) continue;
+        const int roll=int(random()%100);
+        const int type=roll<38?Zombie:roll<62?Skeleton:roll<82?Spider:roll<91?Creeper:Enderman;
+        spawn(type,{x+.5,double(p.y),z+.5},type==Enderman?40:type==Spider?16:20);++around;
+    }
+}
+bool Game::openSky(BlockPos p) {
+    for (int y=p.y;y<std::min(Top,p.y+100);++y)
+        if (const auto here=raw({p.x,y,p.z},true); !collisions[here].empty()&&!ends(nameOf(here),{"_leaves"})) return false;
+    return true;
+}
+
 void Game::command(const std::string& text) {
     if (verbose) std::cout<<"  > "<<text<<'\n';
     bot::Bot::get().queueCommand(text);
@@ -578,7 +620,7 @@ void Game::step() {
         slowest=spent;
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
     }
-    stepScreen();stepHands();stepPlayer();stepEntities();stepWorld();
+    stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepWorld();
     if (health<=0) throw std::runtime_error("the player died: "+(damage.empty()?std::string("?"):damage.back()));
 }
 bool Game::run(double limit, const std::function<bool()>& until) {

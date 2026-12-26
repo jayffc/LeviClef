@@ -20,7 +20,7 @@ using levibatone::bot::Bot;
 
 namespace {
 
-struct Task { const char* name; std::vector<Stack> kit; const char* command; const char* item; int want; double limit; };
+struct Task { const char* name; std::vector<Stack> kit; const char* command; const char* item; int want; double limit; const char* done = nullptr; };
 const std::vector<Task> tasks{
     {"coal", {{"stone_pickaxe",1}}, "mine coal_ore 8", "coal", 8, 400},
     {"iron", {{"stone_pickaxe",1},{"cobblestone",32}}, "mine iron_ore 6", "raw_iron", 6, 600},
@@ -31,6 +31,8 @@ const std::vector<Task> tasks{
     {"hands", {}, "goto -120 90", "", 0, 300},
     {"stone_pickaxe", {}, "supply stone_pickaxe 1", "stone_pickaxe", 1, 600},
     {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
+    // Long ones, with animals and monsters; only when asked for by name.
+    {"nether_prep", {}, "netherprep", "", 0, 10800, "Nether supplies ready"},
     {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 
@@ -39,6 +41,9 @@ struct Result { double seconds = 0, walked = 0, slowest = 0, health = 20; int mi
 void surroundings(Game& g) {
     const auto feet = g.feet();
     std::printf("at %.2f %.2f %.2f\n", g.body.at.x, g.body.at.y, g.body.at.z);
+    for (const auto& s : g.slots) if (s.count) std::printf("  %d %s", s.count, s.item.c_str());
+    for (const auto& s : g.armor) if (s.count) std::printf("  wears %s", s.item.c_str());
+    std::puts("");
     for (auto* e : g.near(16, ItemType))
         std::printf("  item %s x%d at %.2f %.2f %.2f age %d\n", e->stack.item.c_str(), e->stack.count, e->body.at.x, e->body.at.y, e->body.at.z, e->age);
     for (int y = feet.y + 3; y >= feet.y - 4; --y) {
@@ -58,14 +63,14 @@ void surroundings(Game& g) {
 Result run(const Task& task, unsigned seed, bool watch) {
     Game g(seed); g.verbose = watch;
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
-    nature::enter(g, seed);
+    nature::enter(g, seed, task.done);
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     std::string why;
     const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
     Plan plan = hut();
     try {
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { return supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("aused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) surroundings(g);
@@ -78,8 +83,9 @@ Result run(const Task& task, unsigned seed, bool watch) {
         r.got = plan.wrong(g);
         r.ok = why.empty() && !r.got && Bot::get().mode() == Bot::Mode::Idle;
     } else {
-        r.got = *task.item ? g.count(task.item) : g.count("oak_log") + g.count("birch_log");
-        r.ok = why.empty() && r.got >= task.want;
+        if (task.done) { r.ok = why.empty() && g.said(task.done); r.got = r.ok; }
+        else r.got = *task.item ? g.count(task.item) : g.count("oak_log") + g.count("birch_log");
+        if (!task.done) r.ok = why.empty() && r.got >= task.want;
     }
     if (why.empty() && !g.log.empty()) why = g.log.back().text;
     if (!r.ok) std::snprintf(r.last, sizeof r.last, "%s", why.c_str());
@@ -102,7 +108,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<std::pair<const Task*, unsigned>> jobs;
-    for (const auto& task : tasks) if (only == "all" || only == task.name)
+    for (const auto& task : tasks) if (only == "all" ? !task.done : only == task.name)
         for (unsigned seed = 1; seed <= seeds; ++seed) jobs.push_back({&task, seed});
     std::vector<Result> results(jobs.size());
     std::map<pid_t, std::pair<std::size_t, int>> running;

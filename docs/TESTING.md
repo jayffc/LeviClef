@@ -614,6 +614,22 @@ Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, 
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
 
+## 1.6.36-dev the stronghold and its portal
+
+The simulated game now has Eyes of Ender that fly, fall down again or break, a stronghold
+with open lava pools and a silverfish spawner in its portal room, frames that take eyes,
+and an End portal that leads to an empty End.
+
+| Task in unseen generated worlds | Result |
+|---|---|
+| `stronghold` with 20 eyes and iron armor, until the portal is open | 35 of 36 worlds, 5 minutes on average |
+
+The one that fails is killed by a skeleton on the way. The search was measured on its own:
+no run has gone from an empty inventory to the open portal in one go. The portal lies 300
+to 700 blocks from the start there; in Minecraft it can be much farther. How the real game
+draws the flight of an eye, pushes the player and names the blocks of the room is only
+assumed.
+
 ## 1.6.35-dev obsidian from lava and water, and a tidy bag
 
 The simulated game now has buckets that take liquid from sources only, liquids that dry

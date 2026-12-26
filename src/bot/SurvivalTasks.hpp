@@ -48,7 +48,7 @@ inline Requirement requirement(std::string block){
     if(block=="iron_ore"||block=="copper_ore"||block=="lapis_ore")return {"pickaxe",2};
     if(block=="granite"||block=="diorite"||block=="andesite"||block=="tuff"||block=="calcite"||block=="blackstone"||block=="basalt"||block=="smooth_basalt"||block=="end_stone"||
        block=="sandstone"||block=="red_sandstone"||block=="hardened_clay"||block.ends_with("_terracotta")||block=="dripstone_block"||block.ends_with("_nylium"))return {"pickaxe",1};
-    if(block=="furnace"||block=="lit_furnace"||block.starts_with("nether_brick"))return {"pickaxe",1};
+    if(block=="furnace"||block=="lit_furnace"||block.starts_with("nether_brick")||block.find("stone_brick")!=block.npos||block=="stonebrick"||block=="mob_spawner"||block=="iron_bars")return {"pickaxe",1};
     if(block=="crafting_table")return {"axe",0};
     if(block=="coal_ore"||block=="stone"||block=="cobblestone"||block=="deepslate"||block=="cobbled_deepslate"||block=="netherrack"||block=="quartz_ore"||block=="nether_quartz_ore"||block=="nether_gold_ore")return {"pickaxe",1};
     if(block=="wood_log"||woodLog(block)||woodPlanks(block))return {"axe",0};

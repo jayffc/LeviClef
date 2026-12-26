@@ -170,7 +170,7 @@ std::string Bot::modeLabel() const {
             return "supply paused "+(mSupplySession.goal.empty()?mV20Wait->item:mSupplySession.goal);
         return mV20Wait?mV20Wait->action+"/checkpoint "+mV20Wait->item:!mSupplySession.goal.empty()?(mSupplySession.paused?"supply paused ":"supply resuming ")+mSupplySession.goal:"idle";
     case Mode::Goto:
-        return mHuntTravelling&&mV20Wait&&mV20Wait->action=="cast"?"making obsidian":mHuntTravelling?"hunt/route "+(mV20Wait?mV20Wait->item:std::string{}):"goto";
+        return mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"?"to the stronghold":mHuntTravelling&&mV20Wait&&mV20Wait->action=="cast"?"making obsidian":mHuntTravelling?"hunt/route "+(mV20Wait?mV20Wait->item:std::string{}):"goto";
     case Mode::GotoBlock:
         return "getto " + mMineTarget;
     case Mode::Mine:
@@ -252,7 +252,7 @@ void Bot::onWorldLeft() {
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
-    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();
+    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mLookedAt.clear();mOnward=false;
     mPortalBookmarks={};mLastDimensionId=-1;mTrail.clear();mTrailDimension=-1;mPortalLook=0;
     core::attack::releaseUse();
     mHuntTravelling=false;
@@ -367,7 +367,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     if (command == "stop" || command == "cancel") {
         const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mLiquidTicks>0 || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
-        mSupplySession.clear();stop();mUserStopped=true;
+        mSupplySession.clear();stop();mUserStopped=true;mOnward=false;
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
@@ -634,7 +634,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mDiscard.retryWhenStoneMoves=enabled;
         return {enabled?"Excess stone disposal enabled (default Q binding)":"Excess stone disposal disabled; free inventory space manually"};
     }
-    const bool portals=command=="lightnether"||command=="enternether"||command=="returnoverworld"||command=="activateend"||command=="enterend";
+    const bool portals=command=="lightnether"||command=="enternether"||command=="returnoverworld"||command=="activateend"||command=="enterend"||command=="stronghold";
     const bool needsInventory=portals||command=="supply"||command=="mine"||command=="goto"||command=="get"||command=="craftplan"||command=="fight";
     // These also work without it, but then cannot eat, fight or replant.
     const bool usesInventory=needsInventory||command=="farm"||command=="follow"||command=="explore"||command=="getto"||command=="build";
@@ -670,6 +670,27 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             if(nextWayBack(mV13CommandPlayer))return {"Going back to the recorded portal first; close panel"};
         }
         return {"Nether portal operation queued; requires an existing obsidian frame; close panel"};
+    }
+    if(command=="stronghold"){
+        if(args.size()!=1)return {"usage: stronghold"};
+        if(mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||mRingSurvey.active()||mEyeSurvey.active()||mEyeThrowQueued||
+           (!mSupplySession.goal.empty()&&!mSupplySession.paused))return {"stop the active task first"};
+        if(!mV13Live||!mV13CommandPlayer)return {"enable invauto on first"};
+        auto* dimension=mV13CommandPlayer->dimension();
+        if(!dimension||dimension->id()!=0)return {"The stronghold lies in the Overworld; go there first"};
+        std::string error;
+        if(!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
+        const int eyes=v12::quantity(mV13Inventory.stock,"ender_eye");
+        if(eyes<12)return {"The portal takes 12 eyes of ender and you have "+std::to_string(eyes)+"; endprep makes them"};
+        mSupplySession.clear();resetV20Wait();mOwnedBefore=mV13Inventory.stock;
+        mV20Wait=v12::Need{"seek","end_portal",1,""};
+        return {"Looking for the stronghold and its End portal; close panel"};
+    }
+    if(command=="beatgame"||command=="zerar"){
+        if(args.size()!=1)return {"usage: beatgame"};
+        auto result=executeCommand("supply end_prep 1");
+        if(mSupplySession.goal=="end_prep"){mOnward=true;result.push_back("Then the stronghold and its End portal. The dragon is still yours");}
+        return result;
     }
     if(command=="activateend"||command=="enterend"){
         if(args.size()!=1)return {"usage: activateend | enterend"};
@@ -710,7 +731,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
            !mV13Live||!mV12AutoTool)return {"Supply requires idle bot, live inventory and autotool; stop existing goal first"};
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
-        mSupplySession.start(v12::normalize(toLower(args[1])),n,256);
+        mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=false;
         return {"Supply goal queued: "+mSupplySession.goal+"; close panel to plan from live terrain"};
     }
     if(command=="get"||command=="craftplan"){
@@ -933,7 +954,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             "goto <x> [y] <z>; getto <block>; follow [name]; explore",
             "mine <block> [count]; farm; build <file>",
             "get <item> [count]; craft <item> [count]; food [count]",
-            "netherprep; endprep; strongeye; torch",
+            "netherprep; endprep; stronghold; beatgame; strongeye; torch",
             "stop; resume; status; inventory [page]",
             "set <key> <value>; settings; autotool on|off",
         };
@@ -1154,7 +1175,9 @@ void Bot::requestPath(sdk::Player *player) {
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;budget.shun=nests(player);for(const auto& d:mDangers)budget.shun.push_back({d.at,5});
-    if((player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&mV20Wait->action=="cast"))budget.ledges=kLedge;
+    if(mV20Wait&&mV20Wait->item=="end_portal")budget.shun.insert(budget.shun.end(),mRoomDangers.begin(),mRoomDangers.end());
+    if((player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
+    if(mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room){budget.greed=3;budget.maxNodes=std::min(budget.maxNodes,12000);}
     const bool wasSearching=mRoutePlanner.searching();
     auto route=mRoutePlanner.next(start,*mGoal,budget,12);
     if(route.status==RoutePlanner::Status::Searching){
@@ -1976,7 +1999,7 @@ void Bot::resetV20Wait(){
     mEndEntering=mEndTravelling=mEndEnter=mPortalReturning=false;mPortalWantedDimension=mPortalDeparture=-1;mEndOldBlock=nullptr;mPortalArrivalTicks=mPortalApproachAttempts=mPortalReentries=0;mPortalStepOut=false;
     if(mCast.digging)core::attack::release();
     if(mCast.sent)core::attack::releaseUse();
-    mCast={};mHunt={};mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
+    mCast={};mSeek={};mRoomDangers.clear();mEndRaise=mEndRounds=0;mHunt={};mHuntWeaponReady=false;mHuntEquipWait=mHuntEquipRetries=0;
     if(mBlazes.active){core::attack::release();core::attack::keyUp();}
     mBlazes={};mFort.reset();mCloserFort=false;mNoFort=0;mBadForts.clear();mFlight.reset();
     resetStationRecovery();
@@ -2109,7 +2132,8 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     auto desc=step.action+" "+std::to_string(step.count)+" "+step.item+(step.station.empty()?"":" @ "+step.station);
     if(step.action=="have"){
         mSupplySession.clear();
-        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use strongeye to survey the stronghold; enterend operates a nearby existing portal; dragon fight is not automated"};
+        if(item=="end_prep"&&std::exchange(mOnward,false)){queueCommand("stronghold");return {"End supplies ready; on to the stronghold"};}
+        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use stronghold to find and open the End portal, then enterend; dragon fight is not automated"};
         if(item=="netherite_prep")return {"V28 netherite upgrade materials ready, including upgrade template", "Apply diamond gear + template + ingot at smithing table manually"};
         if(item=="food")return {"V28 cooked food reserve ready: "+std::to_string(n)};
         if(item=="nether_prep")return {"V28 Nether supplies ready, including a cooked meat reserve", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};
@@ -2621,7 +2645,8 @@ Pathfinder::Swim Bot::swimPolicy() const {
     case Mode::Follow:return Float;
     case Mode::Mine:case Mode::GotoBlock:return Cross;
     case Mode::Explore:return mExploreFailures>=4?Cross:Never; // Land first.
-    case Mode::Goto:return mSupplySession.goal.empty()&&!mStationTravelling&&!mStationTerrainTravelling&&!mStrongholdTravelling?Float:Cross;
+    case Mode::Goto:if(mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"&&mSurveyEndCenter)return Cross; // From a lake nobody digs down.
+        return mSupplySession.goal.empty()&&!mStationTravelling&&!mStationTerrainTravelling&&!mStrongholdTravelling?Float:Cross;
     default:return Never;
     }
 }
@@ -2728,14 +2753,17 @@ std::vector<combat::Threat> Bot::threats(sdk::Player* player){
     if(const sdk::NearbyActors actors(player,fire,combat::kBlaze);valid(actors))for(auto it=actors.begin;it!=actors.end;++it)blazes.push_back(it->mActor);
     const auto isBlaze=[&](void* actor){return std::find(blazes.begin(),blazes.end(),actor)!=blazes.end();};
     const auto eye=eyePosition(player->position());
+    std::vector<void*> tiny;
+    if(const sdk::NearbyActors actors(player,near,combat::kSilverfish);valid(actors))for(auto it=actors.begin;it!=actors.end;++it)tiny.push_back(it->mActor);
     for(const auto& [actor,shoots]:bodies){
         const auto at=static_cast<sdk::Actor*>(actor)->position();
+        const bool small=std::find(tiny.begin(),tiny.end(),actor)!=tiny.end();
         // Swings that keep missing may be going over something very small.
-        for(const float height:mFight.swings%6<4?std::array{.8f,1.4f,.25f}:std::array{.25f,.8f,1.4f}){
+        for(const float height:small?std::array{.15f,.25f,.1f}:mFight.swings%6<4?std::array{.8f,1.4f,.25f}:std::array{.25f,.8f,1.4f}){
             const sdk::Vec3 aim{at.x,at.y+height,at.z};
             const float dx=aim.x-eye.x,dy=aim.y-eye.y,dz=aim.z-eye.z,range=std::sqrt(dx*dx+dy*dy+dz*dz);
             if(!std::isfinite(range)||range<.2f)continue;
-            if(combat::clearLine(World::get(),eye,aim)){found.push_back({at,aim,range,std::hypot(dx,dz),shoots,std::find(creepers.begin(),creepers.end(),actor)!=creepers.end(),actor,isBlaze(actor)});break;}
+            if(combat::clearLine(World::get(),eye,aim)){found.push_back({at,aim,range,std::hypot(dx,dz),shoots,std::find(creepers.begin(),creepers.end(),actor)!=creepers.end(),actor,isBlaze(actor),small});break;}
         }
     }
     std::sort(found.begin(),found.end(),[](const auto& a,const auto& b){return a.range<b.range;});
@@ -3608,6 +3636,8 @@ bool Bot::tickV21Combat(sdk::Player* player){
     if(mFight.pressed){core::attack::release();mFight.pressed=false;}
     if(mFight.wait>0)--mFight.wait;
     if(tickCreeper(player,seen))return true;
+    // The portal room: nothing is worth going near its lava for.
+    const bool room=mV20Wait&&mV20Wait->item=="end_portal"&&!mRoomDangers.empty();
     const auto target=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.flat<=7.f||t.shoots;});
     if(mFight.shelter&&(target==seen.end()||(target->shoots&&target->range>combat::kReach+.2f))){
         // Archers come after the player. The rest of the time goes to healing.
@@ -3623,7 +3653,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     }
     if(target==seen.end()){ // Around the corner, or knocked back and about to return.
         core::attack::keyUp();
-        if(mFight.last&&++mFight.chase<100)if(const auto way=fightWay(player,*mFight.last)){
+        if(mFight.last&&!room&&++mFight.chase<100)if(const auto way=fightWay(player,*mFight.last)){
             mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump,!way->first.jump);return true;
         }
         mFight.last.reset();mExecutor.pause(player);
@@ -3649,12 +3679,16 @@ bool Bot::tickV21Combat(sdk::Player* player){
     const auto here=standingBlock(player);
     std::optional<combat::Step> step;
     const bool far=target->range>combat::kReach+.2f; // or in a hole, however near it looks from above
-    const bool careful=(player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&mV20Wait->action=="cast"); // Lava and long drops all over.
-    if(careful&&!target->shoots&&target->flat<6.f&&combat::thrownDown(World::get(),here,target->at)){
+    const bool careful=(player->dimension()&&player->dimension()->id()==1)||(mV20Wait&&(mV20Wait->action=="cast"||mV20Wait->item=="end_portal")); // Lava and long drops all over.
+    // The portal room has open lava, and silverfish push: back to where no blow ends in it, and let them come.
+    if(room&&!target->shoots&&combat::exposed(World::get(),here)){
+        if(const auto way=combat::nearest(World::get(),here,400,[&](const BlockPos& cell){return !combat::exposed(World::get(),cell);}))step=way->first;
+    }
+    if(!step&&(!room||target->shoots)&&careful&&!target->shoots&&target->flat<6.f&&combat::thrownDown(World::get(),here,target->at)){
         if(const auto way=combat::firmGround(World::get(),here,target->at);way&&way->steps<=6)step=way->first;
     }
     if(step){}
-    else if(!far&&target->flat<combat::kPersonal&&!target->shoots)step=combat::step(World::get(),here,target->aim,true,careful);
+    else if(!far&&target->flat<combat::kPersonal&&!target->shoots&&!target->tiny)step=combat::step(World::get(),here,target->aim,true,careful);
     else if(far&&++mFight.apart>(target->shoots?0:30)){
         const auto way=fightWay(player,target->aim);
         if(target->shoots&&mFight.apart%20==1){
@@ -3673,6 +3707,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
         }
         if(way)step=way->first;
         else step=combat::step(World::get(),here,target->aim,false);
+        if(room&&step&&combat::exposed(World::get(),step->cell))step.reset();
         if(!step&&mFight.apart>(target->shoots?10:60))return end("V21 monster out of reach; moving on with the task",true);
     }
     // A shield in the hand stops what comes from the front while the player crouches.
@@ -3906,11 +3941,11 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     return fail("unknown smelting state");
 }
 bool Bot::approachEndFrame(sdk::Player* player,const BlockPos& frame){
-    if(++mEndMoves>24)return false;
+    if(++mEndMoves>60)return false;
     const auto feet=standingBlock(player);auto& world=World::get();
     int searches=0;
     for(auto p:station::nearby(frame,2,0,1)){
-        if(p==feet||!endportal::stand(world,p))continue;
+        if(p==feet||!endportal::stand(world,p)||(mEndCenter&&endportal::apart(p,*mEndCenter)<3))continue; // Never on the frames.
         auto eye=sdk::blockCenter(p);eye.y=p.y+1.62f;
         sdk::Vec3 top{frame.x+.5f,frame.y+.8f,frame.z+.5f};
         auto hit=v19Ray(world,eye,AimController::angles(eye,top));
@@ -3920,6 +3955,33 @@ bool Bot::approachEndFrame(sdk::Player* player,const BlockPos& frame){
         if(++searches>4)break;
         auto path=Pathfinder::calculate(feet,goal,budget);if(!path||!station::walkingOnly(*path)||path->edges.size()>24)continue;
         mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mEndTravelling=true;mEndTicks=0;
+        mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;mEndRaise=0;return true;
+    }
+    // The frames of a stronghold are above eye level: up on a few blocks beside them.
+    if(blueprint::scaffoldItem(mV13Inventory.stock,3).empty()){log("End portal: a few building blocks are needed to reach the frames");return false;}
+    std::vector<std::pair<BlockPos,int>> spots;
+    for(auto p:station::nearby(frame,2,-3,0)){
+        if(endportal::apart(p,*mEndCenter)<3||!combat::standable(world,p)||combat::ledge(world,p))continue;
+        for(int up=1;up<=3&&world.canWalkThrough({p.x,p.y+up+1,p.z});++up){
+            const auto eye=combat::eyeIn({p.x,p.y+up,p.z});
+            const auto hit=v19Ray(world,eye,AimController::angles(eye,{frame.x+.5f,frame.y+.8f,frame.z+.5f}));
+            if(!hit.valid||hit.pos!=frame||hit.face!=1)continue;
+            spots.push_back({p,up});break;
+        }
+    }
+    std::sort(spots.begin(),spots.end(),[&](const auto& a,const auto& b){return distSq(a.first,feet)<distSq(b.first,feet);});
+    searches=0;
+    for(const auto& [p,up]:spots){
+        if(mTowerFailedAt&&p.x==mTowerFailedAt->x&&p.z==mTowerFailedAt->z&&spots.size()>1)continue;
+        Goal goal;goal.type=Goal::Type::Block;goal.x=p.x;goal.y=p.y;goal.z=p.z;
+        if(p!=feet){
+            Pathfinder::Budget budget;budget.maxNodes=1024;budget.timeoutMs=budget.failureTimeoutMs=30;
+            if(++searches>4)break;
+            const auto path=Pathfinder::calculate(feet,goal,budget);if(!path||!station::walkingOnly(*path))continue;
+        }
+        mEndRaise=up;mEndTower=p;mEndTicks=0;mTowerFailedAt.reset();
+        if(p==feet)return true;
+        mExecutor.reset(player);mGoal=goal;mMode=Mode::Goto;mEndTravelling=true;
         mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;return true;
     }
     return false;
@@ -4131,6 +4193,13 @@ bool Bot::tickEndExit(sdk::Player* player){
     return true;
 }
 
+// Up beside the frames, on blocks of its own.
+void Bot::raiseAtPortal(sdk::Player* player){
+    if(mTower.left>0){tickTower(player);if(mTower.left<=0){mEndRaise=0;mEndPhase=1;mEndTicks=0;}return;}
+    if(++mEndTicks>100||standingBlock(player)!=mEndTower||blueprint::scaffoldItem(mV13Inventory.stock,mEndRaise).empty()||!beginTower(player,mEndRaise)){
+        mEndRaise=0;mEndPhase=1;mEndTicks=0;
+    }
+}
 bool Bot::tickEndPortal(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="portal"||!player)return false;
     auto fail=[&](const std::string& why){stop();log("End portal paused: "+why);return true;};
@@ -4141,7 +4210,7 @@ bool Bot::tickEndPortal(sdk::Player* player){
         if(transition==netherportal::Transition::Arrived){stop();log("End portal destination dimension verified");return true;}
     }
     if(!core::attack::gameplay()){core::attack::releaseUse();return true;}
-    if(++mEndTotal>2400)return fail("operation timeout");
+    if(++mEndTotal>7200)return fail("operation timeout");
     if(!dimension||dimension->id()<0)return true;
     if(mEndEntering){
         if(++mEndTicks>160)return fail("dimension transition not observed");
@@ -4155,17 +4224,18 @@ bool Bot::tickEndPortal(sdk::Player* player){
             mEndCenter=mSurveyEndCenter;
         else mEndCenter=endportal::find(world,feet);
         if(!mEndCenter)return fail("no complete 12-frame ring nearby; use endring or move nearer the portal room");
-        mEndFrames=endportal::frames(*mEndCenter);
+        mEndFrames=endportal::frames(*mEndCenter);mRoomDangers=endportal::avoid(world,*mEndCenter);
         std::sort(mEndFrames.begin(),mEndFrames.end(),[&](auto a,auto b){return distSq(a,feet)<distSq(b,feet);});
         mEndPhase=1;mEndTicks=0;
     }
     if(!endportal::ring(world,*mEndCenter))return fail("frame ring changed");
     if(endportal::active(world,*mEndCenter)){
         core::attack::releaseUse();
-        if(!mEndEnter){stop();log("End portal activation verified: all nine portal blocks observed");return true;}
+        if(!mEndEnter){stop();log("End portal activation verified: all nine portal blocks observed");log("The End portal is open. Get ready for the dragon; enterend goes through");return true;}
         const auto feet=standingBlock(player);
         auto frame=*std::min_element(mEndFrames.begin(),mEndFrames.end(),[&](auto a,auto b){return distSq(a,feet)<distSq(b,feet);});
-        if(distSq(frame,feet)>5){if(approachEndFrame(player,frame))return true;return fail("active portal entry approach blocked");}
+        if(mTower.left>0||mEndRaise>0){raiseAtPortal(player);return true;}
+        if(distSq(frame,feet)>5||feet.y<frame.y){if(approachEndFrame(player,frame))return true;return fail("active portal entry approach blocked");}
         auto inside=frame;
         inside.x=std::clamp(inside.x,mEndCenter->x-1,mEndCenter->x+1);
         inside.z=std::clamp(inside.z,mEndCenter->z-1,mEndCenter->z+1);
@@ -4175,6 +4245,8 @@ bool Bot::tickEndPortal(sdk::Player* player){
         enter.enterPortal=true;path->edges={rim,enter};mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
         log("Verified active End portal; entering and awaiting dimension change");return true;
     }
+    if(mTower.left>0||mEndRaise>0){raiseAtPortal(player);return true;}
+    if(mEndIndex>=12&&++mEndRounds<3){mEndIndex=0;mEndPhase=1;mEndTicks=mEndMoves=0;log("End portal not open yet; checking the frames again");return true;}
     if(mEndIndex>=12)return fail("frames attempted but portal did not activate; check remaining eyes and frame orientation");
     const auto frame=mEndFrames[mEndIndex];
     if(mEndPhase==1){
@@ -4274,7 +4346,7 @@ bool Bot::tickTidy(sdk::Player* player){
     using namespace inventorypressure;
     if(mTidyPoll>0){--mTidyPoll;return false;}
     if(mDiscard.phase!=Discard::Phase::Idle||!mInventoryRequired.empty())return false;
-    const bool waiting=mMode==Mode::Idle&&mV20Wait&&(mV20Wait->action=="hunt"||mV20Wait->action=="cast");
+    const bool waiting=mMode==Mode::Idle&&roaming()&&!mSeek.thrown&&!mSeek.settle;
     if(!waiting&&mMode!=Mode::Mine&&mMode!=Mode::Goto&&mMode!=Mode::Explore)return false;
     if(!core::attack::gameplay()||!Settings::get().getBool("discardExcessStone",true)||!Settings::get().getBool("tidyInventory",true))return false;
     if(mPickup||mDirectBreakTarget||mV21Place||mV12Slot||mV18TorchPos||mTower.left||mEndPhase||mEndTravelling||mPortalReturning||mV26LandingWait>0||mLiquidTicks||
@@ -4628,27 +4700,32 @@ int Bot::useBucket(sdk::Player* player,const std::string& item,const BlockPos& c
     c.sent=true;c.wait=0;return 0;
 }
 void Bot::digForge(sdk::Player* player,const BlockPos& cell){
+    if(digCell(player,cell))return;
+    mCast.badSites.push_back(mForge->stand);mForge.reset();log("Obsidian: this place does not work, looking for another");
+}
+bool Bot::digCell(sdk::Player* player,const BlockPos& cell){
     auto& c=mCast;const auto& world=World::get();
     const auto let=[&]{if(c.digging)core::attack::release();c.digging=false;};
     if(!c.dug||*c.dug!=cell){let();c.dug=cell;c.ticks=c.wait=0;}
     mExecutor.pause(player);
-    if(++c.ticks>500||c.wait>60){let();c.dug.reset();c.badSites.push_back(mForge->stand);mForge.reset();log("Obsidian: this place does not work, looking for another");return;}
+    if(++c.ticks>500||c.wait>60){let();c.dug.reset();return false;}
     auto need=v12::requirement(std::string(terrain14::name(world,cell)));if(need.kind.empty())need={"pickaxe",0};
     int slot=v12::choose(mV12Hotbar,need);
     if(slot<1){
         for(const auto& [id,n]:mV13Inventory.stock)if(n>0&&v12::tier(id,need.kind)>=std::max(1,need.minimum)){
-            let();mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return;
+            let();mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return true;
         }
         slot=std::max(1,v12::choose(mV12Hotbar,{"pickaxe",0}));
     }
-    if(!holdBlaze(slot)){let();return;}
+    if(!holdBlaze(slot)){let();return true;}
     const auto eye=eyePosition(player->position());
     const auto aim=v19Aim(world,eye,cell);
-    if(!aim){let();++c.wait;return;}
+    if(!aim){let();++c.wait;return true;}
     faceAngles(player,*aim);
     const auto hit=v19Ray(world,eye,player->rotation());
     if(!hit.valid||hit.pos!=cell)let();
     else if(!c.digging)c.digging=core::attack::press();
+    return true;
 }
 bool Bot::tickCast(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="cast")return false;
@@ -4658,7 +4735,6 @@ bool Bot::tickCast(sdk::Player* player){
         if(c.sent)core::attack::releaseUse();
         c.digging=c.sent=false;c.ticks=c.wait=0;c.job.reset();c.dug.reset();mBlazes.held=0;
     }
-    if(getenv("DBGC")&&c.clock%400<2)fprintf(stderr,"DBG cast clock %d forge %d water %zu lava %zu\n",c.clock,bool(mForge),mWaterSeen.size(),mLavaSeen.size());
     c.seen=mTicks;
     if(!core::attack::gameplay())return true;
     if(!player->dimension()||player->dimension()->id()!=0)return pauseCast("water only flows in the Overworld");
@@ -4765,6 +4841,185 @@ bool Bot::tickCast(sdk::Player* player){
     }
     if(empty){dip(false);return true;}
     anew();completeSupplyCheckpoint(player);return true;
+}
+
+// ----- Stronghold -----
+
+static constexpr int kSeekPatience=72000; // an hour
+bool Bot::roaming()const{return mV20Wait&&(mV20Wait->action=="hunt"||mV20Wait->action=="cast"||mV20Wait->action=="seek");}
+bool Bot::pauseSeek(const std::string& why){stop();log("Stronghold paused: "+why);return true;}
+void Bot::beginSeekLeg(sdk::Player* player,const Goal& goal,Seek::Leg leg){
+    if(mCast.digging)core::attack::release();
+    mCast.digging=false;mCast.dug.reset();mSeek.leg=leg;mSeek.wait=0;beginHuntLeg(player,goal,Hunt::Leg::Search);
+}
+bool Bot::tickSeekLeg(sdk::Player* player){
+    auto& s=mSeek;auto& leg=mHunt;
+    if(!mGoal){endHuntLeg(player);return true;}
+    if(++s.clock>kSeekPatience)return pauseSeek("it takes too long; use stronghold to go on from here");
+    if(++leg.legTicks%10||mDirectBreakTarget||mV21Place||mV21Combat||mV26LandingWait>0)return false;
+    if(s.leg==Seek::Leg::Fetch){
+        std::string error;
+        if(leg.legTicks>400||(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,"ender_eye")>=s.eyes)){endHuntLeg(player);return true;}
+    }
+    const double left=mGoal->heuristic(standingBlock(player));
+    if(leg.legTicks==10||left<leg.nearest-1){leg.nearest=left;leg.stall=0;}
+    else if(++leg.stall>40)return recoverSeekRoute(player,"not getting closer");
+    return false;
+}
+bool Bot::recoverSeekRoute(sdk::Player* player,const std::string& reason){
+    if(mEndTravelling&&mMode==Mode::Goto){ // Pushed off the way to a frame: from the beginning.
+        core::attack::release();mEndTravelling=false;mEndRaise=0;mMode=Mode::Idle;mGoal.reset();mExecutor.reset(player);mEndPhase=1;mEndTicks=0;
+        log("End portal: another way to the frames, "+reason);return true;
+    }
+    if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="seek"||!mGoal)return false;
+    auto& s=mSeek;const auto here=standingBlock(player);const BlockPos to{mGoal->x,here.y,mGoal->z};
+    core::attack::release();resetV21Place();endHuntLeg(player);
+    if(s.leg==Seek::Leg::Fetch)return true;
+    if(++s.failures>16)return pauseSeek("no way on from here, "+reason+"; walk on a little and use stronghold again");
+    ++s.turn;s.side=-s.side;
+    if(s.leg==Seek::Leg::Go&&mSurveyEndCenter&&endportal::apart(*mSurveyEndCenter,here)<72&&!s.direct)s.direct=true; // Under water perhaps: down from here, then.
+    else if(s.leg==Seek::Leg::Go||s.leg==Seek::Leg::Room){ // Around whatever is in the way.
+        const double dx=to.x-here.x,dz=to.z-here.z,far=std::max(1.,std::hypot(dx,dz));
+        s.detour=BlockPos{here.x-int(s.side*dz/far*40),here.y,here.z+int(s.side*dx/far*40)};
+    }
+    log("Stronghold: another way, "+reason);return true;
+}
+// Holds an eye and throws it from open ground. tickEyeSurvey watches it fly.
+void Bot::throwEye(sdk::Player* player,int eyes){
+    auto& s=mSeek;const auto& world=World::get();const auto here=standingBlock(player);
+    if(!canSpendSurveyEye(eyes)){pauseSeek("12 eyes are for the portal and "+std::to_string(eyes)+" are left; make more and use stronghold again");return;}
+    if(!sdk::nearbyAvailable()){pauseSeek("the flight of an eye cannot be seen on this version of the game");return;}
+    const auto open=[&](const BlockPos& p){return openToSky(world,p)&&terrain14::fullSupport26(world,{p.x,p.y-1,p.z});};
+    if(!open(here)||s.cancelled>2){
+        const bool again=s.cancelled>2;s.cancelled=0;
+        const auto to=combat::nearest(world,here,3000,[&](const BlockPos& p){return open(p)&&(!again||distSq(p,here)>36);});
+        if(to){beginSeekLeg(player,{Goal::Type::Block,to->end.x,to->end.y,to->end.z},Seek::Leg::Open);return;}
+        if(inDeepWater(player)||swim::floats(world,here)){beginSeekLeg(player,{Goal::Type::Land,here.x,here.y,here.z},Seek::Leg::Open);return;}
+        static constexpr int dirs[8][2]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}}; // Up through the rock.
+        const auto& d=dirs[s.turn%8];
+        BlockPos up{here.x+d[0]*8,here.y+8,here.z+d[1]*8};
+        while(up.y>here.y+2&&world.canWalkThrough(up)&&world.canWalkThrough({up.x,up.y-1,up.z}))--up.y;
+        beginSeekLeg(player,{Goal::Type::Near,up.x,up.y,up.z,2,{}},Seek::Leg::Open);return;
+    }
+    mExecutor.pause(player);
+    const auto slot=std::find(mV12Hotbar.begin(),mV12Hotbar.end(),"ender_eye");
+    if(slot==mV12Hotbar.end()){mInventoryRequired="ender_eye";mEquippingArmor=false;mV37HotbarPhase=0;return;}
+    if(!holdBlaze(int(slot-mV12Hotbar.begin())+1)||++s.wait<10)return;
+    s.wait=0;s.eyes=eyes;s.thrown=true;mEyeFlight.reset();mEyeEnd.reset();
+    mEyeThrowQueued=true;mEyeThrowAim=AimController{};mEyeThrowLook.reset();mEyeThrowStand.reset();
+    mEyeThrowDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
+}
+bool Bot::tickSeek(sdk::Player* player){
+    if(!mV20Wait||mV20Wait->action!="seek")return false;
+    using Leg=Seek::Leg;
+    auto& s=mSeek;const auto& world=World::get();
+    if(mTicks!=s.seen+1){if(mCast.digging)core::attack::release();mCast.digging=false;mCast.dug.reset();mBlazes.held=0;s.wait=0;}
+    s.seen=mTicks;
+    if(!core::attack::gameplay())return true;
+    if(!player->dimension()||player->dimension()->id()!=0)return pauseSeek("it lies in the Overworld; go there first");
+    if(++s.clock>kSeekPatience)return pauseSeek("it takes too long; use stronghold to go on from here");
+    if(std::string error;s.clock%4==1&&!refreshV13(player,error))return true;
+    const int eyes=v12::quantity(mV13Inventory.stock,"ender_eye");
+    const auto here=standingBlock(player);
+    const auto looked=[&](const BlockPos& p,int r){return std::any_of(mLookedAt.begin(),mLookedAt.end(),[&](const auto& old){return endportal::apart(old,p)<=r;});};
+    if(mEyeSurvey.active()||mEyeThrowQueued||mEyeThrowRelease){mExecutor.pause(player);return true;}
+    if(s.thrown){
+        s.thrown=false;
+        if(!mEyeFlight){if(++s.failures>16)return pauseSeek("the eye cannot be thrown here; move to open ground and use stronghold again");++s.cancelled;return true;}
+        s.cancelled=0;s.settle=60;
+        if(s.refined&&!mSurveyEndCenter&&mEyeFlight->ray&&s.place){mEyeSurvey.rebase(*mEyeFlight->ray);s.place.reset();}
+        return true;
+    }
+    if(s.settle>0){ // It falls down again, unless it broke.
+        mExecutor.pause(player);
+        if(--s.settle)return true;
+        if(eyes<s.eyes&&mEyeEnd){
+            const sdk::NearbyActors items(player,{28.f,28.f,28.f},64);
+            std::optional<sdk::Vec3> best;float least=3.f;
+            if(items.begin&&items.end-items.begin<=256)for(auto it=items.begin;it!=items.end;++it){
+                if(!it->mActor)continue;
+                const auto at=static_cast<sdk::Actor*>(it->mActor)->position();
+                if(!usablePlayerPosition(at))continue;
+                if(const float off=std::hypot(at.x-mEyeEnd->x,at.z-mEyeEnd->z);off<least){least=off;best=at;}
+            }
+            if(best){const auto cell=restingCell(feetBlock(*best));beginSeekLeg(player,{Goal::Type::Block,cell.x,cell.y,cell.z},Leg::Fetch);}
+        }
+        return true;
+    }
+    if(s.detour){const auto d=*s.detour;s.detour.reset();beginSeekLeg(player,{Goal::Type::NearXZ,d.x,0,d.z,6,{}},Leg::Side);return true;}
+    if(mSurveyEndCenter){enterPortalRoom(player);return true;}
+    if(s.scan){
+        mExecutor.pause(player);
+        if(const auto c=s.scan->run(world,12000,4)){
+            mSurveyEndCenter=*c;s.scan.reset();s.failures=0;
+            log("Stronghold: End portal found at "+std::to_string(c->x)+" "+std::to_string(c->y)+" "+std::to_string(c->z));return true;
+        }
+        if(!s.scan->done())return true;
+        const auto hint=s.scan->hint();
+        if(mLookedAt.size()>=64)mLookedAt.erase(mLookedAt.begin());
+        mLookedAt.push_back(here);s.scan.reset();s.place.reset();
+        if(hint&&endportal::apart(*hint,here)>16){s.place=*hint;log("Stronghold: part of a portal in sight; going closer");}
+        return true;
+    }
+    if(s.place){
+        if(endportal::apart(*s.place,here)>12){beginSeekLeg(player,{Goal::Type::NearXZ,s.place->x,0,s.place->z,10,{}},Leg::Go);return true;}
+        log("Stronghold: looking through the ground around here");s.scan.emplace(here);return true;
+    }
+    if(const auto e=mEyeSurvey.estimate()){
+        const BlockPos at{e->x,here.y,e->z};
+        if(!looked(at,40)){s.place=at;log("Stronghold: about "+std::to_string(endportal::apart(at,here))+" blocks away, near X "+std::to_string(at.x)+" Z "+std::to_string(at.z));return true;}
+        if(!s.refined&&canSpendSurveyEye(eyes)){ // The first bearings were taken from afar.
+            throwEye(player,eyes);
+            if(s.thrown){s.refined=true;s.place=at;}
+            return true;
+        }
+        std::optional<BlockPos> next;double least=1e18;
+        for(int x=-2;x<=2;++x)for(int z=-2;z<=2;++z){
+            const BlockPos p{at.x+x*96,here.y,at.z+z*96};if(looked(p,60))continue;
+            if(const double d=distSq(p,at)*4+distSq(p,here);d<least){least=d;next=p;}
+        }
+        if(!next){mEyeSurvey={};mLookedAt.clear();return pauseSeek("no portal in the ground around here; not every stronghold has one. Go a thousand blocks away and use stronghold again");}
+        s.place=next;return true;
+    }
+    // Two eyes, thrown some way apart, show the place.
+    if(const auto& first=mEyeSurvey.bearing();first&&std::hypot(here.x-first->x,here.z-first->z)<64){
+        const auto p=endportal::aside(here,*first,s.side);
+        beginSeekLeg(player,{Goal::Type::NearXZ,p.x,0,p.z,8,{}},Leg::Side);return true;
+    }
+    s.place.reset();throwEye(player,eyes);return true;
+}
+// Down through the rock, past the spawner, and on to filling the frames.
+void Bot::enterPortalRoom(sdk::Player* player){
+    using Leg=Seek::Leg;
+    auto& s=mSeek;const auto& world=World::get();const auto here=standingBlock(player);const auto c=*mSurveyEndCenter;
+    if(endportal::apart(c,here)>28&&!s.direct){beginSeekLeg(player,{Goal::Type::NearXZ,c.x,0,c.z,20,{}},Leg::Go);return;}
+    if(!endportal::ring(world,c)){
+        mExecutor.pause(player);
+        if(++s.wait>200){s.wait=0;mSurveyEndCenter.reset();log("Stronghold: the portal is not where it was; looking again");}
+        return;
+    }
+    if(mRoomDangers.empty())mRoomDangers=endportal::avoid(world,c);
+    auto cells=endportal::floor(world,c);
+    if(std::find(cells.begin(),cells.end(),here)==cells.end()){
+        if(cells.empty())beginSeekLeg(player,{Goal::Type::Near,c.x,c.y,c.z,4,{}},Leg::Room);
+        else{const auto first=cells.front();beginSeekLeg(player,Goal::any(first,std::move(cells)),Leg::Room);}
+        return;
+    }
+    if(!s.leaveSpawner)if(const auto cage=endportal::spawner(world,c)){ // Silverfish for as long as it stands.
+        const auto reach=[&](const BlockPos& p){const auto eye=combat::eyeIn(p),at=sdk::blockCenter(*cage);return std::hypot(eye.x-at.x,eye.y-at.y,eye.z-at.z)<3.6f&&v19Aim(world,eye,*cage);};
+        if(mCast.dug==*cage||reach(here)){
+            if(!digCell(player,*cage)){s.leaveSpawner=true;log("Stronghold: the spawner stays");}
+            return;
+        }
+        std::erase_if(cells,[&](const auto& p){return !reach(p);});
+        if(cells.empty()||++s.turn>12){s.leaveSpawner=true;return;}
+        const auto first=cells.front();beginSeekLeg(player,Goal::any(first,std::move(cells)),Leg::Room);return;
+    }
+    if(mCast.digging)core::attack::release();
+    mCast.digging=false;
+    log("Stronghold: in the portal room; filling the frames");
+    const auto keep=mSurveyEndCenter;resetV20Wait();mSurveyEndCenter=keep;
+    mPortalWantedDimension=2;mPortalDeparture=0;mV20Wait=v12::Need{"portal","end_portal",1,"end_portal_frame"};
 }
 
 // ----- Hunting -----
@@ -4902,7 +5157,7 @@ void Bot::endHuntLeg(sdk::Player* player){
     mRouteFailures=0;mV14EdgeDest.reset();mV14RouteDig=false;mDirectBreakTarget.reset();
 }
 bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
-    if(recoverCastRoute(player,reason))return true;
+    if(recoverCastRoute(player,reason)||recoverSeekRoute(player,reason))return true;
     if(!mHuntTravelling||!mV20Wait||mV20Wait->action!="hunt")return false;
     // Many a blaze hovers where nobody can walk to. That says nothing about the rest: on to the fortress.
     if(mHunt.leg==Hunt::Leg::Prey&&mV20Wait->item=="blaze_rod")mHunt.apart=mHunt.clock+600;
@@ -4918,6 +5173,7 @@ bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
 // On the way somewhere. True when the walk ended here.
 bool Bot::tickHuntLeg(sdk::Player* player){
     if(mV20Wait&&mV20Wait->action=="cast")return tickCastLeg(player);
+    if(mV20Wait&&mV20Wait->action=="seek")return tickSeekLeg(player);
     auto& hunt=mHunt;
     if(!mV20Wait||mV20Wait->action!="hunt"||!mGoal){endHuntLeg(player);return true;}
     const auto profile=huntProfile(player);
@@ -5215,7 +5471,7 @@ void Bot::tickV20Wait(sdk::Player* player){
         }
         if(result!=1)return;
     }
-    if(tickCast(player))return;
+    if(tickCast(player)||tickSeek(player))return;
     if(tickV28Hunt(player))return;
     if(tickV22Smelt(player))return;
     if(mV20Wait&&mV20Wait->action=="smelt"&&mV22Phase<0)return;
@@ -5490,7 +5746,12 @@ void Bot::onPathFinished(sdk::Player *player) {
     }
     if(mHuntTravelling&&mMode==Mode::Goto){
         if(mHunt.leg==Hunt::Leg::Search&&mGoal){mHunt.visited.push_back({mGoal->x,mGoal->y,mGoal->z});mHunt.failures=0;}
-        endHuntLeg(player);return;
+        endHuntLeg(player);
+        // Right there, also if that is in the middle of a lake: the way to its shore must not begin it anew.
+        if(auto& s=mSeek;mV20Wait&&mV20Wait->action=="seek"&&s.leg==Seek::Leg::Go&&s.place&&!mSurveyEndCenter&&!s.scan&&endportal::apart(*s.place,standingBlock(player))<=16){
+            log("Stronghold: looking through the ground around here");s.scan.emplace(standingBlock(player));
+        }
+        return;
     }
     if (mMode == Mode::Goto) {
         log(mStrongholdTravelling?(mStrongholdLateral?"Second survey area reached; use strongeye again":
@@ -5618,7 +5879,7 @@ void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
         mEyeThrowQueued=false;log("Eye throw request expired without using an eye");
     }
     if((!mEyeSurvey.active()&&!mEyeThrowQueued)||!player||!core::attack::gameplay())return;
-    if(dimension!=0||mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty()){
+    if(dimension!=0||mMode!=Mode::Idle||(mV20Wait&&mV20Wait->action!="seek")||!mSupplySession.goal.empty()){
         mEyeSurvey.cancel();mEyeThrowQueued=false;
         return;
     }
@@ -5679,7 +5940,9 @@ void Bot::tickEyeSurvey(sdk::Player* player,int dimension){
         const double distance=dx*dx+dy*dy+dz*dz;
         if(distance<best){best=distance;candidate=pos;}
     }
+    if(candidate)mEyeEnd=candidate;
     if(const auto result=mEyeSurvey.tick(candidate)){
+        mEyeFlight=*result;
         if(!result->ray){log("No usable Eye of Ender flight observed; try again from an open area");return;}
         if(result->estimate){
             log("Estimated stronghold X/Z: "+std::to_string(result->estimate->x)+" "+std::to_string(result->estimate->z)+
@@ -5799,6 +6062,7 @@ void Bot::tickImpl(sdk::Player *player) {
             }
         }
         terrain14::throughFortress=dimension==1;
+        terrain14::throughStronghold=dimension==0&&mV20Wait&&mV20Wait->action=="seek";
         trackTrail(player);sampleLiquids(player);
         if(dimension>=0)mLastDimensionId=dimension;
         std::vector<std::string> commands;
@@ -5847,7 +6111,7 @@ void Bot::tickImpl(sdk::Player *player) {
             if(tickInventoryPressure(player,wanted,hotbarOnly))return;
         }
     }
-    const bool canEat = player && (mMode!=Mode::Idle || (mV20Wait && (mV20Wait->action=="hunt"||mV20Wait->action=="cast")))
+    const bool canEat = player && (mMode!=Mode::Idle || (roaming() && !mSeek.thrown))
         && mBlazes.safe && !(mFort&&mFort->refuge&&!mFort->ready) && !mV26LandingWait && !mLiquidTicks && !mV12Slot && !mV12Fight && !mV12FightHeld
         && mInventoryRequired.empty() && !mEndPhase && !mV18TorchPos && !mTower.left && !inDeepWater(player);
     if(canEat && tickEating(player))return;
@@ -5939,6 +6203,11 @@ void Bot::tickImpl(sdk::Player *player) {
         const bool gameplay=core::attack::gameplay();
         auto* dimension=player->dimension();
         if(mV20Wait->action=="portal"){
+            // Whoever lives in the room of the End portal pushes the player into its lava.
+            if(mPortalWantedDimension==2&&!mEndEntering&&gameplay&&dimension&&dimension->id()==0&&World::get().refresh(dimension->blockSource())&&tickV21Combat(player)){
+                if(mEndPhase>1){core::attack::releaseUse();mEndPhase=1;}
+                mEndTicks=0;return;
+            }
             // Portal validation owns the inputs, not combat. No entry movement
             // is sent while the dimension is unobserved or already changed.
             if(gameplay&&dimension&&dimension->id()==mPortalDeparture&&

@@ -52,6 +52,7 @@ public:
     const std::optional<sdk::Vec3>& lastPosition()const{return last;}
     const std::optional<StrongholdEstimate>& estimate()const{return savedEstimate;}
     const std::optional<EyeRay>& bearing()const{return previous;}
+    void rebase(const EyeRay& ray){previous=ray;savedEstimate.reset();} // The old readings led nowhere.
     struct Result { std::optional<EyeRay> ray; std::optional<StrongholdEstimate> estimate; };
     std::optional<Result> tick(std::optional<sdk::Vec3> position){
         if(!armed)return {};

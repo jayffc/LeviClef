@@ -43,9 +43,9 @@ enum class Screen { None, Inventory, Table, Furnace, Other };
 
 enum Type { ItemType = 64, PlayerType = 319, Chicken = 4874, Cow = 4875, Pig = 4876, Sheep = 4877,
             Zombie = 199456, Skeleton = 1116962, Spider = 264995, Creeper = 2849, Enderman = 2854, ZombiePigman = 68388,
-            Blaze = 2859, WitherSkeleton = 1116976, SmallFireball = 4194398 };
+            Blaze = 2859, WitherSkeleton = 1116976, SmallFireball = 4194398, Silverfish = 264999, EyeOfEnder = 70 };
 
-struct Spawner { BlockPos at; int delay = 40; }; // of blazes
+struct Spawner { BlockPos at; int delay = 40; int type = Blaze; };
 
 struct Furnace { Stack input, fuel, output; int burning = 0, cooking = 0; };
 
@@ -99,7 +99,9 @@ public:
     Entity& drop(V at, Stack stack);
     std::vector<std::unique_ptr<Entity>> entities;
     std::vector<Entity*> near(double range, int filter);
-    std::vector<Spawner> spawners;                // in the Nether
+    std::vector<Spawner> spawners;
+    std::optional<BlockPos> stronghold;           // where Eyes of Ender fly to
+    int eyesThrown = 0;
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
@@ -142,6 +144,11 @@ private:
     void stepEntities();
     void stepSpawns();
     void stepNether();
+    void stepSpawners();
+    void stepEye(Entity& e);
+    std::vector<V> fallen;                        // eyes that did not break
+    void openEnd(BlockPos frame);
+    void enterEnd();
     void stepBlaze(Entity& e);
     void stepFireball(Entity& ball);
     BlockPos landing(int x, int z);

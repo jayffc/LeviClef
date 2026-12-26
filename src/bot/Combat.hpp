@@ -13,6 +13,7 @@ namespace levibatone::bot::combat {
 
 // Actor types and categories, numbered as in HuntTargets.hpp.
 constexpr int kMonsters = 0xB00, kSkeletons = 0x110B00, kPiglin = 2939, kCreeper = 2849, kBlaze = 2859, kFireball = 4194398;
+constexpr int kSilverfish = 264999;
 constexpr int kWitherSkeleton = 1116976; // has a sword, not a bow
 // These only fight back, and hitting one turns its whole group hostile.
 constexpr std::array kPeaceful{2854 /* enderman */, 68388 /* zombified piglin */};
@@ -32,7 +33,7 @@ struct Threat {
     float flat = 0;  // horizontally between both bodies
     bool shoots = false, creeper = false;
     void* actor = nullptr; // identity only
-    bool blaze = false;
+    bool blaze = false, tiny = false;
 };
 
 // Whether to stop for it. A traveller outruns what is not in the way.
@@ -83,7 +84,8 @@ inline bool thrownDown(const World& world, const BlockPos& p, float dx, float dz
     if (length < .01f) return false;
     for (int d = 1; d <= 4; ++d) {
         BlockPos at{int(std::floor(p.x + .5f + dx / length * d)), p.y + 1, int(std::floor(p.z + .5f + dz / length * d))};
-        if (!world.canWalkThrough(at)) return false; // In the air it clears one block.
+        // In the air it clears one block, but not one with another low above it.
+        if (!world.canWalkThrough(at) || (!world.canWalkThrough({at.x, at.y - 1, at.z}) && !world.canWalkThrough({at.x, at.y + 1, at.z}))) return false;
         int fall = 0;
         for (--at.y; fall <= 12 && world.canWalkThrough(at); --at.y) ++fall;
         if (fall > 6 || world.classify(at) == World::Class::Dangerous) return true;

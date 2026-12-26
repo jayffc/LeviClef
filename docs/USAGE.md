@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.35-dev**.
+This guide describes the experimental development branch through **1.6.36-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -155,10 +155,33 @@ portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow
 A diamond sword and gold boots are not required when all Nether ingredients are
 already covered. Hostile mobs must be enabled for relevant drops. What the bot does
 in the Nether is described in [The Nether since 1.6.34-dev](#the-nether-since-1634-dev).
-It cannot find the stronghold on its own or fight the dragon.
+`!stronghold;` then finds the End portal and opens it, see
+[The stronghold since 1.6.36-dev](#the-stronghold-since-1636-dev). Nothing fights the dragon yet.
 The bot verifies a return portal before a Nether hunt. If a bounded pearl search
 runs out after securing blaze supplies, it can return and search in the Overworld.
 `!endprep status;` reports the kit and current/forecast step without restarting it.
+
+### The stronghold since 1.6.36-dev
+
+`!beatgame;` does everything the bot can do towards the end of the game: the same
+as `!endprep;`, then `!stronghold;` by itself. After a pause `!resume;` goes on.
+
+`!stronghold;` needs at least 13 Eyes of Ender (20 are better), a pickaxe and some
+building blocks; wear armor. The bot
+
+1. throws an eye from open ground, walks about 100 blocks aside and throws another.
+   It picks up eyes that do not break and never throws the last twelve;
+2. walks to where the two flights cross and looks through the ground there for the
+   frames of an End portal. If there is none, it throws once more and looks around;
+3. digs down to the portal room, breaks the silverfish spawner and fills the frames.
+   Frames above its eyes it reaches from a small tower of its own blocks.
+
+It stops with "The End portal is open". Going through is your decision, because the
+way back leads past the dragon: `!enterend;` steps in.
+
+The bot digs through stronghold walls on the way. The room has open lava, and
+silverfish push, so stay close to the screen there. Not every stronghold has a portal;
+if the bot says so, go about a thousand blocks away and use `!stronghold;` again.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;
@@ -176,6 +199,8 @@ Netherite is optional for beating the game.
 | `!lightnether;` | Ignite a nearby complete ten-obsidian frame using owned flint and steel |
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Return through the Nether portal you came by, from any distance as long as the bot has seen you use it, otherwise through a nearby one |
+| `!stronghold;` | Find the End portal with Eyes of Ender, dig to it and open it |
+| `!beatgame;` or `!zerar;` | `!endprep;`, then `!stronghold;` |
 | `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
 | `!strongeye auto;` | Turn toward clear sky and throw once from dry ground while holding an eye; keep twelve eyes in reserve |
 | `!strongeye go;` | Walk toward the saved estimated area without digging or building |
@@ -206,7 +231,7 @@ expected destination. End activation requires a complete twelve-frame ring and
 nine actual portal blocks; issued input alone is not completion. Portal locations
 are retained in memory during the current world session, not across restarts.
 Arriving in the Nether without a known or nearby portal may need manual travel.
-The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command queues one throw for up to 20 seconds and does not retry. It will not throw if an eye is already nearby. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room. The bot does not yet excavate the portal room or fight the dragon autonomously.
+The experimental `!strongeye;` survey records a manually thrown eye. Close the panel and stand still for the throw. Capture a second eye at least 32 blocks to the side for an approximate X/Z; confirm it manually. `!strongeye reset;` clears the bearings. The opt-in `auto` command queues one throw for up to 20 seconds and does not retry. It will not throw if an eye is already nearby. `go` uses the last estimate to walk to within 12 blocks on both horizontal axes. Neither command confirms the room; `!stronghold;` does all of this by itself. The bot does not fight the dragon.
 
 ## 6. Inventory, equipment and workstations
 

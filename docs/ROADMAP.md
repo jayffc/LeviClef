@@ -30,9 +30,10 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 27 | Blazes, endermen, the way to a fortress and the way back had never been tried | Add them to the simulated game first, then fix what it shows | Done in 1.6.34: 40 of 48 simulated worlds, 16 of 24 when the health cannot be read |
 | 28 | Without armor a skeleton can kill the bot | Shield up while closing in; get a chestplate before the other iron | Open: the six worlds of 96 that fail |
 | 29 | In the Nether a fireball can throw the bot off a ledge | Keep away from edges while blazes are near; add ghasts to the simulated game | Open |
-| 30 | The stronghold has to be found by hand and nothing fights the dragon | Combine `strongeye` steps into one search first | Open |
+| 30 | The stronghold has to be found by hand | Combine the `strongeye` steps into one search, dig to the room, fill the frames | Done in 1.6.36 |
 | 31 | The portal takes 10 obsidian, and the bot only looks for ready-made ones | Carry lava to a hole beside a water source and mine it there, away from the lava | Done in 1.6.35 |
 | 32 | A full bag stopped the task until the player made room | Throw junk away in good time, also from the rest of the bag | Done in 1.6.35 |
+| 33 | Nothing fights the dragon | Add the End, crystals and the dragon to the simulated game first | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Look it up in the attribute list where hunger is, and go by an estimate where that fails | Done in 1.6.34; the reading itself needs a device check |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |

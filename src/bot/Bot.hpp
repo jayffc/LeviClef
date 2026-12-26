@@ -24,6 +24,7 @@
 #include "FortressScan.hpp"
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
+#include "PortalRoom.hpp"
 #include "NetherPortal.hpp"
 #include "InventoryPressure.hpp"
 #include "InventoryProbe.hpp"
@@ -275,6 +276,32 @@ private:
     bool tickHuntLeg(sdk::Player*);
     bool pauseHunt(sdk::Player*,const std::string& why,bool searched=false);
     bool mHuntTravelling=false;
+    // To the stronghold and into the room of its portal, see PortalRoom.hpp.
+    struct Seek {
+        enum class Leg { Open, Side, Go, Fetch, Room };
+        Leg leg=Leg::Go;
+        int clock=0,failures=0,cancelled=0,settle=0,wait=0,eyes=0,side=1,turn=0;
+        bool thrown=false,refined=false,leaveSpawner=false,direct=false;
+        std::uint64_t seen=0;
+        std::optional<BlockPos> place,detour;        // where to look next, and a way around
+        std::optional<endportal::RingScan> scan;
+    } mSeek;
+    std::vector<BlockPos> mLookedAt;                 // no portal in the ground around these
+    std::optional<EyeSurvey::Result> mEyeFlight;     // of the last eye thrown
+    std::optional<sdk::Vec3> mEyeEnd;
+    bool mOnward=false;                              // after the supplies, on to the stronghold
+    std::vector<Pathfinder::Shun> mRoomDangers;      // lava in the portal room
+    int mEndRaise=0,mEndRounds=0;                    // blocks to stand on for looking over the frames
+    BlockPos mEndTower{};
+    void raiseAtPortal(sdk::Player*);
+    bool roaming()const;                             // a waiting step that walks about by itself
+    bool tickSeek(sdk::Player*);
+    bool tickSeekLeg(sdk::Player*);
+    void beginSeekLeg(sdk::Player*,const Goal&,Seek::Leg);
+    bool recoverSeekRoute(sdk::Player*,const std::string&);
+    bool pauseSeek(const std::string&);
+    void throwEye(sdk::Player*,int eyes);
+    void enterPortalRoom(sdk::Player*);
     // Making obsidian, see Foundry.hpp.
     struct Cast {
         enum class Leg { Search, Water, Lava, Stand, Shop };
@@ -300,6 +327,7 @@ private:
     bool pauseCast(const std::string&);
     void searchLiquid(sdk::Player*,bool lava);
     int useBucket(sdk::Player*,const std::string& item,const BlockPos& cell,bool fill); // 0 at it, 1 done, -1 failed
+    bool digCell(sdk::Player*,const BlockPos&); // false when that does not work from here
     void digForge(sdk::Player*,const BlockPos&);
     bool mHuntWeaponReady=false;
     int mHuntEquipWait=0,mHuntEquipRetries=0;

@@ -27,7 +27,10 @@ inline bool falling(std::string_view n){
 }
 // Set while the player is in the Nether: brickwork there is a fortress in the way, not somebody's house.
 inline bool throughFortress=false;
+// The same on the way to the End portal. Infested blocks stay where they are.
+inline bool throughStronghold=false;
 inline bool natural(std::string_view n){
+    if(throughStronghold&&(n=="stone_bricks"||n=="stonebrick"||n=="mossy_stone_bricks"||n=="cracked_stone_bricks"||n=="chiseled_stone_bricks"))return true;
     if(throughFortress&&n.starts_with("nether_brick"))return true;
     if(disposable(n)||leaves(n)||n=="snow")return true;
     if(n.ends_with("_terracotta")&&!n.ends_with("_glazed_terracotta"))return true;

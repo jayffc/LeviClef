@@ -5,6 +5,7 @@
 //   SIM_LAG=2 bot_sim    buttons reach the game two ticks late
 #include "sim/Game.hpp"
 #include "sim/Plan.hpp"
+#include "sim/Stronghold.hpp"
 #include "bot/Bot.hpp"
 
 #include <cmath>
@@ -521,6 +522,42 @@ SCENARIO(portal_built_for_endprep) { // From ten obsidian to standing in the Net
     unharmed(g);
 }
 
+// ----- Stronghold -----
+
+void endKit(Game& g, int eyes = 20) {
+    g.give("diamond_pickaxe"); g.give("iron_sword"); g.give("iron_shovel"); g.give("shield"); g.give("bow"); g.give("arrow", 64);
+    g.armor = {{{"iron_helmet", 1}, {"iron_chestplate", 1}, {"iron_leggings", 1}, {"iron_boots", 1}}};
+    if (eyes > 16) g.give("ender_eye", 16);
+    g.give("ender_eye", eyes > 16 ? eyes - 16 : eyes);
+    for (int i = 0; i < 3; ++i) g.give("cobblestone", 64);
+    g.give("cooked_beef", 32); g.give("torch", 32); g.give("iron_pickaxe");
+}
+SCENARIO(stronghold_found_and_opened) { // Two eyes from afar, down through the rock, the spawner broken, all frames filled.
+    buildStronghold(g, {260, 30, 150}, {225, 30, 140}, 5);
+    endKit(g);
+    g.command("stronghold");
+    CHECK(g.run(700, [&] { return g.said("The End portal is open"); }));
+    CHECK(g.at({260, 30, 150}) == "end_portal");
+    CHECK(g.at({260, 30, 146}) != "mob_spawner");
+    g.command("enterend");
+    CHECK(g.run(60, [&] { return g.dimension == 2; }));
+}
+SCENARIO(stronghold_keeps_twelve_eyes) { // Eyes that break must not leave the portal short.
+    endKit(g, 11);
+    g.command("stronghold"); g.run(3, [] { return false; });
+    CHECK(g.said("12 eyes") && !g.eyesThrown);
+    g.give("ender_eye", 1); g.stronghold = BlockPos{300, 30, 0};
+    g.command("stronghold"); g.run(20, [] { return false; });
+    CHECK(g.said("Stronghold paused: 12 eyes are for the portal") && !g.eyesThrown);
+}
+SCENARIO(beatgame_goes_on_to_the_stronghold) {
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    endKit(g); g.give("diamond_sword"); g.give("cobblestone", 64);
+    for (auto& piece : g.armor) g.give(std::exchange(piece, {}).item);
+    g.command("beatgame");
+    CHECK(g.run(60, [&] { return g.said("on to the stronghold"); }));
+    CHECK(g.run(500, [&] { return g.said("The End portal is open"); }));
+}
 SCENARIO(portal_with_a_full_hotbar) { // The frame wants cobblestone, the way up earth, and only one of them had a place.
     g.give("diamond_pickaxe"); g.give("iron_sword"); g.give("iron_shovel"); g.give("flint_and_steel"); g.give("shield"); g.give("bucket");
     g.give("iron_axe"); g.give("torch", 9); g.give("cooked_beef", 24);

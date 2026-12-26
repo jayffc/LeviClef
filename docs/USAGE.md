@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.33-dev**.
+This guide describes the experimental development branch through **1.6.34-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -77,7 +77,7 @@ world. It is not a complete worn-equipment report.
 | `!build house.litematic;` | Build a `.litematic` or `.mcstructure` file from the mod's data folder, starting at your position and using owned blocks. Climbs on spare blocks for high parts; does not turn stairs or doors |
 | `!follow;` / `!follow name;` | Follow the nearest player, or the one whose name contains that text |
 | `!explore;` | Walk in widening directions until stopped |
-| `!status;` | Show the current task, goal and route |
+| `!status;` | Show the current task, health and food as far as the bot can read them, goal and route |
 | `!settings;` / `!set followRadius 5;` | List or change settings |
 | `!food 16;` | Request 1–64 cooked meat items; default 16 |
 | `!diamonds 3;` | Request the supported diamond resource route; default 3 |
@@ -149,8 +149,10 @@ are missing and you are in the Overworld, it can search there without opening a
 portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow,
 64 arrows, 16 cooked meat portions and 128 suitable blocks (mixed stacks count).
 A diamond sword and gold boots are not required when all Nether ingredients are
-already covered. Hunting still depends on nearby loaded actors; fortress
-navigation is not implemented. Hostile mobs must be enabled for relevant drops.
+already covered. Hostile mobs must be enabled for relevant drops. What the bot does
+in the Nether is described in [The Nether since 1.6.34-dev](#the-nether-since-1634-dev).
+It cannot make the ten obsidian for the portal, find the stronghold on its own or
+fight the dragon.
 The bot verifies a return portal before a Nether hunt. If a bounded pearl search
 runs out after securing blaze supplies, it can return and search in the Overworld.
 `!endprep status;` reports the kit and current/forecast step without restarting it.
@@ -170,7 +172,7 @@ Netherite is optional for beating the game.
 | `!hunt ender_pearl 12;` | Obtain a total of twelve pearls; other supported drops include feather, leather, string and bone |
 | `!lightnether;` | Ignite a nearby complete ten-obsidian frame using owned flint and steel |
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
-| `!returnoverworld;` | Attempt to return through a nearby Nether portal |
+| `!returnoverworld;` | Return through the Nether portal you came by, from any distance as long as the bot has seen you use it, otherwise through a nearby one |
 | `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
 | `!strongeye auto;` | Turn toward clear sky and throw once from dry ground while holding an eye; keep twelve eyes in reserve |
 | `!strongeye go;` | Walk toward the saved estimated area without digging or building |
@@ -278,6 +280,28 @@ place blocks and swim. An animal it cannot get at is left alone for two minutes.
 After a long time without any gain the hunt pauses.
 
 
+### The Nether since 1.6.34-dev
+
+In the Nether, `!endprep;` and `!hunt blaze_rod 6;` look for a fortress in wider and
+wider rings around the place where the search began. The bot recognizes the dark bricks and
+spawners in the loaded blocks, walks there, digs its way in and bridges chasms with
+its own blocks. For blaze rods it builds a small shelter of blocks within sight of the
+spawner, strikes through the opening and fetches the rods in between. In the open it
+runs from more blazes than it can handle.
+
+Bring plenty of blocks, because the shelter and the bridges use them up.
+A shield helps a lot. The bot moves both to the hotbar before a hunt.
+
+Hurt, it puts blocks around itself, eats and waits until it has healed. When it is too
+hungry to heal and has nothing left to eat, it goes back through the portal for food
+first, if a preparation is running; a plain `!hunt` pauses.
+
+The bot remembers its way from the portal and takes the same way back. `!returnoverworld;`
+does that as well, also after `!stop;`, until you leave the world.
+
+Fireballs next to a ledge, lava and several blazes at once can still kill it. **Leave
+what you do not want to lose at home**, and watch the first hunt.
+
 ### Workstation and pickup recovery in 1.6.8-dev
 
 The workstation search can clear disposable grass/fern/snow cover above an
@@ -359,8 +383,12 @@ Since 1.6.33-dev it runs from a creeper that is about to blow up. When it cannot
 at an archer it hides, or puts blocks in front of itself, and then leaves the ores
 near that place alone for three minutes. For a minute after a fight it eats earlier
 to heal.
-It still does not know its own health: **a skeleton can kill it as long as it has no
-armor**, so keep an eye on the health bar during the first half hour.
+**A skeleton can kill it as long as it has no armor**, so keep an eye on the health bar
+during the first half hour.
+
+Since 1.6.34-dev the bot looks up its health in the game's list of attributes. `!status;`
+shows the number. If it says `not readable here`, the bot goes by an estimate: it
+counts the blows it notices. Please report a number that differs from the hearts.
 
 ### Swimming in 1.6.27-dev
 

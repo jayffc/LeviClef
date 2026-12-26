@@ -76,6 +76,29 @@ inline bool lavaBeside(const World& world, const BlockPos& p) {
     return false;
 }
 
+// Whether a hard blow that throws the player that way ends in lava or in a long
+// fall: nothing in the way for four blocks, and either of them below.
+inline bool thrownDown(const World& world, const BlockPos& p, float dx, float dz) {
+    const float length = std::hypot(dx, dz);
+    if (length < .01f) return false;
+    for (int d = 1; d <= 4; ++d) {
+        BlockPos at{int(std::floor(p.x + .5f + dx / length * d)), p.y + 1, int(std::floor(p.z + .5f + dz / length * d))};
+        if (!world.canWalkThrough(at)) return false; // In the air it clears one block.
+        int fall = 0;
+        for (--at.y; fall <= 12 && world.canWalkThrough(at); --at.y) ++fall;
+        if (fall > 6 || world.classify(at) == World::Class::Dangerous) return true;
+    }
+    return false;
+}
+inline bool thrownDown(const World& world, const BlockPos& p, const sdk::Vec3& threat) {
+    return thrownDown(world, p, p.x + .5f - threat.x, p.z + .5f - threat.z);
+}
+// Whichever way the blow comes from.
+inline bool exposed(const World& world, const BlockPos& p) {
+    for (int dx = -1; dx <= 1; ++dx) for (int dz = -1; dz <= 1; ++dz) if (thrownDown(world, p, float(dx), float(dz))) return true;
+    return false;
+}
+
 inline v18::Hit between(const World& world, const sdk::Vec3& from, const sdk::Vec3& to) {
     const float length = std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     return v18::ray(from, AimController::angles(from, to), [&](const BlockPos& p) { return world.canWalkThrough(p) || terrain14::burning(world, p); }, length);
@@ -188,6 +211,11 @@ inline std::optional<Way> approach(const World& world, const BlockPos& here, con
         const auto eye = eyeIn(cell);
         return std::hypot(eye.x - target.x, eye.y - target.y, eye.z - target.z) < kReach - .2f && clearLine(world, eye, target);
     }, [&](const BlockPos& cell) { return careful && ledge(world, cell); });
+}
+// To where a blow from `threat` throws the player onto firm ground, not past the monster itself.
+inline std::optional<Way> firmGround(const World& world, const BlockPos& here, const sdk::Vec3& threat) {
+    return nearest(world, here, 120, [&](const BlockPos& cell) { return !ledge(world, cell) && !thrownDown(world, cell, threat); },
+                   [&](const BlockPos& cell) { return ledge(world, cell) || std::hypot(cell.x + .5f - threat.x, cell.z + .5f - threat.z) < 1.f; });
 }
 // Away from a creeper: far enough, or behind something.
 inline std::optional<Way> escape(const World& world, const BlockPos& here, const sdk::Vec3& creeper) {

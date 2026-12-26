@@ -72,10 +72,18 @@ inline constexpr int kHeadings[8][2]={{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1},
 inline int headingTo(const BlockPos& from,const BlockPos& to){
  return int(std::lround(std::atan2(double(from.x-to.x),double(to.z-from.z))/(3.14159265358979/4)))&7;
 }
+// How far the Nether is loaded around a place, in blocks: the lowest layer is bedrock everywhere.
+inline int netherLoaded(const World& world,const BlockPos& at,int most=160){
+ for(int far=16;far<=most;far+=16)for(const int h:{0,2,4,6})
+  if(terrain14::name(world,{at.x+kHeadings[h][0]*far,0,at.z+kHeadings[h][1]*far})!="bedrock")return far-16;
+ return most;
+}
+// How far out the square with the n-th place is, for someone who sees `view` blocks around.
+inline int ringAway(int n,int view){return view+16+n/8*(2*view-32);}
 // The n-th place to pass on widening squares around where a search began: as
 // much ground as straight on, and never far from the way back.
-inline BlockPos ringPlace(const BlockPos& center,int first,int n){
- const int away=96+n/8*128,h=(first+n)&7;
+inline BlockPos ringPlace(const BlockPos& center,int first,int n,int view=80){
+ const int away=ringAway(n,view),h=(first+n)&7;
  return {center.x+kHeadings[h][0]*away,center.y,center.z+kHeadings[h][1]*away};
 }
 // The block that carries whoever walks in the open there, or nothing where that is unknown.

@@ -240,7 +240,7 @@ private:
         bool alive=false,pressed=false,detour=false;
         int hits=0,chase=0,wait=0,settle=0,stuck=0;
         int heading=-1;
-        std::optional<BlockPos> center;int ring=0,ringFirst=0,ringLegs=0; // a search in widening squares
+        std::optional<BlockPos> center;int ring=0,ringFirst=0,ringLegs=0,ringNear=0,view=80; // a search in widening squares; legs that led no nearer to its next place
         std::optional<BlockPos> drop;int dropTicks=0;
         std::vector<BlockPos> visited;
         struct Shunned { void* actor; BlockPos at; int until; }; // cannot be got at
@@ -320,8 +320,9 @@ private:
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
     std::string mV21Query,mCraftRecipeItem;
     std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
-    struct Lean { BlockPos from; PlaceTask place; std::string item; int ticks=0,still=0; };
+    struct Lean { BlockPos from; PlaceTask place; std::string item; int ticks=0,still=0; bool back=false; };
     std::optional<Lean> mLean;                   // out over the edge, to put a block against the one underfoot
+    int mRimTicks=0;                             // spent on stepping back from an edge
     std::optional<PlaceTask> mV21Place;
     // What may be clicked, and which safety rules apply, differs by purpose.
     enum class PlaceKind { Terrain, Blueprint, Crop };
@@ -340,7 +341,7 @@ private:
     bool digStationNiche(sdk::Player*);
     int turnToStation(sdk::Player*,const BlockPos& station,AimController&);
     bool digForStation(sdk::Player*,const BlockPos&);
-    int mStationLost=0,mStationPause=0; // for one step
+    int mStationLost=0,mStationPause=0,mStationMissed=0; // for one step; missed: touches that opened nothing
     int mStationRetries=0;              // of failed steps in a row
     std::vector<BlockPos> mUselessStations; // hold someone's items, or cannot be got at
     bool returnToStation(sdk::Player*,const BlockPos&);
@@ -403,6 +404,7 @@ private:
         void* quarry=nullptr;std::optional<sdk::Vec3> from;
         std::optional<BlockPos> hide;int hideTicks=0,exposed=0; // exposed: ticks of resting with some in sight
         int cover=0,hungry=0;                                 // ticks to stay out of a crowd's sight, and of resting without food
+        int stood=0,dash=0;                                   // ticks behind the shield without a blow, and left to run for cover without it
         std::vector<std::pair<void*,int>> shunned;            // out of reach, with the ticks to leave them alone
         std::optional<combat::Way> way;int wayAge=0;BlockPos wayFrom{};
     } mBlazes;

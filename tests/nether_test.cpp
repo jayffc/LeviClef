@@ -37,8 +37,8 @@ void fortressTests() {
     std::vector<FortressScan::Spot> spots;
     const auto found = [&](const FortressScan::Spot& s) { spots.push_back(s); };
     FortressScan nothing({0, 64, 0}, 1);
-    CHECK(!nothing.run(world, 10, 1000, found)); // A little per tick.
-    CHECK(nothing.run(world, 1 << 24, 60000, found) && spots.empty());
+    CHECK(!nothing.run(world, 10, 1000, found) && !nothing.done()); // A little per tick.
+    CHECK(nothing.run(world, 1 << 24, 60000, found) && nothing.done() && spots.empty());
 
     fill({3, 58, 3}, {15, 64, 15}, "nether_brick"); testworld::put({9, 65, 9}, "mob_spawner");
     FortressScan scan({0, 64, 0}, 1);
@@ -95,6 +95,16 @@ void edgeTests() {
     CHECK(combat::step(world, here, enemy, true)->cell.x == 1);
     const auto careful = combat::step(world, here, enemy, true, true);
     CHECK(!careful || !combat::ledge(world, careful->cell));
+
+    // A blow throws the player four blocks: into the chasm, against a wall or onto firm ground.
+    testworld::reset(); chasm(4, 32);
+    CHECK(combat::thrownDown(world, here, enemy) && combat::exposed(world, here));
+    CHECK(!combat::thrownDown(world, here, sdk::Vec3{4.f, 0, .5f}) && !combat::thrownDown(world, {-1, 0, 0}, enemy));
+    CHECK(!combat::exposed(world, {-4, 0, 0}));
+    const auto firm = combat::firmGround(world, here, enemy);
+    CHECK(firm && !combat::thrownDown(world, firm->end, enemy));
+    testworld::put({2, 1, 0}, "stone"); CHECK(!combat::thrownDown(world, here, enemy));
+    testworld::reset(); testworld::put({3, -1, 0}, "lava"); CHECK(combat::thrownDown(world, here, enemy));
 }
 
 // Carries out what the plan asks for until nothing is left to do.
@@ -173,7 +183,13 @@ void searchTests() {
         CHECK(std::max(std::abs(p.x - 10), std::abs(p.z + 10)) == 96 + n / 8 * 128);
         CHECK(headingTo({10, 64, -10}, p) == ((3 + n) & 7));
     }
+    // The more is loaded, the wider the squares: each sees a little of the ground of the one before.
+    for (const int view : {64, 80, 128, 160}) for (int n = 8; n < 32; n += 8) CHECK(ringAway(n, view) - view == ringAway(n - 8, view) + view - 32);
     testworld::reset(); const auto& world = World::get();
+    CHECK(netherLoaded(world, {0, 60, 0}) == 0);
+    fill({-32, 0, -32}, {32, 0, 32}, "bedrock"); // As far as the test world goes.
+    CHECK(netherLoaded(world, {0, 60, 0}) == 32 && netherLoaded(world, {0, 60, 0}, 16) == 16 && netherLoaded(world, {10, 60, 0}) == 16);
+    testworld::reset();
     CHECK(!cavernFloor(world, 5, 60, 5)); // The only ground is below the lava sea.
     testworld::put({5, 40, 5}, "netherrack"); CHECK(cavernFloor(world, 5, 60, 5) == BlockPos{5, 40, 5});
     testworld::put({5, 43, 5}, "netherrack"); CHECK(cavernFloor(world, 5, 41, 5) == BlockPos{5, 43, 5}); // Too low below it.

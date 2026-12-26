@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.33-dev**.
+This document describes the experimental development branch through **1.6.34-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -607,9 +607,52 @@ build/host-tests/natural_worlds nether_prep 48   # about a minute
 build/host-tests/natural_worlds portal 48        # a few seconds
 ```
 
-The simulated Nether is a flat plain without monsters. Hunting blazes and endermen
-there, the way back and everything about the End have not been tried anywhere.
+In this version the simulated Nether is a flat plain without monsters. Hunting blazes
+and endermen there and the way back were first tried for 1.6.34-dev, see below.
 
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.34-dev blazes, endermen and the way back
+
+The simulated game now has a Nether with netherrack hills, lava seas, chasms, a
+fortress with a blaze spawner, endermen, skeletons, wither skeletons and zombified
+piglins. Ghasts, piglins and hoglins are missing, so a real one is harder in that
+respect. It is a model: **none of this has been tried inside Minecraft.**
+
+`endprep` from the portal on, with the supplies, up to four hours of game time, with the
+fortress 200 to 450 blocks away, in worlds that were not used while the code was written:
+
+| | Health can be read | Health cannot be read (a slightly older build) |
+| --- | --- | --- |
+| Rods and pearls, and back in the Overworld | 40 of 48 worlds, 74 minutes on average | 16 of 24 worlds |
+| Died | 8 worlds | 7 worlds |
+| Stopped earlier | 1 world, before the portal was finished | 1 world, no fortress found |
+
+One of the eight died after it was back. Most deaths: burning below several blazes, and
+archers.
+
+`netherprep` from nothing now succeeds in 90 of 96 worlds, 26 minutes of game time on
+average. In the other six the player is killed before it has armor. The portal:
+48 of 48 worlds.
+
+| Before | Change | Evidence |
+| --- | --- | --- |
+| Rods were hunted only where a blaze happened to be in sight | Looks for the fortress in rings, recognizes its bricks, digs in and bridges chasms | `nether_finds_fortress`, `nether_bridge`, unit tests |
+| Stood in the open among blazes | Builds a small shelter near the spawner, runs from too many, leaves fire at once | `nether_ten_rods`, `leaves_fire`, unit tests |
+| Went on fighting when badly hurt | Reads the health, or estimates it, and recovers behind walls | `nether_recovers_behind_walls`, `nether_health_unknown`, `attribute_walk` unit tests |
+| Did not find the way back | Remembers its way from the portal and takes it back, `returnoverworld` as well | `nether_bridge`, unit tests |
+| Waited forever when hurt and without food | Goes home for food first | `nether_starving` |
+| An animal in front of the table or furnace got the touch meant for it, until the recipe failed | Touches another spot of it, over the animal's head first | `craft_with_a_sheep_in_between` |
+| With a full bag the game shows no recipe, and crafting failed | Makes room before it crafts | `craft_with_a_full_bag` |
+| Gave up looking for a fortress after 20 minutes | Goes on as long as there is new ground, about 560 blocks around | `nether_far_fortress` |
+| Lost its footing on the edge of a block, over lava | Goes back to the middle of the block before it plans or builds | `nether_from_a_rim` |
+| Struck an enderman with lava behind it and was thrown in | Strikes first only on firm ground, and moves there in a fight | `edgeTests` |
+| Got stuck under falling gravel | Digs its head free first | `mine_below_gravel` |
+
+Device checks, in a test world:
+
+1. `!status;` must show the same health as the hearts, also after a fall.
+2. In the Nether, with a shield, a sword, food and 128 blocks: `!hunt blaze_rod 3;`,
+   then `!returnoverworld;`.

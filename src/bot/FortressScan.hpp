@@ -19,6 +19,7 @@ public:
 
     explicit FortressScan(const BlockPos& from, int chunks = 10) : start(from), limit(chunks) {}
     const BlockPos& origin() const { return start; }
+    bool done() const { return ring > limit; }
 
     static bool brick(std::string_view name) { return name.starts_with("nether_brick"); }
 

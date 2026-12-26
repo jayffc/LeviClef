@@ -594,6 +594,11 @@ SCENARIO(nether_finds_fortress) { // Out of sight at first, and not where it loo
     CHECK(g.run(300, [&] { return g.said("fortress in sight"); }));
     CHECK(g.run(60, [&] { return g.feet().x < -140; })); unharmed(g);
 }
+SCENARIO(nether_far_fortress) { // Farther than twenty minutes of searching: on, as long as there is new ground.
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 520); });
+    CHECK(g.run(3600, [&] { return g.said("fortress in sight") || g.said("paused"); }));
+    CHECK(g.said("fortress in sight") && g.seconds() > 1260); unharmed(g);
+}
 SCENARIO(nether_bridge) { // No way around a chasm above lava, and the same way back.
     intoNether(g, [](int x, int y, int z) -> const char* {
         if (x >= 20 && x < 32) return y < 34 ? "lava" : y < 64 ? "air" : nullptr;
@@ -603,6 +608,14 @@ SCENARIO(nether_bridge) { // No way around a chasm above lava, and the same way 
     g.command("stop"); g.run(1, [] { return false; });
     g.command("returnoverworld");
     CHECK(g.run(200, [&] { return g.dimension == 0; })); unharmed(g);
+}
+SCENARIO(nether_from_a_rim) { // The middle of the player is past the edge already: no bridge can begin there.
+    intoNether(g, [](int x, int y, int) -> const char* { return x < 20 || x > 25 || y > 63 ? nullptr : y < 34 ? "lava" : "air"; });
+    g.command("stop"); g.run(1, [] { return false; });
+    g.body.at = {20.25, 64, .5};
+    g.command("goto 30 64 0");
+    finish(g, 60);
+    CHECK(atXZ(g, 30, 0)); unharmed(g);
 }
 SCENARIO(nether_recovers_behind_walls) { // Hurt in a fight: not on to the next one before it has healed.
     intoNether(g, [](int, int, int) { return nullptr; });
@@ -805,6 +818,23 @@ static void makesPickaxe(Game& g, double seconds) {
     g.command("supply wooden_pickaxe 1");
     g.run(seconds, [&] { return g.count("wooden_pickaxe") > 0; });
     CHECK(g.count("wooden_pickaxe") == 1); unharmed(g);
+}
+SCENARIO(craft_with_a_sheep_in_between) { // It gets the touch meant for the table: over its head, then.
+    g.fill({-2, 64, -2}, {2, 67, 2}, "stone"); g.fill({0, 64, 0}, {0, 65, 0}, "air"); g.put({1, 65, 0}, "crafting_table");
+    g.give("wooden_pickaxe"); g.give("cobblestone", 8); g.give("stick", 4);
+    g.spawn(Sheep, {.7, 64, .5}, 8).body.width = .5;
+    g.command("supply stone_pickaxe 1");
+    CHECK(g.run(60, [&] { return g.count("stone_pickaxe") > 0; }));
+}
+SCENARIO(craft_with_a_full_bag) { // No recipe shows whose result has nowhere to go.
+    g.give("oak_log", 2); g.give("cobblestone", 40);
+    for (int i = 0; i < 6; ++i) g.give("cobblestone", 64);
+    for (const char* item : {"arrow", "string", "flint", "gravel", "dirt", "sand", "coal", "bone", "feather", "raw_gold", "raw_iron", "porkchop",
+                             "beef", "mutton", "chicken", "bucket", "shield", "bow", "compass", "clock", "paper", "book", "sugar", "egg", "wheat",
+                             "apple", "bread", "leather"}) if (g.slots[35].count == 0) g.give(item);
+    CHECK(g.slots[35].count > 0);
+    g.command("supply wood_planks 4");
+    CHECK(g.run(90, [&] { return g.count("oak_planks") >= 4; }));
 }
 SCENARIO(craft_away_from_leaves) { // No table can stand on leaves: walk to firm ground.
     g.fill({-5, 63, -5}, {5, 63, 5}, "oak_leaves");

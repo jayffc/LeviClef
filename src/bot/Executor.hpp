@@ -39,6 +39,8 @@ public:
     bool hasPath() const { return mPath != nullptr; }
     // Whether it has pressed jump since the last time somebody asked.
     bool takeJump() { return std::exchange(mJumped, false); }
+    // The same for walking.
+    bool takeWalk() { return std::exchange(mWalked, false); }
     Snapshot snapshot() const;
     // In, into or out of deep water as part of the route.
     bool swimming() const {
@@ -83,7 +85,7 @@ private:
     bool executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation);
 
     sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced
-    bool mJumped = false;
+    bool mJumped = false, mWalked = false;
     std::shared_ptr<const Path> mPath;
     std::size_t mEdgeIndex = 0;
     Act mAct = Act::Break;

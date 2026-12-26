@@ -1,0 +1,252 @@
+// What the bot needs in the Nether: finding a fortress, keeping away from edges,
+// fire and blazes, the shelter, long bridges and the way back.
+#include "bot/Bunker.hpp"
+#include "bot/Combat.hpp"
+#include "bot/FoodSearch.hpp"
+#include "bot/FortressScan.hpp"
+#include "bot/InventoryProbe.hpp"
+#include "bot/NetherPortal.hpp"
+#include "bot/Pathfinder.hpp"
+#include "bot/RoutePlanner.hpp"
+#include "bot/Trail.hpp"
+#include "world_fixture.hpp"
+#include <iostream>
+#include <stdexcept>
+
+using namespace levibatone;
+using namespace levibatone::bot;
+#define CHECK(...) do { if (!(__VA_ARGS__)) throw std::runtime_error(std::string(#__VA_ARGS__) + " at line " + std::to_string(__LINE__)); } while (false)
+
+namespace {
+
+void fill(BlockPos a, BlockPos b, const std::string& name) {
+    for (int x = a.x; x <= b.x; ++x) for (int y = a.y; y <= b.y; ++y) for (int z = a.z; z <= b.z; ++z) testworld::put({x, y, z}, name);
+}
+// A chasm with no bottom in sight from `from` to `to`, right across the world.
+void chasm(int from, int to) { fill({from, -16, -32}, {to, -1, 32}, "air"); }
+
+Pathfinder::Budget budget(int nodes = 6000) {
+    Pathfinder::Budget b;
+    b.maxNodes = nodes; b.timeoutMs = b.failureTimeoutMs = 5000;
+    return b;
+}
+int placed(const Path& path) { int n = 0; for (const auto& e : path.edges) n += int(e.toPlace.size()); return n; }
+
+void fortressTests() {
+    testworld::reset(); const auto& world = World::get();
+    std::vector<FortressScan::Spot> spots;
+    const auto found = [&](const FortressScan::Spot& s) { spots.push_back(s); };
+    FortressScan nothing({0, 64, 0}, 1);
+    CHECK(!nothing.run(world, 10, 1000, found)); // A little per tick.
+    CHECK(nothing.run(world, 1 << 24, 60000, found) && spots.empty());
+
+    fill({3, 58, 3}, {15, 64, 15}, "nether_brick"); testworld::put({9, 65, 9}, "mob_spawner");
+    FortressScan scan({0, 64, 0}, 1);
+    CHECK(scan.run(world, 1 << 24, 60000, found) && spots.size() == 1);
+    CHECK(spots[0].spawner == BlockPos{9, 65, 9} && spots[0].feet.y == 65);
+    CHECK(std::max(std::abs(spots[0].feet.x - 9), std::abs(spots[0].feet.z - 9)) == 3);
+
+    // Its bricks may be dug there, and nowhere else.
+    CHECK(!terrain14::natural("nether_brick"));
+    terrain14::throughFortress = true; CHECK(terrain14::natural("nether_brick_fence") && !terrain14::natural("oak_planks"));
+    terrain14::throughFortress = false;
+}
+
+void fireTests() {
+    testworld::reset(); const auto& world = World::get();
+    const sdk::Vec3 feet{.5f, 0, .5f};
+    CHECK(!combat::leaveFire(world, feet));
+    testworld::put({0, 0, 0}, "fire");
+    auto step = combat::leaveFire(world, feet);
+    CHECK(step && !terrain14::burning(world, step->cell) && !step->jump);
+    // One foot in it is enough to burn.
+    CHECK(combat::leaveFire(world, {1.2f, 0, .5f}) && !combat::leaveFire(world, {1.5f, 0, .5f}));
+    // Fire all around: through it to the nearest place without.
+    fill({-1, 0, -1}, {1, 0, 1}, "fire"); fill({-2, 0, -2}, {-2, 1, 2}, "stone"); fill({-2, 0, -2}, {2, 1, -2}, "stone"); fill({-2, 0, 2}, {2, 1, 2}, "stone");
+    step = combat::leaveFire(world, feet);
+    CHECK(step && step->cell == BlockPos{1, 0, 0});
+    // On the rim, with nothing below the middle of the body: back to firm ground.
+    testworld::reset(); fill({-1, -8, -8}, {8, -1, 8}, "air"); fill({-1, -1, -1}, {0, -1, 1}, "stone"); testworld::put({0, 0, 0}, "fire");
+    step = combat::leaveFire(world, {1.2f, 0, .5f});
+    CHECK(step && world.canWalkOn({step->cell.x, step->cell.y - 1, step->cell.z}));
+    // Not out of the fire into lava.
+    testworld::reset(); testworld::put({0, 0, 0}, "fire");
+    for (const BlockPos p : {BlockPos{1, -1, 0}, {-1, -1, 0}, {0, -1, -1}}) testworld::put(p, "lava");
+    step = combat::leaveFire(world, feet);
+    CHECK(step && step->cell == BlockPos{0, 0, 1});
+}
+
+void edgeTests() {
+    testworld::reset(); const auto& world = World::get();
+    const BlockPos here{0, 0, 0};
+    CHECK(!combat::ledge(world, here) && !combat::lavaBeside(world, here));
+    fill({1, -3, -2}, {2, -1, 2}, "air"); CHECK(!combat::ledge(world, here)); // Three down does no harm.
+    fill({1, -8, -2}, {2, -1, 2}, "air"); CHECK(combat::ledge(world, here));
+    fill({1, 0, -1}, {1, 0, 1}, "nether_brick_fence"); CHECK(!combat::ledge(world, here)); // A parapet.
+    testworld::put({0, -1, 0}, "nether_brick_fence"); CHECK(combat::ledge(world, here));
+    testworld::reset(); testworld::put({1, -2, 0}, "lava"); testworld::put({1, -1, 0}, "air");
+    CHECK(combat::ledge(world, here) && combat::lavaBeside(world, here));
+    testworld::reset(); testworld::put({3, -3, 3}, "lava"); CHECK(combat::lavaBeside(world, here));
+    testworld::reset(); testworld::put({4, -1, 0}, "lava"); CHECK(!combat::lavaBeside(world, here));
+
+    // Backing off from an enemy ends before the edge.
+    testworld::reset(); chasm(2, 32);
+    const sdk::Vec3 enemy{-3.f, 1.f, .5f};
+    CHECK(combat::step(world, here, enemy, true)->cell.x == 1);
+    const auto careful = combat::step(world, here, enemy, true, true);
+    CHECK(!careful || !combat::ledge(world, careful->cell));
+}
+
+// Carries out what the plan asks for until nothing is left to do.
+int carryOut(const World& world, const bunker::Plan& plan, bunker::Front front) {
+    bool raised = false; int steps = 0;
+    for (; steps < 60; ++steps) {
+        const auto step = bunker::next(world, plan, raised, front);
+        switch (step.job) {
+        case bunker::Job::None: CHECK(!raised); return steps;
+        case bunker::Job::Climb: raised = true; testworld::put(step.at, "cobblestone"); break;
+        case bunker::Job::Place:
+            CHECK(!world.canWalkOn(step.at) && (step.at != plan.cell) && step.at != bunker::rear(plan));
+            testworld::put(step.at, "cobblestone"); break;
+        case bunker::Job::Dig: if (step.at == bunker::rear(plan)) raised = false; testworld::put(step.at, "air"); break;
+        case bunker::Job::Quench: testworld::put(step.at, "air"); break;
+        }
+    }
+    throw std::runtime_error("the shelter never gets finished");
+}
+void bunkerTests() {
+    const auto& world = World::get();
+    for (int side = 0; side < 4; ++side) {
+        testworld::reset();
+        const bunker::Plan plan{{0, 0, 0}, side}; const auto rear = bunker::rear(plan);
+        const auto shut = [&](const BlockPos& p) { return world.canWalkOn(p); };
+        const auto sill = bunker::wall(plan, side, 0), shutter = bunker::wall(plan, side, 1);
+        CHECK(bunker::fits(world, plan, true));
+        CHECK(carryOut(world, plan, bunker::Front::Shut) > 10);
+        CHECK(!bunker::wallNot(plan, shut) && shut(sill) && shut(shutter) && shut({0, 2, 0}) && shut({rear.x, 2, rear.z}));
+        for (const auto& cell : {plan.cell, rear}) for (int h = 0; h < 2; ++h) CHECK(world.canWalkThrough({cell.x, h, cell.z}));
+        // One opening at a time, and the old one is closed before the new one opens.
+        CHECK(carryOut(world, plan, bunker::Front::Window) == 1 && shut(sill) && !shut(shutter));
+        const auto first = bunker::next(world, plan, false, bunker::Front::Slot);
+        CHECK(first.job == bunker::Job::Place && first.at == shutter);
+        CHECK(carryOut(world, plan, bunker::Front::Slot) == 2 && !shut(sill) && shut(shutter));
+        CHECK(carryOut(world, plan, bunker::Front::Open) == 1 && !shut(sill) && !shut(shutter));
+        CHECK(carryOut(world, plan, bunker::Front::Back) == 4 && shut(sill) && shut(shutter) && !shut(bunker::beside(rear, side ^ 1)));
+        CHECK(carryOut(world, plan, bunker::Front::Shut) == 2);
+        // Fire inside goes out before anything else.
+        testworld::put(rear, "fire");
+        const auto quench = bunker::next(world, plan, false, bunker::Front::Shut);
+        CHECK(quench.job == bunker::Job::Quench && quench.at == rear);
+    }
+    const bunker::Plan plan{{0, 0, 0}, 0};
+    testworld::reset(); testworld::put({0, -1, 0}, "soul_sand"); CHECK(!bunker::fits(world, plan, false)); // Eyes too low for the window.
+    testworld::reset(); testworld::put({-1, -1, 0}, "air"); CHECK(!bunker::fits(world, plan, false));
+    testworld::reset(); testworld::put({2, 1, 0}, "stone"); CHECK(!bunker::fits(world, plan, false)); // Nothing to be seen from it.
+    testworld::reset(); testworld::put({3, -1, 0}, "air"); CHECK(bunker::fits(world, plan, false) && !bunker::fits(world, plan, true)); // What drops there is lost.
+    // Among rocks most of it stands already.
+    testworld::reset(); const int open = carryOut(world, plan, bunker::Front::Shut);
+    testworld::reset(); fill({-3, 0, -2}, {1, 3, 2}, "stone"); fill({-1, 0, 0}, {5, 1, 0}, "air");
+    CHECK(bunker::fits(world, plan, true) && carryOut(world, plan, bunker::Front::Shut) < open / 2);
+}
+
+void trailTests() {
+    Trail trail; CHECK(trail.empty() && !trail.back(0));
+    trail.start({0, 64, 0});
+    for (int x = 1; x <= 100; ++x) trail.mark({x, 64, 0});
+    CHECK(trail.size() == 9 && trail.origin() == BlockPos{0, 64, 0});
+    CHECK(trail.back(2) == BlockPos{72, 64, 0} && !trail.back(8));
+    // A walk around a hill and back to where it began was no part of the way.
+    for (int z = 1; z <= 40; ++z) trail.mark({100, 64, z});
+    CHECK(trail.size() > 10);
+    for (int z = 40; z >= 0; --z) trail.mark({94, 64, z});
+    CHECK(trail.size() == 9);
+    // Up a shaft counts, a jump across the world begins anew.
+    for (int y = 64; y <= 90; ++y) trail.mark({96, y, 0});
+    CHECK(trail.size() == 11);
+    trail.mark({5000, 64, 0}); CHECK(trail.size() == 1 && trail.origin() == BlockPos{5000, 64, 0});
+}
+
+void searchTests() {
+    for (int h = 0; h < 8; ++h) CHECK(headingTo({5, 0, 5}, {5 + 10 * kHeadings[h][0], 0, 5 + 10 * kHeadings[h][1]}) == h);
+    for (int n = 0; n < 24; ++n) {
+        const auto p = ringPlace({10, 64, -10}, 3, n);
+        CHECK(std::max(std::abs(p.x - 10), std::abs(p.z + 10)) == 96 + n / 8 * 128);
+        CHECK(headingTo({10, 64, -10}, p) == ((3 + n) & 7));
+    }
+    testworld::reset(); const auto& world = World::get();
+    CHECK(!cavernFloor(world, 5, 60, 5)); // The only ground is below the lava sea.
+    testworld::put({5, 40, 5}, "netherrack"); CHECK(cavernFloor(world, 5, 60, 5) == BlockPos{5, 40, 5});
+    testworld::put({5, 43, 5}, "netherrack"); CHECK(cavernFloor(world, 5, 41, 5) == BlockPos{5, 43, 5}); // Too low below it.
+    // Towards the one side where there is a floor to walk to, unless blazes live there.
+    testworld::reset(); testworld::put({32, 40, 0}, "netherrack");
+    const BlockPos feet{0, 41, 0};
+    const auto step = nextSearchStep(world, feet, 0, {}, false);
+    CHECK(step.heading == 6 && step.goal.type == Goal::Type::Near && step.goal.y == 41);
+    CHECK(nextSearchStep(world, feet, 0, {}, false, {{{32, 41, 0}, 24, 0}}).heading != 6);
+}
+
+void portalTests() {
+    const netherportal::Frame frame{{0, 0, 0}, true};
+    const auto cells = netherportal::thresholds(frame);
+    CHECK(cells.size() == 8);
+    for (const BlockPos p : {BlockPos{1, 1, 1}, {2, 1, -1}, {1, 0, -1}, {2, 0, 1}}) CHECK(std::find(cells.begin(), cells.end(), p) != cells.end());
+}
+
+void routeTests() {
+    testworld::reset();
+    const BlockPos start{0, 0, 0};
+    auto path = Pathfinder::calculate(start, {Goal::Type::Away, 5, 0, 0, 10}, budget());
+    CHECK(path->complete && std::hypot(path->edges.back().dest.x - 5., path->edges.back().dest.z) >= 10);
+
+    // Around a place to keep away from, and out of it the short way.
+    auto b = budget(); b.shun = {{{0, 0, 0}, 6, 20}};
+    const auto inside = [](const BlockPos& p) { return std::hypot(double(p.x), double(p.z)) < 6; };
+    path = Pathfinder::calculate({-12, 0, 0}, {Goal::Type::Block, 12, 0, 0}, b);
+    CHECK(path->complete && std::none_of(path->edges.begin(), path->edges.end(), [&](const PathEdge& e) { return inside(e.dest); }));
+    path = Pathfinder::calculate({-3, 0, 0}, {Goal::Type::Block, 12, 0, 0}, b);
+    CHECK(path->complete && std::count_if(path->edges.begin(), path->edges.end(), [&](const PathEdge& e) { return inside(e.dest); }) <= 4);
+
+    // Not along the edge of a cliff when there is room beside it.
+    fill({-32, -16, 1}, {32, -1, 32}, "air");
+    const auto onEdge = [](const Path& p) { return std::count_if(p.edges.begin(), p.edges.end(), [](const PathEdge& e) { return e.dest.z == 0; }); };
+    b = budget(); path = Pathfinder::calculate({-10, 0, 0}, {Goal::Type::Block, 10, 0, 0}, b);
+    CHECK(path->complete && onEdge(*path) == 20);
+    b.ledges = 6; path = Pathfinder::calculate({-10, 0, 0}, {Goal::Type::Block, 10, 0, 0}, b);
+    CHECK(path->complete && onEdge(*path) <= 2);
+
+    // A whole bridge in one plan: only where it was allowed, and only with blocks enough for it.
+    testworld::reset(); chasm(1, 7);
+    b = budget(); b.bridgeTerrain = true;
+    const Goal across{Goal::Type::Block, 8, 0, 0};
+    CHECK(!Pathfinder::calculate(start, across, b)->complete);
+    b.deepBridges = true; path = Pathfinder::calculate(start, across, b);
+    CHECK(path->complete && path->size() == 8 && placed(*path) == 7);
+    b.blocks = 6; CHECK(!Pathfinder::calculate(start, across, b)->complete);
+    b.blocks = 7; CHECK(Pathfinder::calculate(start, across, b)->complete);
+
+    // And a staircase onto a cliff.
+    testworld::reset(); fill({8, 0, -32}, {20, 4, 32}, "bedrock");
+    b = budget(); b.bridgeTerrain = true;
+    path = Pathfinder::calculate(start, {Goal::Type::Block, 8, 5, 0}, b);
+    CHECK(path->complete && path->edges.back().dest == BlockPos{8, 5, 0} && placed(*path) >= 4);
+}
+
+void mealTests() {
+    v13::Snapshot bag; bag.size = 36;
+    const char* kit[] = {"iron_pickaxe", "iron_sword", "cobblestone", "netherrack", "shield", "flint_and_steel", "torch", "crafting_table", "blaze_rod"};
+    for (int i = 0; i < 9; ++i) bag.slots[i] = {kit[i], 1};
+    bag.slots[2].count = 64; bag.slots[3].count = 12;
+    CHECK(v13::mealSpare(bag) == "netherrack"); // The smaller pile of blocks.
+    bag.slots[3] = {"furnace", 1}; CHECK(v13::mealSpare(bag).empty()); // Nothing to spare.
+    bag.slots[5] = {"oak_log", 9}; CHECK(v13::mealSpare(bag) == "oak_log");
+    bag.slots[7] = {"poppy", 1}; CHECK(v13::mealSpare(bag) == "poppy");
+}
+
+}
+
+int main() {
+    try {
+        fortressTests(); fireTests(); edgeTests(); bunkerTests(); trailTests(); searchTests(); portalTests(); routeTests(); mealTests();
+        std::cout << "fortress, shelter, edges and the way back: passed\n";
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

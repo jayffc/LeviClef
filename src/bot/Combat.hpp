@@ -103,7 +103,7 @@ inline std::optional<Step> leaveFire(const World& world, const sdk::Vec3& feet) 
     std::vector<std::pair<BlockPos, Step>> queue{{here, {here, false}}};
     for (std::size_t next = 0; next < queue.size() && queue.size() < 160; ++next) {
         const auto [at, first] = queue[next];
-        if (!burns(at) && !burns({at.x, at.y + 1, at.z})) return first;
+        if (!burns(at) && !burns({at.x, at.y + 1, at.z}) && (next || world.canWalkOn({at.x, at.y - 1, at.z}))) return first; // Not over the edge the player stands on.
         for (int i = 0; i < 4; ++i) {
             const int x = at.x + (i == 0) - (i == 1), z = at.z + (i == 2) - (i == 3);
             for (const int y : {at.y, at.y + 1, at.y - 1, at.y - 2}) {

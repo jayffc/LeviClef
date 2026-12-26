@@ -94,6 +94,7 @@ bool Executor::applyInput(sdk::Player *player, const Input &input) {
     if (!move) return false;
     mInputOwner = player;
     mJumped |= input.jump;
+    mWalked |= input.forward || input.back || input.left || input.right;
     const float sx = Settings::get().getDouble("v4StrafeSign", 1) < 0 ? -1.f : 1.f;
     const float sy = Settings::get().getDouble("v4ForwardSign", 1) < 0 ? -1.f : 1.f;
     const sdk::Vec2 analog{sx * input.analogX, sy * input.analogY};

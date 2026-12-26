@@ -283,6 +283,7 @@ private:
     std::array<BlockPos,12> mEndFrames{};
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
     Trail mTrail;int mTrailDimension=-1,mTrailPoll=0; // the way back to where this dimension was entered
+    int mPortalLook=0;                                // looks left for the portal the player has just come through
     void trackTrail(sdk::Player*);
     void beginWayBack(sdk::Player*,const Goal&);
     void workTowardsPortal(sdk::Player*,const netherportal::Frame&);
@@ -387,7 +388,8 @@ private:
     bool holdInFight(int slot);
     // The health lost, as far as that can be told from the fireballs that came close.
     int mHurt=0,mHurtTicks=0;            // estimate of the health lost, for when it cannot be read
-    int mSinceJump=0,mSinceWound=0;float mWoundY=0,mWoundRise=0,mWoundPeak=0;
+    int mSinceJump=0,mSinceWalk=0,mSinceWound=0;float mWoundRise=0,mWoundPeak=0;
+    sdk::Vec3 mWoundAt{};float mWoundStepX=0,mWoundStepZ=0; // where the body was, and its last step
     void trackWounds(sdk::Player*);
     float mHealthSeen=20;int mStruck=0;  // ticks left since something hit the player hard
     std::vector<std::pair<void*,sdk::Vec3>> mFireballs;
@@ -400,7 +402,7 @@ private:
         int sword=0,shield=0,held=0,swap=0;                   // hotbar slots
         void* quarry=nullptr;std::optional<sdk::Vec3> from;
         std::optional<BlockPos> hide;int hideTicks=0,exposed=0; // exposed: ticks of resting with some in sight
-        int cover=0;                                          // ticks to stay out of a crowd's sight
+        int cover=0,hungry=0;                                 // ticks to stay out of a crowd's sight, and of resting without food
         std::vector<std::pair<void*,int>> shunned;            // out of reach, with the ticks to leave them alone
         std::optional<combat::Way> way;int wayAge=0;BlockPos wayFrom{};
     } mBlazes;
@@ -413,6 +415,7 @@ private:
         bunker::Plan plan;
         bool ready=false,digging=false;             // stood once; the button is held on one of its blocks
         bool refuge=false,healed=false;             // only to recover in, wherever the player is
+        bool refill=false;                          // more blocks are on their way to the hotbar
         int failures=0,ticks=0;                     // ticks at one job
         int call=0,still=0,empty=0,away=0;          // ticks left to be seen, without a blow, without any blaze, outside
         bool last=false;int leaving=0;              // enough of them: ticks since then
@@ -425,6 +428,7 @@ private:
     bool insideFort(sdk::Player*)const;
     std::vector<sdk::Vec3> dropsInYard(sdk::Player*)const;    // in front of the window
     int tickBunker(sdk::Player*,bunker::Front,float back);
+    bool moreBlocks();
     bool planFort(const BlockPos& here,const BlockPos& spawner);
     bool prepareFort(sdk::Player*,const BlockPos& spawner);
     bool holdFort(sdk::Player*,std::vector<combat::Threat> seen,const std::optional<sdk::Vec3>& fire,int lost);
@@ -455,6 +459,7 @@ private:
     bool holdOut(sdk::Player*);
     bool tickFlight(sdk::Player*);
     bool tickRest(sdk::Player*);
+    bool gearUpForNether(sdk::Player*);
     int mBuried=0; // ticks of digging the head free
     bool tickBuried(sdk::Player*);
     bool tickRefuge(sdk::Player*);

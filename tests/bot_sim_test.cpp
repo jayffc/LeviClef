@@ -443,6 +443,14 @@ SCENARIO(smelt_busy_furnace) { // Somebody else's furnace is left alone.
     smelted(g, 3, 90);
     CHECK(g.furnaces[{2, Ground, 1}].input.count == 5 && g.at({2, Ground, 1}) == "furnace"); unharmed(g);
 }
+SCENARIO(smelt_beside_fenced_zombie) { // Seen, but it never comes: no leaving the furnace for it again and again.
+    g.give("iron_sword");
+    g.fill({-12, 64, -4}, {-6, 64, 4}, "oak_fence"); g.fill({-11, 64, -3}, {-7, 64, 3}, "air");
+    g.spawn(Zombie, {-8.5, 64, .5}, 20);
+    g.give("raw_iron", 8); g.give("coal", 1); g.give("furnace");
+    g.command("supply iron_ingot 8");
+    smelted(g, 8, 150); unharmed(g);
+}
 SCENARIO(smelt_view_blocked) { // Something gets in the way before the furnace is opened.
     g.put({3, Ground, 0}, "furnace");
     g.give("raw_iron", 3); g.give("coal", 1, 1); g.give("stone_pickaxe", 1, 2);
@@ -548,6 +556,90 @@ SCENARIO(portal_waits_for_obsidian) { // Nothing to be found: it says so, and go
     g.command("resume");
     CHECK(g.run(300, [&] { return g.dimension == 1; }));
     unharmed(g);
+}
+
+SCENARIO(portal_among_leaves) { // Nobody can stand in front of it, and the fire would not be seen either.
+    frame(g, {6, 63, 3}); g.fill({3, 64, 4}, {12, 67, 7}, "oak_leaves"); g.fill({3, 64, -1}, {12, 67, 2}, "oak_leaves");
+    g.give("flint_and_steel"); g.give("dirt", 32);
+    g.command("lightnether");
+    CHECK(g.run(90, [&] { return g.at({7, 64, 3}) == "portal"; }));
+    finish(g, 5);
+    g.command("enternether");
+    CHECK(g.run(60, [&] { return g.dimension == 1; })); unharmed(g);
+}
+
+// ----- In the Nether -----
+
+// Into a cavern with a floor at 64, a roof at 90 and whatever `there` puts in between, 0 for nothing.
+static void intoNether(Game& g, const std::function<const char*(int, int, int)>& there) {
+    g.elsewhere = [there](Game::Chunk& c, int cx, int cz) {
+        static const auto rock = Game::id("netherrack"), bedrock = Game::id("bedrock");
+        for (int x = 0; x < 16; ++x) for (int z = 0; z < 16; ++z) for (int y = 0; y < 100; ++y) {
+            if (y < 64 || y > 90) Game::cell(c, x, y, z) = y == 0 || y == 99 ? bedrock : rock;
+            if (y > 30 && y < 80) if (const char* name = there(cx * 16 + x, y, cz * 16 + z)) Game::cell(c, x, y, z) = Game::id(name);
+        }
+    };
+    frame(g, {3, 63, 3}); g.fill({4, 64, 3}, {5, 66, 3}, "portal");
+    netherKit(g); g.give("obsidian", 10);
+    g.command("endprep");
+    CHECK(g.run(60, [&] { return g.dimension == 1; }));
+}
+// Level with the ground, 24 blocks long, with a spawner in the middle.
+static const char* fortress(int x, int y, int z, int from) {
+    if (x < from || x > from + 24 || std::abs(z) > 8) return nullptr;
+    return y >= 58 && y < 64 ? "nether_brick" : x == from + 12 && y == 64 && !z ? "mob_spawner" : nullptr;
+}
+SCENARIO(nether_finds_fortress) { // Out of sight at first, and not where it looks first.
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, -170); });
+    CHECK(g.run(300, [&] { return g.said("fortress in sight"); }));
+    CHECK(g.run(60, [&] { return g.feet().x < -140; })); unharmed(g);
+}
+SCENARIO(nether_bridge) { // No way around a chasm above lava, and the same way back.
+    intoNether(g, [](int x, int y, int z) -> const char* {
+        if (x >= 20 && x < 32) return y < 34 ? "lava" : y < 64 ? "air" : nullptr;
+        return fortress(x, y, z, 44);
+    });
+    CHECK(g.run(200, [&] { return g.feet().x >= 40; }));
+    g.command("stop"); g.run(1, [] { return false; });
+    g.command("returnoverworld");
+    CHECK(g.run(200, [&] { return g.dimension == 0; })); unharmed(g);
+}
+SCENARIO(nether_recovers_behind_walls) { // Hurt in a fight: not on to the next one before it has healed.
+    intoNether(g, [](int, int, int) { return nullptr; });
+    g.give("blaze_rod", 10); // Off for the pearls.
+    g.run(6, [] { return false; });
+    g.run(20, [&] { return g.feet().z > 8 || g.feet().x > 8; });
+    g.health = 9; g.spawn(Zombie, {g.body.at.x + 1, 64, g.body.at.z + 6}, 20);
+    CHECK(g.run(60, [&] { return g.said("Walling in to recover"); }));
+    CHECK(g.run(150, [&] { return g.said("Recovered; going on"); })); CHECK(g.health >= 17);
+    const auto from = g.feet();
+    CHECK(g.run(40, [&] { return std::abs(g.feet().x - from.x) + std::abs(g.feet().z - from.z) > 12; }));
+}
+static void fetchesRods(Game& g, int rods, double seconds) {
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 40); });
+    g.spawners.push_back({{52, 64, 0}}); g.monsters = true;
+    CHECK(g.run(seconds, [&] { return g.count("blaze_rod") + g.count("blaze_powder") / 2 >= rods; }));
+}
+SCENARIO(nether_ten_rods) { fetchesRods(g, 10, 1500); }
+SCENARIO(nether_health_unknown) { g.healthKnown = false; fetchesRods(g, 1, 600); }
+SCENARIO(nether_starving) { // Hurt, too hungry to heal and nothing to eat: home for food instead of waiting for ever.
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 40); });
+    g.spawners.push_back({{52, 64, 0}}); g.monsters = true;
+    CHECK(g.run(100, [&] { return g.said("shelter ready"); }));
+    for (auto& slot : g.slots) if (slot.item == "cooked_beef") slot = {};
+    g.hunger = 12; g.health = 8;
+    CHECK(g.run(120, [&] { return g.said("nothing left to eat"); }));
+    CHECK(g.run(200, [&] { return g.dimension == 0; }));
+}
+SCENARIO(leaves_fire) {
+    g.give("stone_pickaxe");
+    g.fill({12, 64, 0}, {12, 64, 3}, "coal_ore");
+    g.command("mine coal_ore 4");
+    g.run(3, [&] { return g.feet().x >= 10; });
+    const auto here = g.feet(); g.fill({here.x - 1, 64, here.z - 1}, {here.x + 1, 64, here.z + 1}, "fire");
+    CHECK(g.run(2, [&] { return g.at(g.feet()) != "fire"; }));
+    finish(g, 40);
+    CHECK(g.count("coal") == 4); CHECK(g.health >= 14);
 }
 
 // ----- Inventory -----
@@ -683,6 +775,11 @@ SCENARIO(survives_skeleton) {
     g.give("iron_sword");
     g.spawn(Skeleton, {11.5, 64, -9.5}, 20);
     mineBeside(g, 8); CHECK(g.near(64, Skeleton).empty());
+}
+SCENARIO(gives_up_on_zombie_below) { // In a hole it can be seen but not reached, and it cannot come up.
+    g.give("iron_sword");
+    g.fill({8, 60, -1}, {10, 63, 1}, "air"); g.spawn(Zombie, {9.5, 60, .5}, 20);
+    mineBeside(g, 14); CHECK(g.seconds() < 40);
 }
 SCENARIO(ignores_neutral_mobs) { // Hitting one would bring the whole group.
     g.give("iron_sword");

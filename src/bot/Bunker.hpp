@@ -58,6 +58,9 @@ inline Step next(const World& world, const Plan& b, bool raised, Front front) {
     if (eyes && stands(shutter)) return {Job::Dig, shutter};
     if (feet && stands(sill)) return {Job::Dig, sill};
     if (front == Front::Back) for (const auto& p : {high, low}) if (stands(p)) return {Job::Dig, p};
+    // Nobody steps out into a fire.
+    if (front == Front::Open) for (const auto& p : {sill, shutter, beside(sill, b.window)}) if (terrain14::burning(world, p)) return {Job::Quench, p};
+    if (front == Front::Back) for (const auto& p : {low, high, beside(low, b.window ^ 1)}) if (terrain14::burning(world, p)) return {Job::Quench, p};
     return {};
 }
 

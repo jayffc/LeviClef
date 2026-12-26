@@ -18,7 +18,6 @@
 #include "SurvivalTasks.hpp"
 #include "SupplySession.hpp"
 #include "Pickup.hpp"
-#include "ReturnRoute.hpp"
 #include "FoodSearch.hpp"
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
@@ -120,6 +119,9 @@ private:
     bool mV16InventoryAuto=true;
     bool mV14RouteDig=false,mLooseAbove=false;
     int mV14RouteBlocks=0;
+    struct RouteEdit { BlockPos at; int times; };
+    std::vector<RouteEdit> mRouteEdits; // blocks placed or dug on the way to the goal
+    bool goingInCircles(sdk::Player*,const BlockPos& edited);
     std::optional<BlockPos> mV14EdgeDest;
 
     // Builder (.mcstructure) state machine.
@@ -203,23 +205,55 @@ private:
     bool mPlaceReselected=false;
     bool tickInventoryPressure(sdk::Player*,const std::string&,bool hotbarOnly);
     inventorypressure::Discard mDiscard;
-    int mPressurePoll=0,mDiscardDebrisTicks=0;
-    std::optional<BlockPos> mDiscardDebris;
-    bool nearDiscardedStone(const BlockPos&) const;
+    int mDiscardSurprises=0;
+    AimController mDiscardAim;
+    std::optional<v12::Stock> mOwnedBefore; // when the command was given: not the bot's to drop
+    int mPressurePoll=0;
+    std::optional<BlockPos> mDiscardPlace;
+    // Thrown away, and not to be collected again. The actor is only compared, never used.
+    struct Debris { void* actor; sdk::Vec3 at; int ticks; };
+    std::vector<Debris> mDebris;
+    std::vector<void*> mLyingBefore; // on the ground when Q was pressed
+    int mDebrisWatch=0;
+    void beginDebrisWatch(sdk::Player*);
+    void tickDebrisWatch(sdk::Player*);
+    bool thrownAway(void* actor,const sdk::Vec3& at)const;
     bool tickEating(sdk::Player*);
     bool mEatHeld=false;
     AimController mEatAim;
     int mEatCooldown=20,mEatTicks=0,mEatBefore=0;
     std::string mEatItem,mEatTransfer;
     bool recoverHuntRoute(sdk::Player*,const std::string&);
-    std::vector<BlockPos> mHuntRejected;
-    int mHuntRecoveries=0;
-    ReturnRoute mReturnRoute;
-    bool mHuntTravelling=false,mHuntSurfaceReady=false,mHuntRequiresSurface=true;
-    FoodRegions mFoodRegions;
+    // Looking for, chasing and collecting from animals or monsters.
+    struct Hunt {
+        enum class Leg { Search, Prey, Loot };
+        Leg leg=Leg::Search;                 // what the current walk is for
+        int idle=0;                          // ticks since the last gain
+        int ticks=0,owned=-1,failures=0;     // failures in a row
+        int legTicks=0,stall=0;double nearest=0;
+        void* actor=nullptr;                 // the prey; identity comparison only, never dereferenced
+        bool alive=false,pressed=false,detour=false;
+        int hits=0,chase=0,wait=0,settle=0,stuck=0;
+        int heading=-1;
+        std::optional<BlockPos> drop;int dropTicks=0;
+        std::vector<BlockPos> visited;
+        struct Shunned { void* actor; BlockPos at; int until; }; // cannot be got at
+        std::vector<Shunned> shunned;int clock=0;
+    } mHunt;
+    struct Prey { void* actor; sdk::Vec3 at; float flat; };
+    HuntTarget huntProfile(sdk::Player*)const;
+    std::optional<Prey> findPrey(sdk::Player*,const HuntTarget&);
+    std::optional<sdk::Vec3> huntDrop(sdk::Player*);
+    bool preyInReach(sdk::Player*,const Prey&)const;
+    void shunPrey(void* actor,const BlockPos&);
+    bool chasePrey(sdk::Player*,const Prey&,const HuntTarget&);
+    void beginHuntLeg(sdk::Player*,const Goal&,Hunt::Leg);
+    void endHuntLeg(sdk::Player*);
+    bool tickHuntLeg(sdk::Player*);
+    bool pauseHunt(sdk::Player*,const std::string& why,bool searched=false);
+    bool mHuntTravelling=false;
     bool mHuntWeaponReady=false;
     int mHuntEquipWait=0,mHuntEquipRetries=0;
-    int mReturnSample=0,mHuntEscapeAttempts=0,mHuntTravelTicks=0;
     bool tickPortalConstruction(sdk::Player*);
     bool approachPortalCell(sdk::Player*,const netherportal::Cell&);
     bool mPortalBuildTravelling=false;
@@ -261,6 +295,7 @@ private:
     int mCraftNoGainRetries=0;
     std::optional<sdk::Vec3> observedDrop(sdk::Player*,const BlockPos&);
     void completeSupplyCheckpoint(sdk::Player*);
+    void replanSupply(sdk::Player*);
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
     std::string mV21Query,mCraftRecipeItem;
     std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
@@ -279,6 +314,13 @@ private:
     bool mStationSeeking=false,mStationTravelling=false,mStationTerrainTravelling=false;
     int mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
     int approachStation(sdk::Player*);
+    bool digStationNiche(sdk::Player*);
+    int turnToStation(sdk::Player*,const BlockPos& station,AimController&);
+    bool digForStation(sdk::Player*,const BlockPos&);
+    int mStationLost=0,mStationPause=0; // for one step
+    int mStationRetries=0;              // of failed steps in a row
+    std::vector<BlockPos> mUselessStations; // hold someone's items, or cannot be got at
+    bool returnToStation(sdk::Player*,const BlockPos&);
     void resetStationRecovery();
     void failStationRecovery(sdk::Player*,const std::string&);
     AimController mV21PlaceAim;
@@ -294,9 +336,6 @@ private:
     bool tickV22Smelt(sdk::Player*);
     bool tickV28Hunt(sdk::Player*);
     bool fallBackEndPearls(sdk::Player*);
-    int mV28HuntTicks=0,mV28HuntLost=0;
-    void* mV28Target=nullptr; // identity comparison only; never dereferenced across ticks
-    std::optional<BlockPos> mV28LastAnimal;
     AimController mV28HuntAim;
     void resetV22Smelt();
     int mV36DrainTicks=0;
@@ -305,14 +344,31 @@ private:
     std::string mV22Raw,mV22Transfer;
     v22::TransferSource mV22Source;
     std::optional<BlockPos> mV22Furnace;
-    bool mV22FurnacePlaced=false;
+    bool mV22FurnacePlaced=false,mBatchCut=false;
     AimController mV22Aim;
     bool tickV21Combat(sdk::Player*);
     void resetV21Combat();
     bool mV21Combat=false;
     int mV21CombatPoll=0;
-    struct Fight { int ticks=0,wait=0,swings=0,quiet=0,apart=0,lost=0; bool pressed=false; } mFight;
+    struct Fight {
+        int ticks=0,wait=0,swings=0,quiet=0,apart=0,lost=0; bool pressed=false;
+        std::optional<sdk::Vec3> last; int chase=0;            // where it was seen last
+        std::optional<combat::Way> way; int wayAge=0; BlockPos wayFrom{};  // the way there
+        bool covering=false;                                  // placing a block against an archer
+        std::optional<BlockPos> shelter;                      // out of its sight
+    } mFight;
+    std::optional<combat::Way> fightWay(sdk::Player*,const sdk::Vec3&);
+    bool takeCover(sdk::Player*,const combat::Threat&);
+    bool disturbed(sdk::Player*);
+    bool tickCreeper(sdk::Player*,const std::vector<combat::Threat>&);
+    bool creeperBeside(sdk::Player*)const;
     int mFightTrouble=0; // fights in a row without a result
+    int mFuse=0;         // how long a creeper has been about to blow up
+    bool mFleeing=false;
+    int mCoverTicks=0;   // grows with every block placed as cover
+    struct Danger { BlockPos at; int ticks; };
+    std::vector<Danger> mDangers; // shot at there by what the bot cannot get at
+    int mHealTicks=0;    // after a fight: eat enough for the health to come back
     std::vector<combat::Threat> threats(sdk::Player*);
     AimController mV21CombatAim;
 
@@ -322,6 +378,8 @@ private:
     std::optional<Pickup> mPickup;
     std::vector<BlockPos> mLostDrops;      // out of reach; not tried again
     int mPickupBaseline=-1;                // owned before the first of these drops
+    int mMadeUpFor=0,mStockThen=0,mLostPoll=0; // blocks mined again for lost drops, and what was owned then
+    bool tickLostDrops(sdk::Player*);
     void resetPickup(){mPickup.reset();mLostDrops.clear();mVeinMined=0;mVeinOrigin.reset();}
     void aimAtDrop(const sdk::Vec3&);
     void loseDrop(sdk::Player*,const std::string& why);

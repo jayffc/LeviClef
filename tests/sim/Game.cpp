@@ -348,7 +348,7 @@ void Game::stepPlayer() {
     }
     const double moved=std::hypot(body.at.x-before.x,body.at.z-before.z);
     travelled+=moved; if (sprint) exhaustion+=moved*.1;
-    if (exhaustion>4) {exhaustion-=4;hunger=std::max(0,hunger-1);}
+    if (exhaustion>4) {exhaustion-=4;if (saturation>0) saturation=std::max(0.,saturation-1);else hunger=std::max(0,hunger-1);}
     if (hunger>=18&&health<20&&tick%80==0) {health=std::min(20.,health+1);exhaustion+=6;}
     if (lava) burning=100;
     if (water) burning=0;
@@ -456,6 +456,7 @@ void Game::stepHands() {
         if (food.count>0&&nutrition(food.item)&&hunger<20) {
             if (++eating>=32) {
                 hunger=std::min(20,hunger+nutrition(food.item));eating=0;
+                saturation=std::min(double(hunger),saturation+nutrition(food.item)*(any(food.item,{"cooked_beef","cooked_porkchop","cooked_mutton"})?1.6:1.2));
                 if (!--slots[selected].count) slots[selected]={};
             }
         } else eating=0;
@@ -476,10 +477,10 @@ void Game::stepScreen() {
         if (screen==Screen::None) screenBlock.reset();
     }
     for (auto& [where,f]:furnaces) {
+        if (f.burning) --f.burning;
         const auto result=f.input.count>0?smelted(f.input.item):std::string{};
         const bool room=!f.output.count||(f.output.item==result&&f.output.count<64);
-        if (!f.burning&&!result.empty()&&room&&f.fuel.count>0) {f.burning=1600;if (!--f.fuel.count) f.fuel={};}
-        if (f.burning) --f.burning;
+        if (!f.burning&&!result.empty()&&room&&f.fuel.count>0) {f.burning=coalTicks;if (!--f.fuel.count) f.fuel={};}
         if (f.burning&&!result.empty()&&room) {
             if (++f.cooking>=200) {f.cooking=0;f.output={result,f.output.count+1};if (!--f.input.count) f.input={};}
         } else f.cooking=0;
@@ -545,9 +546,11 @@ void Game::stepEntities() {
             if (e.type==Skeleton&&apart<15&&clear({b.at.x,b.at.y+1.6,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
                 // Shoots from a distance and backs off when approached.
                 e.heading=flat<4?std::atan2(dx,-dz):std::atan2(-dx,dz);speed=flat<4||flat>10?.07:0;
-                if (!e.cooldown) {e.cooldown=40;if (random()%10<7) hurt(3,"arrow");}
+                if (!e.cooldown) {e.cooldown=40;if (verbose) std::cout<<"  "<<tick/20.<<"s an archer at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" shoots, player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';if (random()%10<7) hurt(3,"arrow");}
             } else if (e.type==Creeper&&(e.fuse>0||apart<3)) {
-                e.fuse=apart<7?e.fuse+1:0;
+                const bool sees=clear({b.at.x,b.at.y+1.5,b.at.z},{body.at.x,body.at.y+1.5,body.at.z});
+                e.fuse=std::max(0,e.fuse+(apart<7&&sees?1:-1));
+                if (verbose&&e.fuse%6==1) std::cout<<"  "<<tick/20.<<"s a creeper at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" hisses ("<<e.fuse<<", health "<<e.health<<"), player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';
                 if (e.fuse>30) {if (apart<7) hurt(std::ceil(24*(1-apart/7)),"creeper");e.health=0;continue;}
             } else if (hostile&&flat<24&&flat>.6) {e.heading=std::atan2(-dx,dz);speed=.1;}
             else if (e.panic) {e.heading=std::atan2(dx,-dz);speed=.12;}
@@ -557,7 +560,8 @@ void Game::stepEntities() {
             if (water) b.speed.y=std::min(b.speed.y+.1,.1);
             slide(b,.5625,!hostile);
             const double f=b.grounded?.546:.91;b.speed={b.speed.x*f,(b.speed.y-.08)*.98,b.speed.z*f};
-            if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0) {
+            if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0&&
+                clear({b.at.x,b.at.y+1.2,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
                 hurt(neutral?7:3,"mob attack");e.cooldown=20;
                 body.speed={-dx/std::max(flat,.1)*-.4,.36,-dz/std::max(flat,.1)*-.4};
             }

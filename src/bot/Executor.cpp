@@ -331,7 +331,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     return applyInput(player, input);
 }
 
-void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump) {
+void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint) {
     if (!player || !Settings::get().getBool("v5MoveEnabled", true)) return;
     const auto raw = player->position();
     const auto rotation = player->rotation();
@@ -349,6 +349,7 @@ void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump) {
     input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
     input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
     input.jump = jump;
+    input.sprint = sprint && input.analogY > .8f && Settings::get().getBool("allowSprint");
     applyInput(player, input);
 }
 

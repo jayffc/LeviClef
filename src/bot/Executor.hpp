@@ -34,7 +34,7 @@ public:
     void reset(sdk::Player *player = nullptr);
     void pause(sdk::Player* player){clearInput(player);}
     // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
-    void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump);
+    void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint = false);
     bool hasPath() const { return mPath != nullptr; }
     Snapshot snapshot() const;
     // In, into or out of deep water as part of the route.

@@ -408,6 +408,93 @@ SCENARIO(mine_nothing_there) { // Explores, then stops with a message.
     unharmed(g);
 }
 
+// ----- Smelting -----
+
+// Ingots, once the retained goal is met.
+void smelted(Game& g, int count, double seconds) {
+    if (!g.run(seconds, [&] { return g.count("iron_ingot") >= count && g.screen == Screen::None; }))
+        throw std::runtime_error("only " + std::to_string(g.count("iron_ingot")) + " ingots after " + std::to_string(int(seconds)) + " s");
+}
+SCENARIO(smelt_full_coal) { // One coal is exactly enough for eight.
+    g.give("raw_iron", 8); g.give("coal", 1, 1); g.give("furnace", 1, 2);
+    g.command("supply iron_ingot 8");
+    smelted(g, 8, 110); unharmed(g);
+}
+SCENARIO(smelt_fire_goes_out) { // Take back what is left and light it again.
+    g.coalTicks = 1300;
+    g.give("raw_iron", 8); g.give("coal", 2, 1); g.give("furnace", 1, 2);
+    g.command("supply iron_ingot 8");
+    smelted(g, 8, 170); unharmed(g);
+}
+SCENARIO(smelt_busy_furnace) { // Somebody else's furnace is left alone.
+    g.put({2, Ground, 1}, "furnace"); g.furnaces[{2, Ground, 1}].input = {"beef", 5};
+    g.give("raw_iron", 3); g.give("coal", 1, 1); g.give("furnace", 1, 2);
+    g.command("supply iron_ingot 3");
+    smelted(g, 3, 90);
+    CHECK(g.furnaces[{2, Ground, 1}].input.count == 5 && g.at({2, Ground, 1}) == "furnace"); unharmed(g);
+}
+SCENARIO(smelt_view_blocked) { // Something gets in the way before the furnace is opened.
+    g.put({3, Ground, 0}, "furnace");
+    g.give("raw_iron", 3); g.give("coal", 1, 1); g.give("stone_pickaxe", 1, 2);
+    g.command("supply iron_ingot 3");
+    CHECK(g.run(20, [&] { return g.said("checkpoint: smelt"); }));
+    g.fill({2, Ground, -1}, {2, Ground + 1, 1}, "stone");
+    smelted(g, 3, 90); unharmed(g);
+}
+
+// ----- Hunting -----
+
+static void hunted(Game& g, const std::string& item, int count, double seconds) {
+    if (!g.run(seconds, [&] { return g.count(item) >= count && idle(); }))
+        throw std::runtime_error("only " + std::to_string(g.count(item)) + ' ' + item + " after " + std::to_string(int(seconds)) + " s");
+}
+SCENARIO(hunt_cows) { // They run when hit, and what falls lies some way off.
+    g.give("stone_sword");
+    for (int i = 0; i < 3; ++i) g.spawn(Cow, {14.5 + 3 * i, 64, 8.5}, 10);
+    g.command("hunt raw_food 3");
+    hunted(g, "beef", 3, 60); unharmed(g);
+}
+SCENARIO(hunt_out_of_sight) { // Nothing around: go and look.
+    g.give("stone_sword");
+    for (int i = 0; i < 3; ++i) g.spawn(Pig, {4.5 + 3 * i, 64, 70.5}, 10);
+    g.command("hunt raw_food 2");
+    hunted(g, "porkchop", 2, 120); unharmed(g);
+}
+SCENARIO(hunt_unreachable_first) { // The nearest one is walled in; the others are not.
+    g.give("stone_sword");
+    g.fill({5, 64, -2}, {9, 67, 2}, "bedrock"); g.fill({6, 64, -1}, {8, 66, 1}, "glass");
+    g.put({7, 64, 0}, "air"); g.put({7, 65, 0}, "air");
+    g.spawn(Cow, {7.5, 64, .5}, 10);
+    for (int i = 0; i < 3; ++i) g.spawn(Cow, {24.5 + 3 * i, 64, 4.5}, 10);
+    g.command("hunt raw_food 2");
+    hunted(g, "beef", 2, 150); CHECK(g.at({7, 64, 0}) == "air" && g.near(12, Cow).size() + g.near(64, Cow).size() >= 1); unharmed(g);
+}
+
+// ----- Inventory -----
+
+SCENARIO(drops_junk_for_room) { // Picked up along the way; what was there before stays.
+    g.give("stone_pickaxe", 1, 0); g.give("bone", 2, 1);
+    for (int slot = 2; slot < 36; ++slot) if (slot != 4 && slot != 5) g.give("paper", 64, slot);
+    g.fill({12, 64, 0}, {12, 64, 2}, "coal_ore");
+    g.command("mine coal_ore 3");
+    g.run(.5, [] { return false; });
+    g.give("leather", 3, 4); g.give("white_wool", 2, 5);
+    finish(g, 60);
+    CHECK(g.count("coal") == 3 && g.count("bone") == 2 && g.count("leather") + g.count("white_wool") < 5); unharmed(g);
+}
+
+SCENARIO(drop_found_later) { // Given up for lost, and then collected in passing: no need for another.
+    g.give("stone_pickaxe");
+    g.fill({12, 64, 0}, {12, 64, 2}, "coal_ore");
+    g.command("mine coal_ore 3");
+    CHECK(g.run(30, [&] { for (auto& e : g.entities) if (e->type == ItemType) { e->health = 0; return true; } return false; }));
+    CHECK(g.run(60, [&] { return g.said("lost; mining more") && g.count("coal") == 2; }));
+    g.run(3, [] { return false; });
+    CHECK(!idle());
+    g.give("coal", 1, 5);
+    finish(g, 2);
+}
+
 // ----- Other tasks -----
 
 SCENARIO(farm_wheat) {
@@ -499,6 +586,18 @@ SCENARIO(survives_creeper) {
     g.give("iron_sword");
     g.spawn(Creeper, {9.5, 64, 1.5}, 20);
     mineBeside(g, 14);
+}
+SCENARIO(runs_from_creeper) { // Bare hands do not stop it in time.
+    g.spawn(Creeper, {9.5, 64, 1.5}, 20);
+    mineBeside(g, 14);
+}
+SCENARIO(archer_out_of_reach) { // Up on a tower: mine what is somewhere else.
+    g.give("iron_sword"); g.give("cobblestone", 32);
+    g.fill({17, 64, -12}, {19, 71, -10}, "bedrock"); g.put({18, 70, -11}, "air"); g.put({18, 71, -11}, "air");
+    g.fill({17, 71, -12}, {19, 71, -10}, "air");
+    g.spawn(Skeleton, {18.5, 70, -10.5}, 20);
+    g.fill({-14, 64, 0}, {-14, 64, 3}, "coal_ore");
+    mineBeside(g, 8);
 }
 SCENARIO(survives_skeleton) {
     g.give("iron_sword");

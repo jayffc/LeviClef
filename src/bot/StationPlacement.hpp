@@ -42,6 +42,18 @@ inline std::vector<BlockPos> clearableTargets(const World& world,const BlockPos&
  }
  return result;
 }
+// Sealed in by rock, with nowhere else to go: blocks that leave a place for a
+// workstation when dug out. Nothing that may be somebody's wall.
+inline std::vector<BlockPos> niches(const World& world,const BlockPos& feet,const std::vector<BlockPos>& rejected){
+ std::vector<BlockPos> result;
+ for(const int dy:{1,0})for(const BlockPos d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
+  const BlockPos p{feet.x+d.x,feet.y+dy,feet.z+d.z};
+  const auto name=terrain14::name(world,p);
+  if(std::find(rejected.begin(),rejected.end(),p)==rejected.end()&&terrain14::natural(name)&&!terrain14::building(name)&&
+     terrain14::diggable(world,p)&&!terrain14::looseAbove(world,p)&&support(world,{p.x,p.y-1,p.z}))result.push_back(p);
+ }
+ return result;
+}
 inline bool visible(const World& world,const sdk::Vec3& eye,const PlaceTask& q){
  if(!support(world,q.click))return false;
  auto c=sdk::blockCenter(q.click);

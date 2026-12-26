@@ -7,6 +7,12 @@ namespace levibatone::bot::inventorypressure {
 inline constexpr bool expendable(std::string_view item){
  return item=="cobblestone"||item=="stone"||item=="cobbled_deepslate";
 }
+// Picked up along the way and of little use to anyone.
+inline bool junk(std::string_view item){
+ for(const auto name:{"rotten_flesh","spider_eye","poisonous_potato","wheat_seeds","beetroot_seeds","melon_seeds","pumpkin_seeds",
+                      "leather","bone","andesite","diorite","granite","tuff","calcite","poppy","dandelion"})if(item==name)return true;
+ return item.ends_with("_wool")||item.ends_with("_sapling")||item.ends_with("_tulip");
+}
 inline int stackLimit(std::string_view item){
  if(item=="ender_pearl")return 16;
  if(expendable(item)||v12::rawMeat(item)||item=="raw_iron"||item=="raw_gold"||item=="raw_copper"||
@@ -27,23 +33,29 @@ inline bool hasRoom(const v13::Snapshot& bag,std::string_view wanted,bool hotbar
  return false;
 }
 struct Candidate {int slot=-1;std::string item;int count=0;};
-inline bool permits(const v13::Snapshot& bag,const Candidate& candidate,std::string_view wanted,int buildingReserve,int cobbleReserve){
+// What to part with first: junk, then spare stone, then raw meat.
+inline int worth(std::string_view item){return junk(item)?0:v12::rawMeat(item)?2:1;}
+// `kept` is what the player owned before: none of that junk goes.
+inline bool permits(const v13::Snapshot& bag,const Candidate& candidate,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr){
+ const bool rubbish=kept&&(junk(candidate.item)||v12::rawMeat(candidate.item));
  if(bag.size!=36||candidate.slot<0||candidate.slot>=9||
-    !expendable(candidate.item)||candidate.item==wanted)return false;
+    !(rubbish||expendable(candidate.item))||candidate.item==wanted)return false;
  const auto& slot=bag.slots[candidate.slot];
  if(slot.item!=candidate.item||slot.count!=candidate.count||slot.count<1||slot.count>64)return false;
  const int owned=v12::quantity(bag.stock,candidate.item);
+ if(rubbish)return owned-slot.count>=v12::quantity(*kept,candidate.item);
  if(owned<slot.count||(candidate.item=="cobblestone"&&owned-slot.count<cobbleReserve))return false;
  // Budget for the entire selected stack even if the mapping only drops one item.
  return v21::buildingStock(bag.stock,buildingReserve+slot.count)>=buildingReserve+slot.count;
 }
-inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve){
+inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr){
  std::optional<Candidate> best;
  for(int i=0;i<9;++i){
   Candidate option{i,bag.slots[i].item,bag.slots[i].count};
-  if(!permits(bag,option,wanted,buildingReserve,cobbleReserve))continue;
-  if(!best||option.count<best->count||
-     (option.count==best->count&&option.item=="cobblestone"&&best->item!="cobblestone"))
+  if(!permits(bag,option,wanted,buildingReserve,cobbleReserve,kept))continue;
+  const int rank=worth(option.item),bestRank=best?worth(best->item):9;
+  if(rank<bestRank||(rank==bestRank&&(option.count<best->count||
+     (option.count==best->count&&option.item=="cobblestone"&&best->item!="cobblestone"))))
       best=std::move(option);
  }
  return best;
@@ -55,6 +67,7 @@ struct Discard {
  bool retryWhenStoneMoves=false;
  Candidate candidate;
  v12::Stock before;
+ std::optional<float> heading;int turning=0; // thrown that way
  void reset(){*this={};}
  void waitManually(){phase=Phase::Manual;ticks=0;}
  // Nothing changed yet, the verified slot lost junk, or unexpected changes.

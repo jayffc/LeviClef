@@ -70,7 +70,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     Plan plan = hut();
     try {
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("aused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("upply paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) surroundings(g);

@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 #include "Terrain14.hpp"
-#include "ReturnRoute.hpp"
+#include "World.hpp"
 #include "Pathfinder.hpp"
 #include "Settings.hpp"
 #include <cmath>
@@ -21,34 +21,18 @@ inline bool shallowWater(const auto& world,const BlockPos& p){
  }
  return true;
 }
-// A vertical opening alone does not establish that the player escaped a shaft.
-inline bool surfaceExit(const World& world,const BlockPos& feet){
- if(!openToSky(world,feet))return false;
- static constexpr BlockPos directions[]={{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};
- for(auto d:directions){
-  for(int rise:{0,1,-1}){
-   const BlockPos next{feet.x+d.x,feet.y+rise,feet.z+d.z};
-   if(rise>0 && !world.canWalkThrough({feet.x,feet.y+2,feet.z}))continue;
-   // On a step down, the player enters the adjacent column before falling.
-   if(rise<0 && (Settings::get().getInt("maxFallHeightNoWater",3)<1 ||
-      !world.canWalkThrough({next.x,feet.y+1,next.z})))continue;
-   if(world.canWalkThrough(next) && world.canWalkThrough({next.x,next.y+1,next.z}) &&
-      terrain14::fullSupport26(world,{next.x,next.y-1,next.z}) &&
-      !terrain14::hazard(world,next) && openToSky(world,next))return true;
-  }
+inline bool openToSky(const World& world,const BlockPos& feet){
+ if(feet.y < -64||feet.y>=319)return false;
+ for(int y=feet.y+2;y<320;++y){
+  BlockPos p{feet.x,y,feet.z};const auto c=world.classify(p);
+  if(c==World::Class::Air||c==World::Class::Passable||terrain14::leaves(terrain14::name(world,p)))continue;
+  return false;
  }
- return false;
+ return true;
 }
 
-// A safe crossing may span more than one block. Do not mistake its middle
-// for a shaft, but only preserve a surface route that was already verified.
-inline bool keepFoodSurface(const World& world,const BlockPos& feet,bool wasOnSurface){
- if(wasOnSurface&&shallowWater(world,feet))return openToSky(world,feet);
- return surfaceExit(world,feet);
-}
-
-// Leaves may hide a candidate, but only a clear sight line permits a strike.
-inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body, bool allowLeaves=false) {
+// Only a clear sight line permits a strike.
+inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3& body) {
  if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||
      std::abs(eye.x)>30000001.f || std::abs(eye.z)>30000001.f || eye.y< -66.f || eye.y>322.f) return false;
  const double dx=double(body.x)-eye.x, dy=double(body.y)-eye.y, dz=double(body.z)-eye.z;
@@ -68,8 +52,7 @@ inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3&
   next[axis]=cell[axis]==end[axis] ? std::numeric_limits<double>::infinity() :
                                      (boundary-start[axis])/delta[axis];
  }
- while(world.canWalkThrough({cell[0],cell[1],cell[2]}) ||
-       (allowLeaves && terrain14::leaves(terrain14::name(world,{cell[0],cell[1],cell[2]})))){
+ while(world.canWalkThrough({cell[0],cell[1],cell[2]})){
   if(cell[0]==end[0] && cell[1]==end[1] && cell[2]==end[2])return true;
   const double crossing=std::min({next[0],next[1],next[2]});
   for(int axis=0;axis<3;++axis){
@@ -81,52 +64,38 @@ inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3&
  return false;
 }
 
-// Once inside the near-goal cube, an out-of-reach hunter needs a closer waypoint.
-inline int huntApproachRadius(const BlockPos& feet,const BlockPos& animal){
- const Goal near{Goal::Type::Near,animal.x,animal.y,animal.z,1};
- return near.isInGoal(feet)?0:1;
-}
-
-inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position,bool hunterOutside){
- if(!hunterOutside||!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||
-    std::abs(position.x)>30000000.f||std::abs(position.z)>30000000.f||position.y< -64.f||position.y>=319.f)return false;
- const BlockPos target{int(std::floor(position.x)),int(std::floor(position.y)),int(std::floor(position.z))};
- return std::abs(target.y-feet.y)<=3 &&
-        huntSight(world,eye,{position.x,position.y+.5f,position.z},true) && openToSky(world,target);
-}
-inline bool surfaceHuntCandidate(const World& world,const BlockPos& feet,const sdk::Vec3& eye,const sdk::Vec3& position){
- return surfaceHuntCandidate(world,feet,eye,position,openToSky(world,feet));
-}
-class FoodRegions {
- std::vector<std::pair<int,int>> visited;
- static int chunk(int n){return n>=0?n/16:(n+1)/16-1;}
-public:
- void clear(){visited.clear();}
- std::optional<BlockPos> next(const BlockPos& feet){
-  const auto current=std::pair{chunk(feet.x),chunk(feet.z)};
-  if(visited.size()>=64)return {};
-  if(std::find(visited.begin(),visited.end(),current)==visited.end())visited.push_back(current);
-  if(visited.size()>=64)return {};
-  auto offer=[&](int dx,int dz)->std::optional<BlockPos>{
-   auto candidate=std::pair{current.first+dx,current.second+dz};
-   BlockPos p{candidate.first*16+8,feet.y,candidate.second*16+8};
-   if(std::abs(p.x)>29999984||std::abs(p.z)>29999984||
-      std::find(visited.begin(),visited.end(),candidate)!=visited.end())return {};
-   visited.push_back(candidate);
-   return p;
-  };
-  for(int r=1;r<=4;++r) {
-   if(auto p=offer(r,0))return p;
-   for(int i=-r;i<=r;++i) {
-    if(auto p=offer(i,r))return p;
-    if(auto p=offer(i,-r))return p;
-   }
-   for(int i=1-r;i<r;++i) {
-    if(auto p=offer(-r,i))return p;
-    if(i!=0)if(auto p=offer(r,i))return p;
-   }
-  }
-  return {};
+// Where a search on foot goes next, about 50 blocks on.
+struct SearchStep {Goal goal;int heading=0;};
+// Counted like the player's yaw, in steps of 45 degrees: 0 is south, 2 is west.
+inline constexpr int kHeadings[8][2]={{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1},{1,0},{1,1}};
+// The block that carries whoever walks in the open there, or nothing where that is unknown.
+inline std::optional<BlockPos> openGround(const World& world,int x,int z){
+ for(int y=319;y>=-64;--y){
+  const BlockPos p{x,y,z};const auto c=world.classify(p);
+  if(c==World::Class::Air||c==World::Class::Passable||terrain14::leaves(terrain14::name(world,p)))continue;
+  if(c==World::Class::Unknown)return {};
+  return p;
  }
-};
+ return {};
+}
+// Straight on as long as that leads over dry land to somewhere new, otherwise the smallest turn that does.
+inline SearchStep nextSearchStep(const World& world,const BlockPos& feet,int heading,const std::vector<BlockPos>& visited,bool surface){
+ SearchStep best;double bestScore=-1e9;
+ for(const int turn:{0,1,-1,2,-2,3,-3,4}){
+  const int h=(heading+turn)&7,reach=(surface?48:32)*(h%2?5:7)/7; // a diagonal counts double
+  const BlockPos p{feet.x+kHeadings[h][0]*reach,feet.y,feet.z+kHeadings[h][1]*reach};
+  if(std::abs(p.x)>29999000||std::abs(p.z)>29999000)continue;
+  double room=48;
+  for(const auto& old:visited)room=std::min(room,std::hypot(double(old.x-p.x),double(old.z-p.z)));
+  double score=std::min(room,28.)*4-std::abs(turn)*2;
+  Goal goal{Goal::Type::NearXZ,p.x,p.y,p.z,4,{}};
+  if(surface)if(const auto ground=openGround(world,p.x,p.z)){
+   goal={Goal::Type::Near,p.x,ground->y+1,p.z,4,{}};
+   const auto name=terrain14::name(world,*ground);
+   score+=terrain14::hazard(world,*ground)?-40:name=="grass_block"?12:6;
+  }
+  if(score>bestScore){bestScore=score;best={goal,h};}
+ }
+ return best;
+}
 }

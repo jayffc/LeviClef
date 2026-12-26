@@ -93,6 +93,22 @@ int main(){
   const auto backup=v12::chooseMeal(stocked,hotbar,14,true);
   assert(backup.item=="cooked_chicken"&&backup.slot==0);
   assert(v12::chooseMeal(stocked,hotbar,15,true).item.empty());
+  // After a fight food is worth more: health only returns on a full stomach.
+  assert(v12::chooseMeal(stocked,hotbar,17,true,true).item=="cooked_porkchop");
+  assert(v12::chooseMeal(stocked,hotbar,18,true,true).item.empty());
+ }
+ { // Making room: junk first, then spare stone, then raw meat, and nothing the player brought along.
+  using namespace inventorypressure;
+  v13::Snapshot bag;bag.size=36;
+  bag.slots[0]={"mutton",12};bag.slots[1]={"cobblestone",64};bag.slots[2]={"leather",3};bag.slots[3]={"iron_pickaxe",1};
+  bag.stock={{"mutton",12},{"cobblestone",64},{"leather",3},{"iron_pickaxe",1}};
+  const v12::Stock nothing,leather{{"leather",3}},all{{"leather",3},{"mutton",12}};
+  assert(choose(bag,"coal",0,0,&nothing)->item=="leather");
+  assert(choose(bag,"coal",0,0,&leather)->item=="cobblestone");
+  assert(choose(bag,"coal",0,0)->item=="cobblestone");
+  assert(choose(bag,"coal",0,64,&leather)->item=="mutton");
+  assert(!choose(bag,"mutton",0,64,&leather));
+  assert(!choose(bag,"coal",0,64,&all));
  }
  {
   const auto leftovers=v22::expectedLeftovers("raw_iron","iron_ingot");

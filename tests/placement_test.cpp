@@ -1,6 +1,6 @@
 #include "bot/PlacementProgress.hpp"
 #include "bot/JumpClearance.hpp"
-#include "bot/ReturnRoute.hpp"
+#include "bot/Combat.hpp"
 #include "bot/FoodSearch.hpp"
 #include "bot/EndPortal.hpp"
 #include "bot/NetherPortal.hpp"
@@ -130,29 +130,7 @@ void terrainTests(){
  budget.avoidEdges.push_back({{1,0,0},{2,0,0}});path=Pathfinder::calculate(feet,goal,budget);CHECK(path&&path->complete);
  auto previous=feet;for(const auto& e:path->edges){CHECK(!(previous==BlockPos{1,0,0}&&e.dest==BlockPos{2,0,0}));previous=e.dest;}
 }
-void returnTests(){
- ReturnRoute route;int overworld=1,nether=2;
- route.record({0,0,0},&overworld,true);
- route.record({3,-2,0},&overworld,false);route.record({6,-4,0},&overworld,false);
- CHECK(route.size()==3);
- auto point=route.retreat({6,-4,0});CHECK(point&&*point==BlockPos({3,-2,0}));
- route.record({8,-4,0},&overworld,false);CHECK(route.size()==3);
- point=route.retreat({3,-2,0});CHECK(point&&*point==BlockPos({0,0,0}));
- CHECK(!route.retreat({0,0,0}));CHECK(!route.retreat({4,3,0}));
- route.finish();route.abandon();CHECK(!route.retreat({6,-4,0}));
- route.record({0,0,0},&nether,false);CHECK(route.size()==1);
- route.clear();CHECK(!route.retreat({0,0,0}));
- for(int i=0;i<1000;++i)route.record({i*3,0,0},&overworld,false);
- CHECK(route.size()==512);
- ReturnRoute blocked;
- blocked.record({0,0,0},&overworld,true);
- blocked.record({3,-2,0},&overworld,false);
- blocked.record({6,-4,0},&overworld,false);
- auto waypoint=blocked.retreat({6,-4,0});CHECK(waypoint && *waypoint==BlockPos({3,-2,0}));
- blocked.skipBlocked({99,0,0});CHECK(blocked.retreat({6,-4,0})==waypoint);
- blocked.skipBlocked(*waypoint);waypoint=blocked.retreat({6,-4,0});
- CHECK(waypoint && *waypoint==BlockPos({0,0,0}));
- blocked.skipBlocked(*waypoint);CHECK(!blocked.retreat({6,-4,0}));
+void climbTests(){
  // Escape from a flat cave floor to a raised waypoint requires a placed step.
  testworld::reset();auto& world=World::get();
  CHECK(openToSky(world,{0,0,0}));
@@ -185,45 +163,6 @@ void returnTests(){
  CHECK(!path||!path->complete||path->edges.front().dest!=BlockPos({1,1,0}));
 }
 void stationApproachTests(){
- testworld::reset();testworld::put({1,1,0},"jungle_leaves");
- CHECK(surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.5f,.5f},{2.5f,1.f,.5f}));
- CHECK(huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
- CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
- // Walking around the leaves restores a strike line without breaking the cover.
- const Goal animal{Goal::Type::Block,2,0,0,0};
- Pathfinder::Budget approach;approach.maxNodes=1024;approach.timeoutMs=approach.failureTimeoutMs=200;
- const auto route=Pathfinder::calculate({0,0,0},animal,approach);
- CHECK(route&&route->complete&&!route->edges.empty());
- CHECK(std::all_of(route->edges.begin(),route->edges.end(),[](const PathEdge& e){return e.toBreak.empty();}));
- CHECK(huntSight(World::get(),{2.5f,1.62f,.5f},{2.5f,1.5f,.5f}));
- testworld::reset();testworld::put({1,1,0},"stone");
- CHECK(!huntSight(World::get(),{.5f,1.5f,.5f},{2.5f,1.5f,.5f},true));
-
- testworld::reset();
- for(auto d:std::vector<BlockPos>{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
-  for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
- CHECK(openToSky(World::get(),{0,0,0}));
- CHECK(!surfaceExit(World::get(),{0,0,0}));
- testworld::reset();CHECK(surfaceExit(World::get(),{0,0,0}));
-
- // A one-block step down onto an open, dry landing is an exit too.
- auto ledge=[]{
-  testworld::reset();
-  for(const auto d:std::vector<BlockPos>{{-1,0,0},{0,0,1},{0,0,-1}})
-   for(int y=0;y<=2;++y)testworld::put({d.x,y,d.z},"stone");
-  testworld::put({1,-1,0},"air");
- };
- ledge();CHECK(surfaceExit(World::get(),{0,0,0}));
- const Goal below{Goal::Type::Block,1,-1,0,0};
- Pathfinder::Budget dryBudget;dryBudget.maxNodes=2048;dryBudget.timeoutMs=dryBudget.failureTimeoutMs=200;
- const auto stepDown=Pathfinder::calculate({0,0,0},below,dryBudget);
- CHECK(stepDown&&stepDown->complete&&!stepDown->edges.empty());
- CHECK(stepDown->edges.front().kind==PathEdge::Kind::Descend);
- testworld::put({1,-1,0},"water");CHECK(!surfaceExit(World::get(),{0,0,0}));
- ledge();testworld::put({1,-2,0},"air");CHECK(!surfaceExit(World::get(),{0,0,0}));
- ledge();testworld::put({1,1,0},"stone");
- testworld::put({1,2,0},"stone");CHECK(!surfaceExit(World::get(),{0,0,0}));
-
  testworld::reset();auto& coverWorld=World::get();
  testworld::put({1,0,0},"short_grass");testworld::put({2,0,0},"snow_layer");
  auto cover=station::clearableTargets(coverWorld,{0,0,0},{});
@@ -258,6 +197,21 @@ void stationApproachTests(){
  testworld::put({1,-1,0},"bedrock");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"diamond_ore");CHECK(station::safeTarget(world,{1,0,0},start));
  testworld::put({1,-1,0},"lava");CHECK(!station::safeTarget(world,{1,0,0},start));
+
+ // Sealed in by rock: a place is dug out, but not from what may be somebody's wall.
+ const auto cell=[](const std::string& wall){
+  testworld::reset();
+  for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)for(int y=0;y<=2;++y)if(x||z||y==2)testworld::put({x,y,z},wall);
+ };
+ cell("stone");auto niches=station::niches(world,start,{});
+ CHECK(niches.size()==8&&niches.front().y==1);
+ CHECK(station::niches(world,start,{{1,1,0}}).size()==7);
+ testworld::put({1,2,0},"gravel");testworld::put({-2,1,0},"lava"); // Neither may come in.
+ niches=station::niches(world,start,{});
+ CHECK(std::find(niches.begin(),niches.end(),BlockPos{1,1,0})==niches.end());
+ CHECK(std::find(niches.begin(),niches.end(),BlockPos{-1,1,0})==niches.end());
+ cell("cobblestone");CHECK(station::niches(world,start,{}).empty());
+ testworld::reset();
 }
 void leafRouteTests(){
  testworld::reset();auto& world=World::get();
@@ -280,55 +234,33 @@ void leafRouteTests(){
  testworld::reset();
 }
 void foodSearchTests(){
- CHECK(huntApproachRadius({0,0,0},{1,-1,1})==0);
- CHECK(huntApproachRadius({0,0,0},{3,0,1})==1);
- testworld::reset();
- testworld::put({1,1,0},"stone");
- CHECK(!surfaceHuntCandidate(World::get(),{0,0,0},{.5f,1.62f,.5f},{5.5f,0.f,.5f},true));
- const auto blockedReads=testworld::readCount();CHECK(blockedReads<=3);
- std::cout<<"Animal behind wall: "<<blockedReads<<" world reads\n";
- testworld::reset();
- testworld::put({1,0,0},"stone");
- CHECK(!huntSight(World::get(),{.5f,.5f,.49f},{2.5f,.5f,2.49f}));
- CHECK(!huntSight(World::get(),{2.5f,.5f,2.49f},{.5f,.5f,.49f}));
- CHECK(huntSight(World::get(),{1.f,1.f,0.f},{1.f,1.f,0.f}));
- FoodRegions bounded;std::vector<BlockPos> regionsChecked;
- while(auto next=bounded.next({0,0,0})){
-  CHECK(std::find(regionsChecked.begin(),regionsChecked.end(),*next)==regionsChecked.end());
-  regionsChecked.push_back(*next);
-  CHECK(regionsChecked.size()<=63);
- }
- CHECK(regionsChecked.size()==63);
- CHECK(std::find(regionsChecked.begin(),regionsChecked.end(),BlockPos{40,0,24})!=regionsChecked.end());
- // Count calls at the real BlockSource boundary, not elapsed wall-clock time.
- testworld::reset();const BlockPos feetForReads{0,0,0};
- const levibatone::sdk::Vec3 eyeForReads{.5f,1.62f,.5f},animalForReads{5.5f,0,.5f};
- for(int i=0;i<2;++i)CHECK(surfaceHuntCandidate(World::get(),feetForReads,eyeForReads,animalForReads));
- const auto repeated=testworld::readCount();testworld::reset();
- const bool outside=openToSky(World::get(),feetForReads);
- for(int i=0;i<2;++i)CHECK(surfaceHuntCandidate(World::get(),feetForReads,eyeForReads,animalForReads,outside));
- CHECK(testworld::readCount()+300<=repeated);
-
- testworld::reset();auto& huntWorld=World::get();
- const BlockPos hunter{0,0,0};const levibatone::sdk::Vec3 eye{.5f,1.62f,.5f},animal{5.5f,0.f,.5f};
- CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
- CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal,false));
- testworld::put({2,1,0},"stone"); // Mob reported across a solid wall.
- CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
- testworld::reset();testworld::put({0,3,0},"stone"); // Hunter below terrain.
- CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
- testworld::reset();testworld::put({5,3,0},"stone"); // Animal in a cave.
- CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,animal));
- testworld::reset();CHECK(!surfaceHuntCandidate(huntWorld,hunter,eye,{5.5f,8.f,.5f}));
- testworld::put({0,3,0},"oak_leaves"); // Tree canopy is not a cave roof.
- CHECK(surfaceHuntCandidate(huntWorld,hunter,eye,animal));
- testworld::reset();
-
- FoodRegions regions;std::vector<BlockPos> attempted;
- for(int i=0;i<20;++i){auto next=regions.next({-1,0,-1});CHECK(next);
-  CHECK(std::find(attempted.begin(),attempted.end(),*next)==attempted.end());attempted.push_back(*next);}
- regions.clear();auto negative=regions.next({-16,0,-16});CHECK(negative&&negative->x==8&&negative->z==-8);
  testworld::reset();auto& world=World::get();
+ testworld::put({1,0,0},"stone");
+ CHECK(!huntSight(world,{.5f,.5f,.49f},{2.5f,.5f,2.49f}));
+ CHECK(!huntSight(world,{2.5f,.5f,2.49f},{.5f,.5f,.49f}));
+ CHECK(huntSight(world,{1.f,1.f,0.f},{1.f,1.f,0.f}));
+ testworld::reset();testworld::put({1,1,0},"jungle_leaves");
+ CHECK(!huntSight(world,{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+ testworld::reset();CHECK(huntSight(world,{.5f,1.5f,.5f},{2.5f,1.5f,.5f}));
+
+ // The ground under a tree, and nothing where the world is not loaded.
+ testworld::put({5,4,5},"oak_leaves");CHECK(openGround(world,5,5)==BlockPos({5,-1,5}));
+ CHECK(!openGround(world,40,0));
+ // Straight on over dry land, and not back to where the search has been.
+ auto next=nextSearchStep(world,{24,0,0},2,{},true);
+ CHECK(next.heading==2&&next.goal.type==Goal::Type::Near&&next.goal.x==-24&&next.goal.y==0&&next.goal.z==0);
+ testworld::put({-24,-1,0},"water");next=nextSearchStep(world,{24,0,0},2,{},true);CHECK(next.heading!=2);
+ next=nextSearchStep(world,{0,0,0},0,{{0,0,48}},true);CHECK(next.heading==1);
+ next=nextSearchStep(world,{0,0,0},0,{},false);CHECK(next.heading==0&&next.goal.type==Goal::Type::NearXZ&&next.goal.z==32);
+ next=nextSearchStep(world,{29998990,0,0},6,{},true);CHECK(next.goal.x<=29999000); // The end of the world.
+ std::vector<BlockPos> visited;BlockPos at{0,0,0};int heading=0;
+ for(int i=0;i<20;++i){ // Always somewhere new.
+  next=nextSearchStep(world,at,heading,visited,true);
+  for(const auto& old:visited)CHECK(std::hypot(double(old.x-next.goal.x),double(old.z-next.goal.z))>=20);
+  visited.push_back(at);at={next.goal.x,0,next.goal.z};heading=next.heading;
+ }
+
+ testworld::reset();
  for(int z=-32;z<=32;++z)testworld::put({1,0,z},"water");
  CHECK(shallowWater(world,{1,0,0}));
  Goal goal;goal.type=Goal::Type::Block;goal.x=2;goal.y=0;goal.z=0;
@@ -339,17 +271,26 @@ void foodSearchTests(){
  testworld::put({1,-1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,-1,0},"stone");testworld::put({1,1,0},"water");CHECK(!shallowWater(world,{1,0,0}));
  testworld::put({1,1,0},"air");testworld::put({2,0,0},"lava");CHECK(!shallowWater(world,{1,0,0}));
-
- // A wider, dry-bottomed stream must not turn a verified surface hunt into cave recovery.
+}
+void combatTests(){
+ using namespace combat;using levibatone::sdk::Vec3;
+ testworld::reset();auto& world=World::get();const BlockPos here{0,0,0};const Vec3 target{4.5f,1.f,.5f};
+ const auto pillar=[](int x,int z,const std::string& name){for(int y=0;y<=1;++y)testworld::put({x,y,z},name);};
+ const auto apart=[](const BlockPos& cell,const Vec3& p){return std::hypot(cell.x+.5f-p.x,cell.z+.5f-p.z);};
+ CHECK(clearLine(world,eyeIn(here),target));
+ pillar(2,0,"stone");CHECK(!clearLine(world,eyeIn(here),target));
+ // Around what is in between, to within arm's length.
+ auto way=approach(world,here,target);
+ CHECK(way&&way->steps>=2&&clearLine(world,eyeIn(way->end),target)&&apart(way->end,target)<kReach);
+ // Behind the pillar no archer sees anything.
+ Threat archer;archer.at={8.5f,0,.5f};archer.shoots=true;
+ way=shelter(world,{0,0,1},{archer});CHECK(way&&way->steps==1&&way->end.z==0&&way->end.x<2);
+ testworld::reset();CHECK(!shelter(world,here,{archer})); // Nothing to hide behind.
+ // Away from a creeper, never past it.
+ way=escape(world,here,{1.5f,0,.5f});CHECK(way&&apart(way->end,{1.5f,0,.5f})>kSafe&&way->first.cell.x<=0);
+ for(int x=-1;x<=4;++x)for(int z=-1;z<=1;++z)if(z||x==-1)for(int y=0;y<=2;++y)testworld::put({x,y,z},"stone");
+ CHECK(!escape(world,here,{3.5f,0,.5f})); // It stands in the only way out.
  testworld::reset();
- for(int x=1;x<=3;++x)for(int z=-2;z<=2;++z)testworld::put({x,0,z},"water");
- const BlockPos middle{2,0,0};
- CHECK(!surfaceExit(world,middle));
- CHECK(keepFoodSurface(world,middle,true)&&!keepFoodSurface(world,middle,false));
- testworld::put({2,-1,0},"water");CHECK(!keepFoodSurface(world,middle,true));
- testworld::put({2,-1,0},"stone");testworld::put({2,3,0},"stone");
- CHECK(!keepFoodSurface(world,middle,true));
-
 }
 void netherPortalTests(){
  testworld::reset();auto& world=World::get();netherportal::Frame frame{{0,0,0},true};
@@ -640,4 +581,4 @@ static void towerTests(){
  tower.reset();o={};o.ready=o.aimed=true;CHECK(tower.tick(o)==Step::Jump);
  o.aimed=false;o.height=1.1f;CHECK(tower.tick(o)==Step::Wait);
 }
-int main(){try{liquidTests();blueprintTests();towerTests();activeNetherPortalTests();ringSurveyTests();progressTests();looseTests();terrainTests();returnTests();stationApproachTests();leafRouteTests();foodSearchTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{liquidTests();blueprintTests();towerTests();activeNetherPortalTests();ringSurveyTests();progressTests();looseTests();terrainTests();climbTests();stationApproachTests();leafRouteTests();foodSearchTests();combatTests();netherPortalTests();endPortalTests();jumpTests();hotbarTests();std::cout<<"placement/terrain/path/hotbar: passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

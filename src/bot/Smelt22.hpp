@@ -35,7 +35,7 @@ struct TransferSource {
 };
 // Send one coal per operation: the native bridge handles a single stack at a time.
 inline int fuelRequest(int wanted,int sent){return sent<fuelFor(wanted)?1:0;}
-inline int budget(int n){return std::clamp(n,1,64)*200+800;}
+inline constexpr int kNoOutput=700; // ticks; one item takes 200, more on a slow server
 // Pocket GUI profile, in screenshot units. Grid parameters are adjustable.
 inline std::pair<int,int> slotPoint(int i,int x,int y,int dx,int cols,int hy){
  if(i<0||i>=36)return {-1,-1};

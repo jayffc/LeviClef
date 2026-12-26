@@ -80,10 +80,11 @@ public:
     std::array<Stack, 36> slots;
     std::array<Stack, 4> armor;
     int selected = 0, hunger = 20;
-    double health = 20, exhaustion = 0;
+    double health = 20, exhaustion = 0, saturation = 5;
     Screen screen = Screen::None;
     std::optional<BlockPos> screenBlock;
     std::map<std::array<int, 3>, Furnace> furnaces;
+    int coalTicks = 1600;                         // one coal burns: exactly eight items
 
     // Entities.
     Entity& spawn(int type, V at, double health = 10);

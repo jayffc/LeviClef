@@ -128,10 +128,10 @@ Bot &Bot::get() {
     return instance;
 }
 
-void Bot::log(std::string text) {
+void Bot::log(std::string text, int ticks) {
     core::diagnosticEvent("bot",text);
     std::lock_guard lock(mMessageMutex);
-    mMessages.push_back({std::move(text), 200});
+    mMessages.push_back({std::move(text), ticks});
     if (mMessages.size() > 6) mMessages.erase(mMessages.begin());
 }
 
@@ -180,7 +180,7 @@ void Bot::stop() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mEyeSurvey.cancel();mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     // Always clear stale goals and mining anchors, even when already idle.
-    core::attack::release();
+    core::attack::release();mSilentHolds=0;
     mEatItem.clear();mEatTransfer.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=0;
     core::attack::releaseUse();
@@ -3584,6 +3584,14 @@ void Bot::failV18Break(sdk::Player* player,const BlockPos& target,const std::str
     if(mMode==Mode::Mine&&player&&mVeinMined>0)beginPickup(player,*mVeinOrigin); // Keep the drops already earned.
 }
 
+// Walking needs nothing from the launcher; breaking, placing and crafting do.
+void Bot::stopWithoutInput(const char* what){
+    stop();
+    log(std::string("Stopped: ")+what,1200);
+    log("Turn on Pojav Controls in LeviLauncher's mods, then repeat the command",1200);
+    log(core::attack::uiStatus(),1200);
+}
+
 void Bot::resetV18Torch(){
     mTorchEquipping=false;
     core::attack::releaseUse();mV19TorchSupport.reset();mV18TorchPos.reset();mV18TorchPhase=0;mV18TorchTicks=0;mV18TorchSlot=0;
@@ -4353,7 +4361,7 @@ void Bot::tickImpl(sdk::Player *player) {
             if (mMode != Mode::Mine) {
                 log("V10 target changed, break not verified"); stop(); return;
             }
-            ++mMinedCount;mLiquidEscapes=0;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mV14RouteBlocks=0;mV16Visited.clear();
+            ++mMinedCount;mLiquidEscapes=0;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mSilentHolds=0;mV14RouteBlocks=0;mV16Visited.clear();
             const auto now=std::chrono::steady_clock::now();
             log("V10 block gone; mined=" + std::to_string(mMinedCount)+" after "+
                 std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-mMineClock).count())+"s");
@@ -4454,17 +4462,23 @@ void Bot::tickImpl(sdk::Player *player) {
         mV19AimTicks=0;
         // Actual camera ray intersects the requested cube: do not recalibrate or release the hold.
         if(!mV11Primed){
-            if(!core::attack::prime()){stop();log("V18 mouse prime failed");return;}
+            if(!core::attack::prime()){stopWithoutInput("the launcher's buttons did not start");return;}
             mV11StartBaseline=core::actions.v11NativeStarts.load(std::memory_order_relaxed);
             mV11Primed=true;mV11Warmup=1;mV11HeldTicks=0;mV11StartSeen=false;log("V18 aim locked; hold budget "+std::to_string(budget));return;
         }
         if(mV11Warmup>0){--mV11Warmup;return;}
-        if(!core::attack::press()){stop();log("V18 mouse bridge failed");return;}
+        if(!core::attack::press()){stopWithoutInput("the launcher refused the bot's button");return;}
         ++mV11HeldTicks;
-        if(!mV11StartSeen&&core::actions.v11NativeStarts.load(std::memory_order_relaxed)!=mV11StartBaseline){mV11StartSeen=true;log("V18 native break observed");}
-        if(mV11HeldTicks>=budget){
+        if(!mV11StartSeen&&core::actions.v11NativeStarts.load(std::memory_order_relaxed)!=mV11StartBaseline){mV11StartSeen=true;mSilentHolds=0;log("V18 native break observed");}
+        // The game reports a press on a block at once. Wait out a whole hold in silence only
+        // while it is unknown whether it reports at all: it never has, nor was a hold in vain yet.
+        const bool reports=core::actions.v11NativeStarts.load(std::memory_order_relaxed)>0||mSilentHolds>0;
+        if(!mV11StartSeen&&mV11HeldTicks==60)log("Holding the button, but the game does not react yet");
+        if(mV11HeldTicks>=(mV11StartSeen||!reports?budget:std::min(budget,40))){
             core::attack::release();mV11Primed=false;mV11HeldTicks=0;
-            if(++mV11Retries>=2){failV18Break(player,target,"block unchanged after two full holds");return;}
+            // Two blocks held twice without a reaction: the next one will not go better.
+            if(!mV11StartSeen&&++mSilentHolds>=4){stopWithoutInput("the game does not receive the bot's button");return;}
+            if(++mV11Retries>=2){failV18Break(player,target,mV11StartSeen?"block unchanged after two full holds":"no reaction to two full holds");return;}
             mV7Aim.resetTarget();mV12Selected=false;log("V18 full hold ended; retrying once");
         }
         return;

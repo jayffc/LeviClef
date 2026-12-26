@@ -96,6 +96,7 @@ bool disable() {
     bot::Settings::get().persist();
     bot::Bot::get().stop();
     bot::Bot::get().onWorldLeft();
+    attack::letGo(); // No tick will do it any more.
     bot::Hud::disable();
     uninstallHooks();
     memory::clear();

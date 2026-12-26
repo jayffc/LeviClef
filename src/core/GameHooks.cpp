@@ -16,6 +16,7 @@
 #include <pl/memory/Hook.hpp>
 
 #include "../bot/Bot.hpp"
+#include "AttackInput.hpp"
 #include "GameActions.hpp"
 #include "levibatone/sdk/Signatures.hpp"
 #include "levibatone/sdk/client/ClientInstance.hpp"
@@ -96,6 +97,7 @@ void *clientUpdateDetour(void *clientInstance, bool value) {
             levibatone::bot::Bot::get().onTick(player);
         }
     }
+    attack::watch();
     bot::Hud::renderUiStatus();
     return const_cast<void *>(result);
 }

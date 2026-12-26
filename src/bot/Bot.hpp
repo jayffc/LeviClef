@@ -62,7 +62,7 @@ public:
 
     void stop();
     void queueCommand(std::string command);
-    void log(std::string text);
+    void log(std::string text, int ticks = 200);
 
     Mode mode() const { return mMode; }
     std::string modeLabel() const;
@@ -192,6 +192,8 @@ private:
     void tickV12Input();
     bool mV11Primed = false, mV11StartSeen = false;
     int mV11Warmup = 0, mV11HeldTicks = 0, mV11Retries = 0;
+    int mSilentHolds = 0; // Full holds in a row in which the game never began to break.
+    void stopWithoutInput(const char* what);
     std::uint32_t mV11StartBaseline = 0;
     int mV17AimFailures = 0;
     int mV17AimStableTicks = 0;

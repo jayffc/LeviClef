@@ -110,6 +110,7 @@ public:
     bool left = false, leftEdge = false, use = false, useEdge = false;
     int key = 0, keyEdge = 0, slotKey = 0;
     int inputLag = 0;                             // ticks until a button reaches the game
+    bool deadButtons = false;                     // a launcher that drops every press
     struct Transfer { std::string collection, item; int age = 0; } transfer;
     int openedAt = 0;
 

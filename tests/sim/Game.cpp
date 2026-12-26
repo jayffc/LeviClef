@@ -411,6 +411,7 @@ void Game::stepHands() {
     sent.push_back({left,std::exchange(leftEdge,false),use,std::exchange(useEdge,false)});
     Buttons now;
     if (int(sent.size())>inputLag) {now=sent.front();sent.pop_front();}
+    if (deadButtons) now={};
     const bool left=now.left,pressed=now.leftEdge,use=now.use,used=now.useEdge;
     if (useDelay) --useDelay;
     if (breakDelay) --breakDelay;
@@ -426,7 +427,7 @@ void Game::stepHands() {
             }
         }
         if (hit.block&&left) {
-            if (!digging||*digging!=hit.cell) {digging=hit.cell;progress=0;}
+            if (!digging||*digging!=hit.cell) {digging=hit.cell;progress=0;levibatone::core::actions.v11NativeStarts.fetch_add(1);}
             const auto r=rock(at(hit.cell));const auto t=tool(slots[selected].item);
             if (!breakDelay&&r.hardness>=0) {
                 double speed=t.kind==r.tool&&!r.tool.empty()?t.speed:1;

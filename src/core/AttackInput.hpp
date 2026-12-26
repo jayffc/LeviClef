@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <jni.h>
 #include <string>
 namespace levibatone::core::attack {
@@ -15,8 +16,14 @@ bool keyDown(int code,bool inUi=false);
 bool keyUp();
 void releaseUse();
 bool selectSlot(int slot);
+// Once per player tick: ends a slot key and, after a quiet stretch, the launcher's input.
 void tickSlot();
 void releaseSlot();
 void release();
+// Once per client frame, which goes on in menus and after leaving the world: lets go of
+// everything once neither a tick nor a press has come for two seconds.
+void watch(std::chrono::steady_clock::time_point now=std::chrono::steady_clock::now());
+// Releases everything and gives the touch controls back at once.
+void letGo();
 void unbind();
 }

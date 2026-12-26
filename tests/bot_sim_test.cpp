@@ -368,6 +368,25 @@ SCENARIO(mine_logs) {
     finish(g, 75);
     CHECK(g.count("oak_log") >= 8); unharmed(g);
 }
+SCENARIO(mine_dead_button) { // The launcher drops every press: say so instead of standing there for minutes.
+    for (int z = -1; z <= 1; ++z) g.fill({8, 64, 5 * z}, {8, 68, 5 * z}, "oak_log");
+    g.deadButtons = true;
+    g.command("mine oak_log 8");
+    finish(g, 60);
+    bool told = false;
+    for (const auto& m : Bot::get().messages()) told |= m.text.find("Pojav Controls") != std::string::npos;
+    CHECK(told && g.mined == 0); unharmed(g);
+}
+SCENARIO(mine_button_comes_back) { // Presses are lost at first; the task goes on once they arrive.
+    for (int z = -1; z <= 1; ++z) g.fill({8, 64, 5 * z}, {8, 68, 5 * z}, "oak_log");
+    g.deadButtons = true;
+    g.command("mine oak_log 3");
+    g.run(12, [] { return false; });
+    CHECK(!idle());
+    g.deadButtons = false;
+    finish(g, 60);
+    CHECK(g.count("oak_log") >= 3); unharmed(g);
+}
 SCENARIO(mine_next_to_lava) {
     g.give("iron_pickaxe");
     g.put({6, 63, 0}, "iron_ore"); g.put({7, 63, 0}, "lava");

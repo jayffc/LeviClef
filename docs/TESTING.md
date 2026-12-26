@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.31-dev**.
+This document describes the experimental development branch through **1.6.32-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -552,3 +552,28 @@ this version, the failure being world 56; 180 of 180 with it.
 Device check: `!mine` or `!goto` through a gravel pocket or below a desert, with
 the health bar in view. `!supply wooden_pickaxe 1` with logs, standing in shallow
 water.
+
+## 1.6.32-dev presses that never reached the game
+
+Report from a device: the bot walks to a block, stops in front of it and never
+breaks it. Walking writes the game's movement state directly; breaking, placing,
+slot keys and menu input go through LeviLauncher's `PojavControlsMod`. Since
+launcher version 1.7.3 (9 December 2026) its library drops all of these without an
+error unless `setEnabled(true)` was called, which the launcher does only for its
+own Pojav Controls. This was read from the launcher's source and library, not yet
+confirmed on the device that sent the report.
+
+- Every press now turns that input on first. It goes off again 30 ticks after the
+  last press, two seconds after the world is left or paused, when the mod is
+  disabled, and never while the player uses the launcher's Pojav Controls.
+- `tests/input_release_test.cpp` runs the bridge against a launcher that drops
+  presses, one without the switch and one whose switch fails.
+- The scenarios `mine_dead_button` and `mine_button_comes_back` run the whole bot
+  with presses that are lost. It used to stand in front of each block for 32 s and
+  gave up after eight; now it stops after about 24 s and says what to do.
+- `!uistatus;` ends with `started=` (launcher input initialized) and `input=`
+  (`on`, `off`, or `always` for a launcher without the switch). The diagnostic log
+  has an `input` event for every change.
+
+To check on a device: with Pojav Controls off, `!mine oak_log 3;` must break the
+first log; about two seconds after the task ends the touch buttons must be back.

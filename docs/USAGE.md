@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.31-dev**.
+This guide describes the experimental development branch through **1.6.32-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -235,6 +235,9 @@ missing context causes bounded reopen attempts and then a pause.
 | `native transfer ... not observed` | A transfer was not confirmed in the expected collection. Do not assume the item moved. |
 | Repeated blocked food routes | Record the coordinates, nearby hazards, available tools/blocks and the latest route failure. |
 | HUD says `idle` during unfinished preparation | Report the exact preceding subtask and version. This differs from a completed preparation goal or an explicit pause. |
+| The bot walks up to a block and only stands there | LeviLauncher 1.7.3 and later ignore the bot's button while their own Pojav Controls are off. 1.6.32-dev turns that input on by itself; with an older version, turn on Pojav Controls in the launcher's mods. |
+| `Stopped: the game does not receive the bot's button` | Turn on Pojav Controls in LeviLauncher's mods and repeat the command. Report the line with `input=` below the message. |
+| The touch buttons disappear while the bot works | Expected on current launchers; they return about two seconds after the last press. STOP and the mod panel stay available. |
 | A command has no effect | Check syntax, clear repeated text, stop a conflicting task and close the mod panel. |
 
 In development builds, persistent events are written to

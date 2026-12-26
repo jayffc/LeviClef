@@ -15,7 +15,7 @@ inline double hardness(std::string_view block) {
     if (terrain14::disposable(block) || block.ends_with("moss_block")) return .1;
     if (block == "netherrack" || block.ends_with("_nylium")) return .4;
     if (block == "sandstone" || block == "red_sandstone" || block == "calcite") return .8;
-    if (block == "cobblestone") return 2;
+    if (block == "cobblestone" || block.starts_with("nether_brick")) return 2;
     if (block == "deepslate" || block == "end_stone") return 3;
     if (block == "cobbled_deepslate") return 3.5;
     return v12::requirement(std::string(block)).kind == "pickaxe" ? 1.5 : .6;

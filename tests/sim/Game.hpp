@@ -34,7 +34,7 @@ struct Body {
 struct Entity : levibatone::sdk::Actor {
     int type = 0, age = 0, cooldown = 0, panic = 0, immune = 0, fuse = 0;
     bool angry = false; // a neutral mob that was hit
-    double health = 10, heading = 0;
+    double health = 10, heading = 0, rise = .5; // how far a blaze stays below the player's eyes
     Stack stack;
     Body body;
 };
@@ -42,7 +42,10 @@ struct Entity : levibatone::sdk::Actor {
 enum class Screen { None, Inventory, Table, Furnace, Other };
 
 enum Type { ItemType = 64, PlayerType = 319, Chicken = 4874, Cow = 4875, Pig = 4876, Sheep = 4877,
-            Zombie = 199456, Skeleton = 1116962, Spider = 264995, Creeper = 2849, Enderman = 2854, ZombiePigman = 68388 };
+            Zombie = 199456, Skeleton = 1116962, Spider = 264995, Creeper = 2849, Enderman = 2854, ZombiePigman = 68388,
+            Blaze = 2859, WitherSkeleton = 1116976, SmallFireball = 4194398 };
+
+struct Spawner { BlockPos at; int delay = 40; }; // of blazes
 
 struct Furnace { Stack input, fuel, output; int burning = 0, cooking = 0; };
 
@@ -82,6 +85,9 @@ public:
     std::array<Stack, 36> slots;
     std::array<Stack, 4> armor;
     int selected = 0, hunger = 20;
+    bool spawnersSeeEyes=true;   // the 16 blocks of a spawner: to the player's eyes, or to their feet
+    double blazeWalk=.0518,blazeDrift=.0045; // what a blaze gains per tick on the floor and in the air
+    bool healthKnown = true;                      // whether the mod can read it
     double health = 20, exhaustion = 0, saturation = 5;
     Screen screen = Screen::None;
     std::optional<BlockPos> screenBlock;
@@ -93,6 +99,7 @@ public:
     Entity& drop(V at, Stack stack);
     std::vector<std::unique_ptr<Entity>> entities;
     std::vector<Entity*> near(double range, int filter);
+    std::vector<Spawner> spawners;                // in the Nether
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
@@ -133,7 +140,14 @@ private:
     void stepHands();
     void stepEntities();
     void stepSpawns();
-    void hurt(double amount, const std::string& why);
+    void stepNether();
+    void stepBlaze(Entity& e);
+    void stepFireball(Entity& ball);
+    BlockPos landing(int x, int z);
+    bool hurt(double amount, const std::string& why); // False while still immune from the last hit.
+    int hurtAt = -100; double hurtBy = 0;
+    bool guarded(V from);                         // by a shield held up towards it
+    int crouched = 0;
     void breakBlock(BlockPos p);
     bool useOn(const Hit& hit);
     bool light(BlockPos p);
@@ -149,7 +163,7 @@ private:
     std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks, chunksElsewhere;
     std::optional<V> portalElsewhere;             // where the portal used last leads back to
     int inPortal = 0, loading = 0;                // ticks
-    std::multimap<int, BlockPos> updates;
+    std::multimap<int, BlockPos> updates, fires;
     std::map<std::array<int, 3>, int> levels;     // flowing liquids; sources have none
     std::mt19937 random;
     int jumpDelay = 0, useDelay = 0, eating = 0, breakDelay = 0, burning = 0, air = 300;

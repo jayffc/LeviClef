@@ -11,5 +11,7 @@ namespace levibatone::core {
 std::uintptr_t supportedMinecraftBase();
 // Food level 0-20, or nothing when it cannot be read.
 std::optional<int> hunger(sdk::Player *player);
+// Health points, 20 when unhurt, or nothing when they cannot be read.
+std::optional<float> health(sdk::Player *player);
 
 }

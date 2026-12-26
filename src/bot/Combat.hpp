@@ -12,7 +12,8 @@
 namespace levibatone::bot::combat {
 
 // Actor types and categories, numbered as in HuntTargets.hpp.
-constexpr int kMonsters = 0xB00, kSkeletons = 0x110B00, kPiglin = 2939, kCreeper = 2849;
+constexpr int kMonsters = 0xB00, kSkeletons = 0x110B00, kPiglin = 2939, kCreeper = 2849, kBlaze = 2859, kFireball = 4194398;
+constexpr int kWitherSkeleton = 1116976; // has a sword, not a bow
 // These only fight back, and hitting one turns its whole group hostile.
 constexpr std::array kPeaceful{2854 /* enderman */, 68388 /* zombified piglin */};
 
@@ -30,6 +31,8 @@ struct Threat {
     float range = 0; // from the eyes to that point
     float flat = 0;  // horizontally between both bodies
     bool shoots = false, creeper = false;
+    void* actor = nullptr; // identity only
+    bool blaze = false;
 };
 
 // Whether to stop for it. A traveller outruns what is not in the way.
@@ -46,9 +49,36 @@ inline bool standable(const World& world, const BlockPos& p) {
            !terrain14::hazard(world, p) && !terrain14::hazard(world, {p.x, p.y + 1, p.z}) && !terrain14::hazard(world, {p.x, p.y - 1, p.z});
 }
 
+// Where a hit may throw the player down more than a few blocks or into lava: beside a drop
+// with nothing at foot height in between, or on top of a fence.
+inline bool ledge(const World& world, const BlockPos& p) {
+    const auto floor = terrain14::name(world, {p.x, p.y - 1, p.z});
+    if (floor.ends_with("fence") || floor.ends_with("_wall")) return true;
+    for (int dx = -1; dx <= 1; ++dx) for (int dz = -1; dz <= 1; ++dz) {
+        if ((!dx && !dz) || !world.canWalkThrough({p.x + dx, p.y, p.z + dz})) continue;
+        bool deep = true;
+        for (int d = 1; d <= 4 && deep; ++d) {
+            const BlockPos below{p.x + dx, p.y - d, p.z + dz};
+            if (world.classify(below) == World::Class::Dangerous) return true; // lava
+            deep = world.canWalkThrough(below);
+        }
+        if (deep) return true;
+    }
+    return false;
+}
+
+// One blow there, and the player swims in it.
+inline bool lavaBeside(const World& world, const BlockPos& p) {
+    for (int dx = -3; dx <= 3; ++dx) for (int dz = -3; dz <= 3; ++dz) for (int down = 0; down <= 3; ++down) {
+        const auto n = terrain14::name(world, {p.x + dx, p.y - down, p.z + dz});
+        if (n == "lava" || n == "flowing_lava") return true;
+    }
+    return false;
+}
+
 inline v18::Hit between(const World& world, const sdk::Vec3& from, const sdk::Vec3& to) {
     const float length = std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    return v18::ray(from, AimController::angles(from, to), [&](const BlockPos& p) { return world.canWalkThrough(p); }, length);
+    return v18::ray(from, AimController::angles(from, to), [&](const BlockPos& p) { return world.canWalkThrough(p) || terrain14::burning(world, p); }, length);
 }
 // A line along the edge of a block is neither clear nor blocked for certain.
 inline bool clearLine(const World& world, const sdk::Vec3& from, const sdk::Vec3& to) {
@@ -58,6 +88,36 @@ inline bool clearLine(const World& world, const sdk::Vec3& from, const sdk::Vec3
 inline bool blockedLine(const World& world, const sdk::Vec3& from, const sdk::Vec3& to) { return between(world, from, to).valid; }
 
 struct Step { BlockPos cell; bool jump = false; };
+
+// The way out of fire that touches the body: to the nearest cell without any,
+// through more of it if there is no other way.
+inline std::optional<Step> leaveFire(const World& world, const sdk::Vec3& feet) {
+    const auto burns = [&](const BlockPos& p) { return terrain14::burning(world, p); };
+    const auto passable = [&](const BlockPos& p) { return world.canWalkThrough(p) || burns(p); };
+    const auto cell = [](float v) { return int(std::floor(v)); };
+    const BlockPos here{cell(feet.x), cell(feet.y + .1f), cell(feet.z)};
+    bool alight = false;
+    for (const float dx : {-.31f, .31f}) for (const float dz : {-.31f, .31f}) for (int h = 0; h < 2; ++h)
+        alight = alight || burns({cell(feet.x + dx), here.y + h, cell(feet.z + dz)});
+    if (!alight) return {};
+    std::vector<std::pair<BlockPos, Step>> queue{{here, {here, false}}};
+    for (std::size_t next = 0; next < queue.size() && queue.size() < 160; ++next) {
+        const auto [at, first] = queue[next];
+        if (!burns(at) && !burns({at.x, at.y + 1, at.z})) return first;
+        for (int i = 0; i < 4; ++i) {
+            const int x = at.x + (i == 0) - (i == 1), z = at.z + (i == 2) - (i == 3);
+            for (const int y : {at.y, at.y + 1, at.y - 1, at.y - 2}) {
+                const BlockPos to{x, y, z}, floor{x, y - 1, z};
+                if (!passable(to) || !passable({x, y + 1, z}) || !world.canWalkOn(floor) || terrain14::hazard(world, floor)) continue;
+                if ((y > at.y && !passable({at.x, at.y + 2, at.z})) || (y < at.y && !passable({x, at.y + 1, z}))) continue;
+                if (std::none_of(queue.begin(), queue.end(), [&](const auto& q) { return q.first == to; }))
+                    queue.push_back({to, next ? first : Step{to, y > at.y}});
+                break;
+            }
+        }
+    }
+    return {};
+}
 
 // Every cell one step, one jump or a fall of up to `drop` blocks away.
 template <class Visit>
@@ -79,13 +139,13 @@ void moves(const World& world, const BlockPos& here, int drop, Visit visit) {
     }
 }
 // The neighbouring cell that leads away from `threat`, or towards it.
-inline std::optional<Step> step(const World& world, const BlockPos& here, const sdk::Vec3& threat, bool away) {
+inline std::optional<Step> step(const World& world, const BlockPos& here, const sdk::Vec3& threat, bool away, bool careful = false) {
     std::optional<Step> best;
     float bestScore = .3f; // a step that gains less is not worth it
     const auto distance = [&](const BlockPos& p) { return std::hypot(p.x + .5f - threat.x, p.z + .5f - threat.z); };
     moves(world, here, 1, [&](const Step& s) {
         const float gain = (distance(s.cell) - distance(here)) * (away ? 1.f : -1.f);
-        if (gain > bestScore && !(away && s.jump)) { bestScore = gain; best = s; }
+        if (gain > bestScore && !(away && s.jump) && !(careful && ledge(world, s.cell))) { bestScore = gain; best = s; }
     });
     return best;
 }
@@ -123,11 +183,11 @@ std::optional<Way> nearest(const World& world, const BlockPos& here, std::size_t
 }
 inline sdk::Vec3 eyeIn(const BlockPos& cell) { return {cell.x + .5f, cell.y + 1.62f, cell.z + .5f}; }
 // To within arm's length of `target`.
-inline std::optional<Way> approach(const World& world, const BlockPos& here, const sdk::Vec3& target) {
+inline std::optional<Way> approach(const World& world, const BlockPos& here, const sdk::Vec3& target, bool careful = false) {
     return nearest(world, here, 400, [&](const BlockPos& cell) {
         const auto eye = eyeIn(cell);
         return std::hypot(eye.x - target.x, eye.y - target.y, eye.z - target.z) < kReach - .2f && clearLine(world, eye, target);
-    });
+    }, [&](const BlockPos& cell) { return careful && ledge(world, cell); });
 }
 // Away from a creeper: far enough, or behind something.
 inline std::optional<Way> escape(const World& world, const BlockPos& here, const sdk::Vec3& creeper) {
@@ -138,8 +198,8 @@ inline std::optional<Way> escape(const World& world, const BlockPos& here, const
     }, [&](const BlockPos& cell) { return apart(cell) < std::min(now, 3.f) - .4f; });
 }
 // To where no archer can see the player.
-inline std::optional<Way> shelter(const World& world, const BlockPos& here, const std::vector<Threat>& seen) {
-    return nearest(world, here, 100, [&](const BlockPos& cell) {
+inline std::optional<Way> shelter(const World& world, const BlockPos& here, const std::vector<Threat>& seen, std::size_t limit = 100) {
+    return nearest(world, here, limit, [&](const BlockPos& cell) {
         return std::none_of(seen.begin(), seen.end(), [&](const Threat& t) {
             if (!t.shoots) return false;
             const sdk::Vec3 bow{t.at.x, t.at.y + 1.5f, t.at.z};

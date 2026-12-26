@@ -1,10 +1,13 @@
 #include "Hunger.hpp"
+#include "AttributeWalk.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <link.h>
 #include <string_view>
+#include <sys/uio.h>
+#include <unistd.h>
 
 namespace levibatone::core {
 
@@ -30,14 +33,47 @@ std::uintptr_t supportedMinecraftBase() {
     return base;
 }
 
+namespace {
+constexpr std::uintptr_t kFindAttribute = 0xfdabbfc, kHunger = 0x141d9e30, kCurrentValue = 0x101a9ad0;
+const void *hungerInstance(std::uintptr_t base, sdk::Player *player) {
+    using Lookup = const void *(*)(sdk::Player*, const void*);
+    return reinterpret_cast<Lookup>(base+kFindAttribute)(player,reinterpret_cast<const void*>(base+kHunger));
+}
+float currentValue(std::uintptr_t base, const void *instance) {
+    return reinterpret_cast<float(*)(const void*)>(base+kCurrentValue)(instance);
+}
+// Through the kernel, which reports a bad address instead of crashing.
+bool peek(std::uintptr_t at, void *out, std::size_t bytes) {
+    iovec local{out,bytes}, remote{reinterpret_cast<void*>(at),bytes};
+    return process_vm_readv(getpid(),&local,1,&remote,1,0)==static_cast<ssize_t>(bytes);
+}
+}
+
 std::optional<int> hunger(sdk::Player *player) {
     const auto base = supportedMinecraftBase();
     if (!base || !player) return {};
-    using Lookup = const void *(*)(sdk::Player*, const void*);
-    const auto attr = reinterpret_cast<Lookup>(base+0xfdabbfc)(player,reinterpret_cast<const void*>(base+0x141d9e30));
+    const auto attr = hungerInstance(base,player);
     if (!attr) return {};
-    const float value = reinterpret_cast<float(*)(const void*)>(base+0x101a9ad0)(attr);
+    const float value = currentValue(base,attr);
     if (!std::isfinite(value) || value<0 || value>20 || value!=std::floor(value)) return {};
     return static_cast<int>(value);
+}
+
+// The address of the health attribute is not known for this build, so it is
+// found by its name among the player's attributes, next to the hunger.
+std::optional<float> health(sdk::Player *player) {
+    static const sdk::Player *failed = nullptr;
+    static int retry = 0;
+    const auto base = supportedMinecraftBase();
+    if (!base || !player || (player==failed && --retry>0)) return {};
+    if (const auto attr = hungerInstance(base,player)) {
+        const auto found = findAttribute(peek,reinterpret_cast<std::uintptr_t>(attr),base+kHunger,"minecraft:player.hunger","minecraft:health");
+        if (found) {
+            const float value = currentValue(base,reinterpret_cast<const void*>(*found));
+            if (std::isfinite(value) && value>=0 && value<=1024) return value;
+        }
+    }
+    failed = player; retry = 200;
+    return {};
 }
 }

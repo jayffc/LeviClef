@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
@@ -34,8 +35,10 @@ public:
     void reset(sdk::Player *player = nullptr);
     void pause(sdk::Player* player){clearInput(player);}
     // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
-    void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint = false);
+    void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint = false, bool sneak = false);
     bool hasPath() const { return mPath != nullptr; }
+    // Whether it has pressed jump since the last time somebody asked.
+    bool takeJump() { return std::exchange(mJumped, false); }
     Snapshot snapshot() const;
     // In, into or out of deep water as part of the route.
     bool swimming() const {
@@ -80,6 +83,7 @@ private:
     bool executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation);
 
     sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced
+    bool mJumped = false;
     std::shared_ptr<const Path> mPath;
     std::size_t mEdgeIndex = 0;
     Act mAct = Act::Break;

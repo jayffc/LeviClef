@@ -33,6 +33,15 @@ inline bool active(const World& w,const Frame& f){
  for(int x=1;x<=2;++x)for(int y=1;y<=3;++y)if(!portalBlock(terrain14::name(w,f.at(x,y))))return false;
  return true;
 }
+// Right in front of the opening on either side, level with it or one lower, whether
+// anybody could stand there now or not.
+inline std::vector<BlockPos> thresholds(const Frame& frame){
+ std::vector<BlockPos> result;
+ for(int rise:{0,1})for(int x=1;x<=2;++x)for(int side:{-1,1}){
+  auto p=frame.at(x,1-rise);(frame.alongX?p.z:p.x)+=side;result.push_back(p);
+ }
+ return result;
+}
 struct Entry {BlockPos stand;PathEdge step;};
 inline std::vector<Entry> entryOptions(const World& world,const Frame& frame){
  std::vector<Entry> result;

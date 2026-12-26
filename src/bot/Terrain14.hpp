@@ -25,7 +25,10 @@ inline std::optional<Partial> partial(std::string_view n){
 inline bool falling(std::string_view n){
     return n=="sand"||n=="red_sand"||n=="gravel"||n.ends_with("concrete_powder");
 }
+// Set while the player is in the Nether: brickwork there is a fortress in the way, not somebody's house.
+inline bool throughFortress=false;
 inline bool natural(std::string_view n){
+    if(throughFortress&&n.starts_with("nether_brick"))return true;
     if(disposable(n)||leaves(n)||n=="snow")return true;
     if(n.ends_with("_terracotta")&&!n.ends_with("_glazed_terracotta"))return true;
     for(auto k:{"stone","granite","diorite","andesite","deepslate","cobbled_deepslate","tuff","calcite","dirt","grass_block","coarse_dirt","cobblestone","netherrack","blackstone","basalt","smooth_basalt","end_stone",
@@ -66,6 +69,7 @@ inline bool diggable(const auto& w,const BlockPos& p){
         if(c==World::Class::Unknown||c==World::Class::Dangerous||c==World::Class::Liquid)return false;
     }return looseAbove(w,p)>=0;
 }
+inline bool burning(const auto& w,const BlockPos& p){const auto n=name(w,p);return n=="fire"||n=="soul_fire";}
 // A vertical cut is a single-block descent, never an unverified shaft.
 inline bool fullSupport26(const auto& w,const BlockPos& p){
     auto n=name(w,p);

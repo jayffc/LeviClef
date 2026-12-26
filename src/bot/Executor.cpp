@@ -93,6 +93,7 @@ bool Executor::applyInput(sdk::Player *player, const Input &input) {
     auto *move = sdk::getMoveInputComponent(player);
     if (!move) return false;
     mInputOwner = player;
+    mJumped |= input.jump;
     const float sx = Settings::get().getDouble("v4StrafeSign", 1) < 0 ? -1.f : 1.f;
     const float sy = Settings::get().getDouble("v4ForwardSign", 1) < 0 ? -1.f : 1.f;
     const sdk::Vec2 analog{sx * input.analogX, sy * input.analogY};
@@ -331,7 +332,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     return applyInput(player, input);
 }
 
-void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint) {
+void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint, bool sneak) {
     if (!player || !Settings::get().getBool("v5MoveEnabled", true)) return;
     const auto raw = player->position();
     const auto rotation = player->rotation();
@@ -349,7 +350,8 @@ void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, b
     input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
     input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
     input.jump = jump;
-    input.sprint = sprint && input.analogY > .8f && Settings::get().getBool("allowSprint");
+    input.sneak = sneak;
+    input.sprint = sprint && !sneak && input.analogY > .8f && Settings::get().getBool("allowSprint");
     applyInput(player, input);
 }
 

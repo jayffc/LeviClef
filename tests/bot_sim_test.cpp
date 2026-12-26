@@ -156,6 +156,16 @@ SCENARIO(mine_from_sand_pit) { // Shut in by sand: every way out is below more o
     finish(g, 150);
     CHECK(g.count("raw_iron") >= 3); unharmed(g);
 }
+SCENARIO(mine_below_gravel) { // It comes down on the player's head, one after the other.
+    g.fill({-12, 60, -12}, {16, 63, 12}, "bedrock"); g.fill({1, 64, -12}, {16, 76, 12}, "bedrock"); g.fill({-12, 64, -12}, {0, 76, -1}, "bedrock");
+    g.fill({-12, 64, 1}, {0, 76, 12}, "bedrock"); g.fill({-12, 64, 0}, {-1, 76, 0}, "bedrock");
+    g.fill({0, 64, 0}, {0, 65, 0}, "air"); g.fill({0, 66, 0}, {0, 67, 0}, "iron_ore"); g.fill({0, 68, 0}, {0, 71, 0}, "gravel");
+    g.fill({0, 72, 0}, {0, 72, 0}, "bedrock");
+    g.give("stone_pickaxe");
+    g.command("mine iron_ore 2");
+    finish(g, 60);
+    CHECK(g.count("raw_iron") == 2); CHECK(g.health >= 12);
+}
 SCENARIO(goto_unreachable) { // Must give up with a message instead of running forever.
     g.fill({20, 60, -3}, {26, 70, 3}, "bedrock");
     g.fill({22, 64, -1}, {24, 66, 1}, "air");

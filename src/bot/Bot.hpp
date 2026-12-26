@@ -19,6 +19,7 @@
 #include "SupplySession.hpp"
 #include "Pickup.hpp"
 #include "FoodSearch.hpp"
+#include "FortressScan.hpp"
 #include "EndPortal.hpp"
 #include "StrongholdSurvey.hpp"
 #include "NetherPortal.hpp"
@@ -29,6 +30,8 @@
 #include "BuildApproach.hpp"
 #include "Tower.hpp"
 #include "BlockScan.hpp"
+#include "Bunker.hpp"
+#include "Trail.hpp"
 #include "Combat.hpp"
 #include "PlacementProgress.hpp"
 
@@ -118,7 +121,7 @@ private:
     std::optional<BlockPos> mV16AvoidStart,mV16AvoidDest;
     bool mV16InventoryAuto=true;
     bool mV14RouteDig=false,mLooseAbove=false;
-    int mV14RouteBlocks=0;
+    int mV14RouteBlocks=0;BlockPos mV14RouteFrom{};
     struct RouteEdit { BlockPos at; int times; };
     std::vector<RouteEdit> mRouteEdits; // blocks placed or dug on the way to the goal
     bool goingInCircles(sdk::Player*,const BlockPos& edited);
@@ -237,10 +240,15 @@ private:
         bool alive=false,pressed=false,detour=false;
         int hits=0,chase=0,wait=0,settle=0,stuck=0;
         int heading=-1;
+        std::optional<BlockPos> center;int ring=0,ringFirst=0,ringLegs=0; // a search in widening squares
         std::optional<BlockPos> drop;int dropTicks=0;
         std::vector<BlockPos> visited;
         struct Shunned { void* actor; BlockPos at; int until; }; // cannot be got at
         std::vector<Shunned> shunned;int clock=0;
+        std::optional<FortressScan> scan;    // blazes live in a fortress
+        std::vector<FortressScan::Spot> fortress;
+        int camp=0;                          // ticks spent waiting at a spawner
+        int apart=0;                         // until then no chase after what nobody can walk to
     } mHunt;
     struct Prey { void* actor; sdk::Vec3 at; float flat; };
     HuntTarget huntProfile(sdk::Player*)const;
@@ -249,6 +257,8 @@ private:
     bool preyInReach(sdk::Player*,const Prey&)const;
     void shunPrey(void* actor,const BlockPos&);
     bool chasePrey(sdk::Player*,const Prey&,const HuntTarget&);
+    void lookForFortress(sdk::Player*);
+    const FortressScan::Spot* nextFortressSpot(const BlockPos& here);
     void beginHuntLeg(sdk::Player*,const Goal&,Hunt::Leg);
     void endHuntLeg(sdk::Player*);
     bool tickHuntLeg(sdk::Player*);
@@ -272,6 +282,13 @@ private:
     std::optional<BlockPos> mEndCenter;
     std::array<BlockPos,12> mEndFrames{};
     int mEndIndex=0,mEndPhase=0,mEndTicks=0,mEndTotal=0,mEndBefore=0,mEndMoves=0;
+    Trail mTrail;int mTrailDimension=-1,mTrailPoll=0; // the way back to where this dimension was entered
+    void trackTrail(sdk::Player*);
+    void beginWayBack(sdk::Player*,const Goal&);
+    void workTowardsPortal(sdk::Player*,const netherportal::Frame&);
+    bool nextWayBack(sdk::Player*);              // the next stretch towards the recorded portal
+    int mTrailFar=3,mTrailTrouble=0;             // marks to go at once; stretches that failed
+    double mPortalNearest=1e9;                   // how close the way back has come to it
     bool mEndEnter=false,mEndEntering=false,mEndTravelling=false;
     int mPortalDeparture=-1;const void* mEndOldBlock=nullptr;
     int mPortalArrivalTicks=0,mPortalApproachAttempts=0,mPortalReentries=0;
@@ -302,6 +319,8 @@ private:
     int mV21CraftPhase=0,mV21CraftTicks=0,mV21CraftAttempts=0,mV21CraftIndex=0,mV21CraftBefore=0;
     std::string mV21Query,mCraftRecipeItem;
     std::optional<BlockPos> mV21Station,mRecoveryStationSeen;
+    struct Lean { BlockPos from; PlaceTask place; std::string item; int ticks=0,still=0; };
+    std::optional<Lean> mLean;                   // out over the edge, to put a block against the one underfoot
     std::optional<PlaceTask> mV21Place;
     // What may be clicked, and which safety rules apply, differs by purpose.
     enum class PlaceKind { Terrain, Blueprint, Crop };
@@ -314,7 +333,7 @@ private:
     std::optional<BlockPos> mStationApproachGoal;
     std::unique_ptr<Pathfinder::Search> mStationSearch;
     BlockPos mStationFrom{};
-    bool mStationSeeking=false,mStationTravelling=false,mStationTerrainTravelling=false;
+    bool mStationSeeking=false,mStationFar=false,mStationTravelling=false,mStationTerrainTravelling=false;
     int mStationTravelTicks=0,mStationMoves=0,mStationFailures=0;
     int approachStation(sdk::Player*);
     bool digStationNiche(sdk::Player*);
@@ -328,13 +347,15 @@ private:
     void failStationRecovery(sdk::Player*,const std::string&);
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
-    int mV37HotbarPhase=0,mV37HotbarTicks=0;
+    int mV37HotbarPhase=0,mV37HotbarTicks=0,mTransferTries=0;
     std::string mV37HotbarItem,mV39EvictItem;
     bool mV39Evicting=false;
     v12::Stock mV39HotbarBefore;
     bool beginV21Place(sdk::Player*,const PlaceTask&,const std::string& item,PlaceKind=PlaceKind::Terrain,const std::string& block={});
     int tickV21Place(sdk::Player*);
     void resetV21Place();
+    bool tickLean(sdk::Player*);
+    bool faceVisible(sdk::Player*,const PlaceTask&)const;
     bool tickV21Craft(sdk::Player*);
     bool tickV22Smelt(sdk::Player*);
     bool tickV28Hunt(sdk::Player*);
@@ -359,10 +380,61 @@ private:
         std::optional<combat::Way> way; int wayAge=0; BlockPos wayFrom{};  // the way there
         bool covering=false;                                  // placing a block against an archer
         std::optional<BlockPos> shelter;                      // out of its sight
+        std::optional<BlockPos> danger; void* archer=nullptr; // in mDangers because of this one
+        bool covered=false;                                   // shot at in the same place again
+        int sword=1,shield=0,held=0,swap=0;                   // hotbar slots: both, the one in the hand
     } mFight;
+    bool holdInFight(int slot);
+    // The health lost, as far as that can be told from the fireballs that came close.
+    int mHurt=0,mHurtTicks=0;            // estimate of the health lost, for when it cannot be read
+    int mSinceJump=0,mSinceWound=0;float mWoundY=0,mWoundRise=0,mWoundPeak=0;
+    void trackWounds(sdk::Player*);
+    float mHealthSeen=20;int mStruck=0;  // ticks left since something hit the player hard
+    std::vector<std::pair<void*,sdk::Vec3>> mFireballs;
+    std::optional<sdk::Vec3> incomingFire(sdk::Player*);
+    int healthLost(sdk::Player*)const; // read from the game, or that estimate
+    struct Blazes {
+        bool active=false,pressed=false,resting=false,safe=true,done=false; // safe: time to eat; done: enough of them
+        int poll=0,plan=0,guard=0,crouched=0,quiet=0,wait=0,stuck=0; // guard: ticks left behind the shield
+        bool shielded=false; // crouched behind the shield in this tick
+        int sword=0,shield=0,held=0,swap=0;                   // hotbar slots
+        void* quarry=nullptr;std::optional<sdk::Vec3> from;
+        std::optional<BlockPos> hide;int hideTicks=0,exposed=0; // exposed: ticks of resting with some in sight
+        int cover=0;                                          // ticks to stay out of a crowd's sight
+        std::vector<std::pair<void*,int>> shunned;            // out of reach, with the ticks to leave them alone
+        std::optional<combat::Way> way;int wayAge=0;BlockPos wayFrom{};
+    } mBlazes;
+    bool tickBlazes(sdk::Player*);
+    bool holdBlaze(int slot);                                 // true once it is in the hand
+    sdk::Vec2 faceBlaze(sdk::Player*,const sdk::Vec3& at);    // turns there, returns what is left
+    std::vector<sdk::Vec3> blazesAround(sdk::Player*)const;   // in sight or not
+    // The shelter near a spawner that they are fought from.
+    struct Fort {
+        bunker::Plan plan;
+        bool ready=false,digging=false;             // stood once; the button is held on one of its blocks
+        bool refuge=false,healed=false;             // only to recover in, wherever the player is
+        int failures=0,ticks=0;                     // ticks at one job
+        int call=0,still=0,empty=0,away=0;          // ticks left to be seen, without a blow, without any blaze, outside
+        bool last=false;int leaving=0;              // enough of them: ticks since then
+        int vain=0;                                 // ticks without a blow, though there are some
+        int fetch=0,rest=0;                         // ticks left to pick up what fell outside, and until the next try
+    };
+    std::optional<Fort> mFort;bool mCloserFort=false;
+    int mNoFort=0;                               // ticks before the next try at one
+    std::vector<BlockPos> mBadForts;             // where that went wrong
+    bool insideFort(sdk::Player*)const;
+    std::vector<sdk::Vec3> dropsInYard(sdk::Player*)const;    // in front of the window
+    int tickBunker(sdk::Player*,bunker::Front,float back);
+    bool planFort(const BlockPos& here,const BlockPos& spawner);
+    bool prepareFort(sdk::Player*,const BlockPos& spawner);
+    bool holdFort(sdk::Player*,std::vector<combat::Threat> seen,const std::optional<sdk::Vec3>& fire,int lost);
+    void dropFort(sdk::Player*,const std::string& why);
+    bool mBurning=false;
+    bool tickFire(sdk::Player*);
     std::optional<combat::Way> fightWay(sdk::Player*,const sdk::Vec3&);
     bool takeCover(sdk::Player*,const combat::Threat&);
     bool disturbed(sdk::Player*);
+    bool beset(sdk::Player*,float reach);
     bool tickCreeper(sdk::Player*,const std::vector<combat::Threat>&);
     bool creeperBeside(sdk::Player*)const;
     int mFightTrouble=0; // fights in a row without a result
@@ -370,7 +442,24 @@ private:
     bool mFleeing=false;
     int mCoverTicks=0;   // grows with every block placed as cover
     struct Danger { BlockPos at; int ticks; };
+    bool mFurnaceLeft=false;int mFalseAlarms=0; // left the furnace for a monster that did not come
     std::vector<Danger> mDangers; // shot at there by what the bot cannot get at
+    std::vector<Danger> mNests;   // spawners of blazes seen so far
+    // Running away: from a spawner once there is nothing left to do there, from
+    // blazes met in the open, and from any fight that is being lost.
+    struct Flight { BlockPos from; int radius=32,ticks=0,failures=0,blows=0,cornered=0,stands=0; bool hurt=false; };
+    std::optional<Flight> mFlight;int mFlightPoll=0,mFlightPause=0;
+    int mRest=0;         // ticks left to wait for the health to come back
+    void beginFlight(sdk::Player*,const BlockPos& from,bool hurt);
+    void leaveNest(const BlockPos& at);
+    bool holdOut(sdk::Player*);
+    bool tickFlight(sdk::Player*);
+    bool tickRest(sdk::Player*);
+    int mBuried=0; // ticks of digging the head free
+    bool tickBuried(sdk::Player*);
+    bool tickRefuge(sdk::Player*);
+    // Those to stay away from: all of them, unless blazes are wanted.
+    std::vector<Pathfinder::Shun> nests(sdk::Player*)const;
     int mHealTicks=0;    // after a fight: eat enough for the health to come back
     std::vector<combat::Threat> threats(sdk::Player*);
     AimController mV21CombatAim;

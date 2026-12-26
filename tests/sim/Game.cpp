@@ -153,7 +153,10 @@ void Game::setRaw(BlockPos p, std::uint16_t value) {
     cell(*chunk(div16(p.x),div16(p.z),true),p.x&15,p.y,p.z&15) = value;
 }
 std::string Game::at(BlockPos p) { return nameOf(raw(p,true)); }
-void Game::put(BlockPos p, const std::string& name) { setRaw(p,id(name)); levels.erase(spot(p)); }
+void Game::put(BlockPos p, const std::string& name) {
+    setRaw(p,id(name));levels.erase(spot(p));
+    if (const auto below=at({p.x,p.y-1,p.z});name=="fire"&&below!="netherrack"&&below!="magma") fires.emplace(tick+300+int(random()%300),p);
+}
 void Game::fill(BlockPos a, BlockPos b, const std::string& name) {
     for (int x=std::min(a.x,b.x);x<=std::max(a.x,b.x);++x) for (int y=std::min(a.y,b.y);y<=std::max(a.y,b.y);++y)
         for (int z=std::min(a.z,b.z);z<=std::max(a.z,b.z);++z) put({x,y,z},name);
@@ -277,7 +280,18 @@ bool Game::touches(const Body& b, const std::function<bool(const std::string&)>&
     return false;
 }
 
-void Game::hurt(double amount, const std::string& why) {
+// In Bedrock crouching raises a shield in either hand, after a quarter of a second.
+bool Game::guarded(V from) {
+    if (crouched<5||slots[selected].item!="shield") return false;
+    const double yaw=player.rotation().y*3.14159265/180,dx=from.x-body.at.x,dz=from.z-body.at.z;
+    return -std::sin(yaw)*dx+std::cos(yaw)*dz>0;
+}
+bool Game::hurt(double amount, const std::string& why) {
+    // For half a second after a hit only a stronger one counts, by the difference.
+    if (tick-hurtAt<10) {
+        if (amount<=hurtBy) return false;
+        amount-=std::exchange(hurtBy,amount);
+    } else {hurtAt=tick;hurtBy=amount;}
     if (why=="mob attack"||why=="arrow"||why=="creeper"||why=="fireball") {
         double points=0;
         for (const auto& a:armor) if (a.count>0) {
@@ -288,6 +302,7 @@ void Game::hurt(double amount, const std::string& why) {
     }
     health-=amount; damage.push_back(why);
     if (verbose) std::cout<<"  !! "<<amount<<" damage: "<<why<<" (health "<<health<<")\n";
+    return true;
 }
 
 void Game::stepPlayer() {
@@ -299,6 +314,7 @@ void Game::stepPlayer() {
     const bool wantsSprint=flag(sdk::MoveInputFlag::SprintDown)&&ahead>.8&&!sneak&&hunger>6;
     input={}; // The game samples its own controls again before the next tick.
     if (sneak) {side*=.3;ahead*=.3;}
+    crouched=sneak?crouched+1:0;
     side*=.98; ahead*=.98;
     if (const double n=std::hypot(side,ahead);n>1) {side/=n;ahead/=n;}
     const double yaw=player.facing.y*3.14159265358979/180;
@@ -375,6 +391,7 @@ Game::Hit Game::look(double reach) {
     const V dir{-std::sin(yaw)*std::cos(pitch),-std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
     Hit best;
     const int r=int(std::ceil(reach));const auto c=cellOf(eye);
+    if (!collision(at(c)).empty()&&collision(at(c))[0].y1>=1) return {c,dir.y>0?0:1,0,nullptr,true}; // Buried: nothing but that block.
     for (int x=c.x-r;x<=c.x+r;++x) for (int y=c.y-r;y<=c.y+r;++y) for (int z=c.z-r;z<=c.z+r;++z) {
         const auto value=raw({x,y,z},true); if (!value) continue;
         for (const auto& b:outlines[value])
@@ -443,19 +460,33 @@ bool Game::light(BlockPos p) {
     }
     return false;
 }
+// The nearest open ground for a portal; without any, a platform in the air as the game makes it.
+BlockPos Game::landing(int x,int z) {
+    const auto free=[&](int dx,int y,int dz) {
+        for (int i=-1;i<=2;++i) for (int k=-1;k<=1;++k) {
+            if (collision(at({x+dx+i,y-1,z+dz+k})).empty()) return false;
+            for (int h=0;h<4;++h) if (!isAir(at({x+dx+i,y+h,z+dz+k}))) return false;
+        }
+        return true;
+    };
+    for (int r=0;r<=24;++r) for (int dx=-r;dx<=r;++dx) for (int dz=-r;dz<=r;++dz)
+        if (std::max(std::abs(dx),std::abs(dz))==r) for (int y=90;y>32;--y) if (free(dx,y,dz)) return {x+dx,y,z+dz};
+    fill({x-1,69,z-1},{x+2,69,z+1},"obsidian");fill({x-1,70,z-1},{x+2,73,z+1},"air");
+    return {x,70,z};
+}
 // To the other dimension, into the portal that leads back.
 void Game::travel() {
     const V left=body.at;
     std::swap(chunks,chunksElsewhere);std::swap(generate,elsewhere);
-    entities.clear();updates.clear();levels.clear();digging.reset();
+    entities.clear();updates.clear();fires.clear();levels.clear();digging.reset();
     dimension=1-dimension;
     std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId,&dimension,sizeof(dimension));
     if (portalElsewhere) place(portalElsewhere->x,portalElsewhere->y,portalElsewhere->z);
     else {
-        const BlockPos to{int(std::floor(left.x/8)),64,int(std::floor(left.z/8))};
-        fill({to.x-1,63,to.z},{to.x+2,67,to.z},"obsidian");fill({to.x,64,to.z},{to.x+1,66,to.z},"portal");
-        fill({to.x-1,64,to.z-1},{to.x+2,66,to.z-1},"air");fill({to.x-1,64,to.z+1},{to.x+2,66,to.z+1},"air");
-        place(to.x+.5,64,to.z+.5);
+        const BlockPos to=landing(int(std::floor(left.x/8)),int(std::floor(left.z/8)));
+        fill({to.x-1,to.y-1,to.z},{to.x+2,to.y+3,to.z},"obsidian");fill({to.x,to.y,to.z},{to.x+1,to.y+2,to.z},"portal");
+        for (const int side:{-1,1}) fill({to.x-1,to.y,to.z+side},{to.x+2,to.y+2,to.z+side},"air");
+        place(to.x+.5,to.y,to.z+.5);
     }
     portalElsewhere=left;inPortal=-1;screen=Screen::Other;loading=40;
     if (verbose) std::cout<<"  "<<tick/20.<<"s the portal leads to dimension "<<dimension<<'\n';
@@ -480,7 +511,10 @@ void Game::stepHands() {
                 e.body.speed={dx/n*.4,.36,dz/n*.4};
             }
         }
-        if (hit.block&&left) {
+        static constexpr int beside[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+        const auto& side=beside[std::max(hit.face,0)];
+        if (const BlockPos p{hit.cell.x+side[0],hit.cell.y+side[1],hit.cell.z+side[2]};hit.block&&pressed&&at(p)=="fire") put(p,"air");
+        else if (hit.block&&left) {
             if (!digging||*digging!=hit.cell) {digging=hit.cell;progress=0;levibatone::core::actions.v11NativeStarts.fetch_add(1);}
             const auto r=rock(at(hit.cell));const auto t=tool(slots[selected].item);
             if (!breakDelay&&r.hardness>=0) {
@@ -535,6 +569,7 @@ void Game::stepScreen() {
 
 void Game::stepWorld() {
     std::vector<BlockPos> due;
+    while (!fires.empty()&&fires.begin()->first<=tick) {if (at(fires.begin()->second)=="fire") put(fires.begin()->second,"air");fires.erase(fires.begin());}
     while (!updates.empty()&&updates.begin()->first<=tick) {due.push_back(updates.begin()->second);updates.erase(updates.begin());}
     for (const auto& p:due) {
         const auto name=at(p);const BlockPos under{p.x,p.y-1,p.z},over{p.x,p.y+1,p.z};
@@ -558,13 +593,23 @@ void Game::stepWorld() {
     }
 }
 
+// Block by block along the line, as the game does it: nothing slips past a corner.
 bool Game::clear(V from, V to) {
-    for (int i=1;i<24;++i) {
-        const double t=i/24.;
-        const V p{from.x+(to.x-from.x)*t,from.y+(to.y-from.y)*t,from.z+(to.z-from.z)*t};
-        if (!free({p.x-.01,p.y-.01,p.z-.01,p.x+.01,p.y+.01,p.z+.01})) return false;
+    BlockPos p=cellOf(from);const BlockPos end=cellOf(to);
+    const double d[3]={to.x-from.x,to.y-from.y,to.z-from.z},o[3]={from.x,from.y,from.z};
+    int* cell[3]={&p.x,&p.y,&p.z};double next[3],step[3];
+    for (int i=0;i<3;++i) {
+        step[i]=d[i]?std::abs(1/d[i]):1e9;
+        next[i]=d[i]>0?(*cell[i]+1-o[i])*step[i]:d[i]<0?(o[i]-*cell[i])*step[i]:1e9;
     }
-    return true;
+    for (int n=0;n<200;++n) {
+        if (!collision(at(p)).empty()) return false;
+        if (p==end) return true;
+        const int i=next[0]<=next[1]&&next[0]<=next[2]?0:next[1]<=next[2]?1:2;
+        if (next[i]>1) return true;
+        *cell[i]+=d[i]>0?1:-1;next[i]+=step[i];
+    }
+    return false;
 }
 void Game::stepEntities() {
     std::vector<std::pair<V,Stack>> loot;
@@ -572,6 +617,7 @@ void Game::stepEntities() {
         auto& e=*entities[i];auto& b=e.body;
         if (std::hypot(b.at.x-body.at.x,b.at.z-body.at.z)>54) continue; // Not simulated.
         ++e.age;if (e.cooldown>0) --e.cooldown;if (e.panic>0) --e.panic;
+        if (e.type==SmallFireball) {stepFireball(e);continue;}
         const bool water=touches(b,[](auto& n){return isWater(n);});
         if (e.type==ItemType) {
             if (touches(b,[](auto& n){return isLava(n)||n=="fire";})||e.age>6000) {e.health=0;continue;}
@@ -590,23 +636,28 @@ void Game::stepEntities() {
             if (e.type==Skeleton&&apart<15&&clear({b.at.x,b.at.y+1.6,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
                 // Shoots from a distance and backs off when approached.
                 e.heading=flat<4?std::atan2(dx,-dz):std::atan2(-dx,dz);speed=flat<4||flat>10?.07:0;
-                if (!e.cooldown) {e.cooldown=40;if (verbose) std::cout<<"  "<<tick/20.<<"s an archer at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" shoots, player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';if (random()%10<7) hurt(3,"arrow");}
+                if (!e.cooldown) {e.cooldown=40;if (verbose) std::cout<<"  "<<tick/20.<<"s an archer at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" shoots, player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';if (random()%10<7&&!guarded(b.at)) hurt(3,"arrow");}
             } else if (e.type==Creeper&&(e.fuse>0||apart<3)) {
                 const bool sees=clear({b.at.x,b.at.y+1.5,b.at.z},{body.at.x,body.at.y+1.5,body.at.z});
                 e.fuse=std::max(0,e.fuse+(apart<7&&sees?1:-1));
                 if (verbose&&e.fuse%6==1) std::cout<<"  "<<tick/20.<<"s a creeper at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" hisses ("<<e.fuse<<", health "<<e.health<<"), player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';
                 if (e.fuse>30) {if (apart<7) hurt(std::ceil(24*(1-apart/7)),"creeper");e.health=0;continue;}
-            } else if (hostile&&flat<24&&flat>.6) {e.heading=std::atan2(-dx,dz);speed=.1;}
+            } else if (hostile&&e.type!=Blaze&&flat<24&&flat>.6) {e.heading=std::atan2(-dx,dz);speed=.1;}
+            else if (e.type==Blaze) {stepBlaze(e);speed=0;}
             else if (e.panic) {e.heading=std::atan2(dx,-dz);speed=.12;}
             else if (!hostile) {if (e.age%100==0) e.heading=double(random()%628)/100;speed=e.age%100<30?.05:0;}
+            if (health>0&&overlap(boxOf(b),boxOf(body))) if (const double wide=std::max(std::abs(dx),std::abs(dz));wide>=.01) { // They push each other away.
+                const double n=std::sqrt(wide),push=.05*std::min(1.,1/n)/n;
+                b.speed.x-=dx*push;b.speed.z-=dz*push;body.speed.x+=dx*push;body.speed.z+=dz*push;
+            }
             if (b.grounded||water) {b.speed.x+=-std::sin(e.heading)*speed*.5;b.speed.z+=std::cos(e.heading)*speed*.5;}
             if (b.bumped&&b.grounded&&speed>0) b.speed.y=.42;
             if (water) b.speed.y=std::min(b.speed.y+.1,.1);
             slide(b,.5625,!hostile);
             const double f=b.grounded?.546:.91;b.speed={b.speed.x*f,(b.speed.y-.08)*.98,b.speed.z*f};
-            if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0&&
+            if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&e.type!=Blaze&&flat<1.3&&std::abs(body.at.y-b.at.y)<2&&!e.cooldown&&health>0&&
                 clear({b.at.x,b.at.y+1.2,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
-                hurt(neutral?7:3,"mob attack");e.cooldown=20;
+                hurt(neutral||e.type==WitherSkeleton?7:3,"mob attack");e.cooldown=20;
                 body.speed={-dx/std::max(flat,.1)*-.4,.36,-dz/std::max(flat,.1)*-.4};
             }
             if (e.health<=0) switch (e.type) {
@@ -616,6 +667,9 @@ void Game::stepEntities() {
                 case Chicken:loot.push_back({b.at,{"chicken",1}});loot.push_back({b.at,{"feather",1}});break;
                 case Zombie:loot.push_back({b.at,{"rotten_flesh",1}});break;
                 case Spider:loot.push_back({b.at,{"string",2}});break;
+                case Blaze:if (random()%2) loot.push_back({b.at,{"blaze_rod",1}});break;
+                case Enderman:if (random()%2) loot.push_back({b.at,{"ender_pearl",1}});break;
+                case WitherSkeleton:loot.push_back({b.at,{"bone",1}});break;
                 case Skeleton:loot.push_back({b.at,{"bone",1}});loot.push_back({b.at,{"arrow",2}});break;
             }
         }
@@ -625,9 +679,86 @@ void Game::stepEntities() {
     for (auto& [at,stack]:loot) drop({at.x,at.y+.3,at.z},stack);
 }
 
+// Hovers about level with the player, comes within 16 blocks, also for three
+// seconds after losing sight of them, and throws three fireballs every eight seconds.
+// Drifts at a block a second in the air and walks at a little over two, like the game's.
+void Game::stepBlaze(Entity& e) {
+    auto& b=e.body;
+    const double dx=body.at.x-b.at.x,dy=body.at.y-b.at.y,dz=body.at.z-b.at.z,apart=std::hypot(dx,dy,dz);
+    if (e.age%100==1) e.rise=.5+(double(random()%1000)-double(random()%1000))/1000*6.9;
+    if (!b.grounded&&b.speed.y<0) b.speed.y*=.6;
+    const bool sees=apart<40&&health>0&&clear({b.at.x,b.at.y+1.5,b.at.z},{body.at.x,body.at.y+1.5,body.at.z});
+    if (sees) e.panic=60;
+    const double pace=b.grounded?blazeWalk:blazeDrift;
+    if (!sees&&!e.panic) {
+        e.fuse=0;if (e.age%60==0) e.heading=double(random()%628)/100;
+        if (e.age%180<60) {b.speed.x+=-std::sin(e.heading)*pace;b.speed.z+=std::cos(e.heading)*pace;}
+        return;
+    }
+    if (body.at.y+1.62>b.at.y+1.53+e.rise) b.speed.y+=(.3-b.speed.y)*.3;
+    if (apart<2||apart>16||!sees) {const double n=std::max(.1,std::hypot(dx,dz));b.speed.x+=dx/n*pace;b.speed.z+=dz/n*pace;}
+    if (e.cooldown||!sees||apart>16) return;
+    if (apart<2) {e.cooldown=20;if (!guarded(b.at)) hurt(6,"mob attack");return;}
+    if (++e.fuse==1) {e.cooldown=60;return;}
+    if (e.fuse>4) {e.fuse=0;e.cooldown=100;return;}
+    e.cooldown=6;
+    std::uniform_real_distribution<double> d(-1,1);const double wide=1.15*std::sqrt(std::sqrt(apart*apart))*.5;
+    V to{dx+d(random)*wide,body.at.y+.9-(b.at.y+1.4),dz+d(random)*wide};const double n=std::hypot(to.x,to.y,to.z);
+    auto& ball=spawn(SmallFireball,{b.at.x,b.at.y+1.4,b.at.z},1);
+    ball.body.width=ball.body.height=.31;ball.body.speed={to.x/n*.8,to.y/n*.8,to.z/n*.8};
+}
+void Game::stepFireball(Entity& ball) {
+    auto& b=ball.body;
+    if (ball.age>200) ball.health=0;
+    for (int part=0;part<4&&ball.health>0;++part) {
+        const BlockPos before=cellOf(b.at);
+        b.at.x+=b.speed.x/4;b.at.y+=b.speed.y/4;b.at.z+=b.speed.z/4;
+        const auto me=boxOf(body);
+        if (b.at.x>me.x0-.3&&b.at.x<me.x1+.3&&b.at.y>me.y0-.3&&b.at.y<me.y1+.3&&b.at.z>me.z0-.3&&b.at.z<me.z1+.3) {
+            ball.health=0;
+            if (guarded({b.at.x-b.speed.x*4,b.at.y,b.at.z-b.speed.z*4})) break;
+            if (!hurt(5,"fireball")) break;
+            burning=100;
+            body.speed={b.speed.x*.5,.36,b.speed.z*.5};
+        } else if (!collision(at(cellOf(b.at))).empty()) {
+            ball.health=0;
+            if (isAir(at(before))&&!collision(at({before.x,before.y-1,before.z})).empty()) put(before,"fire");
+        }
+    }
+    ball.location={float(b.at.x),float(b.at.y),float(b.at.z)};
+}
+// The Nether: who appears depends on the ground, and spawners make blazes.
+void Game::stepNether() {
+    if (tick%200==0) std::erase_if(entities,[&](auto& e){
+        return (e->type&0x800)&&e->type!=PlayerType&&std::hypot(e->body.at.x-body.at.x,e->body.at.y-body.at.y,e->body.at.z-body.at.z)>54;});
+    for (auto& s:spawners) {
+        if (std::hypot(s.at.x+.5-body.at.x,s.at.y+.5-body.at.y-(spawnersSeeEyes?1.62:0),s.at.z+.5-body.at.z)>16||at(s.at)!="mob_spawner"||--s.delay>0) continue;
+        s.delay=200+int(random()%600);
+        int around=0;for (auto& e:entities) around+=e->type==Blaze&&std::max({std::abs(e->body.at.x-s.at.x-.5),std::abs(e->body.at.y-s.at.y-.5),std::abs(e->body.at.z-s.at.z-.5)})<4.8;
+        for (int i=0;i<4&&around<6;++i) {
+            const BlockPos p{s.at.x+int(random()%9)-4,s.at.y+int(random()%3)-1,s.at.z+int(random()%9)-4};
+            if (isAir(at(p))&&isAir(at({p.x,p.y+1,p.z}))) {spawn(Blaze,{p.x+.5,double(p.y),p.z+.5},20);++around;}
+        }
+    }
+    if (tick%20) return;
+    int around=0;for (auto& e:entities) around+=(e->type&0x800)!=0&&e->type!=ItemType;
+    for (int tries=0;tries<6&&around<10;++tries) {
+        const double angle=double(random()%6283)/1000,away=24+double(random()%20);
+        BlockPos p{int(std::floor(body.at.x+std::cos(angle)*away)),int(body.at.y)-16+int(random()%40),int(std::floor(body.at.z+std::sin(angle)*away))};
+        for (int n=0;n<16&&collision(at({p.x,p.y-1,p.z})).empty();++n) --p.y;
+        const auto floor=at({p.x,p.y-1,p.z});
+        if (!isAir(at(p))||!isAir(at({p.x,p.y+1,p.z}))||collision(floor).empty()) continue;
+        const int roll=int(random()%100);
+        const int type=floor=="nether_brick"?roll<16?Blaze:roll<44?WitherSkeleton:roll<72?Skeleton:ZombiePigman:
+                       floor=="warped_nylium"?Enderman:roll<4?Enderman:ZombiePigman;
+        spawn(type,{p.x+.5,double(p.y),p.z+.5},type==Enderman?40:20);++around;
+    }
+}
+
 // Monsters appear in the dark: on the surface at night, below ground at any time.
 void Game::stepSpawns() {
     if (!monsters) return;
+    if (dimension==1) {stepNether();return;}
     if (tick%200==0) std::erase_if(entities,[&](auto& e){
         if (!(e->type&0x800)||(e->type&0xFFFF)==PlayerType) return false;
         const double away=std::hypot(e->body.at.x-body.at.x,e->body.at.y-body.at.y,e->body.at.z-body.at.z);
@@ -713,6 +844,7 @@ namespace levibatone::core {
 GameActions actions;
 std::uintptr_t supportedMinecraftBase() { return 1; }
 std::optional<int> hunger(sdk::Player*) { return game->hunger; }
+std::optional<float> health(sdk::Player*) { return game->healthKnown ? std::optional<float>(float(game->health)) : std::nullopt; }
 void diagnosticEvent(std::string_view, std::string_view message, std::uint64_t, std::uint64_t) noexcept {
     if (!game) return;
     game->log.push_back({game->tick, std::string(message)});

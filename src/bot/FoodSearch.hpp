@@ -68,6 +68,16 @@ inline bool huntSight(const World& world, const sdk::Vec3& eye, const sdk::Vec3&
 struct SearchStep {Goal goal;int heading=0;};
 // Counted like the player's yaw, in steps of 45 degrees: 0 is south, 2 is west.
 inline constexpr int kHeadings[8][2]={{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1},{1,0},{1,1}};
+// The one of them that leads there.
+inline int headingTo(const BlockPos& from,const BlockPos& to){
+ return int(std::lround(std::atan2(double(from.x-to.x),double(to.z-from.z))/(3.14159265358979/4)))&7;
+}
+// The n-th place to pass on widening squares around where a search began: as
+// much ground as straight on, and never far from the way back.
+inline BlockPos ringPlace(const BlockPos& center,int first,int n){
+ const int away=96+n/8*128,h=(first+n)&7;
+ return {center.x+kHeadings[h][0]*away,center.y,center.z+kHeadings[h][1]*away};
+}
 // The block that carries whoever walks in the open there, or nothing where that is unknown.
 inline std::optional<BlockPos> openGround(const World& world,int x,int z){
  for(int y=319;y>=-64;--y){
@@ -78,21 +88,39 @@ inline std::optional<BlockPos> openGround(const World& world,int x,int z){
  }
  return {};
 }
+// The floor of a cavern in that column closest to `y`, or nothing where there is none to stand on.
+inline std::optional<BlockPos> cavernFloor(const World& world,int x,int y,int z){
+ for(int d=0;d<=48;++d)for(const int at:{y+d,y-d}){
+  if(at<33||at>110||(d==0&&at!=y))continue;
+  const BlockPos p{x,at-1,z};
+  if(!world.canWalkOn(p)||terrain14::hazard(world,p))continue;
+  bool room=true;
+  for(int h=0;h<4&&room;++h)room=world.canWalkThrough({x,at+h,z})&&!terrain14::hazard(world,{x,at+h,z});
+  if(room)return p;
+ }
+ return {};
+}
 // Straight on as long as that leads over dry land to somewhere new, otherwise the smallest turn that does.
-inline SearchStep nextSearchStep(const World& world,const BlockPos& feet,int heading,const std::vector<BlockPos>& visited,bool surface){
+inline SearchStep nextSearchStep(const World& world,const BlockPos& feet,int heading,const std::vector<BlockPos>& visited,bool surface,
+                                 const std::vector<Pathfinder::Shun>& shun={}){
  SearchStep best;double bestScore=-1e9;
  for(const int turn:{0,1,-1,2,-2,3,-3,4}){
   const int h=(heading+turn)&7,reach=(surface?48:32)*(h%2?5:7)/7; // a diagonal counts double
   const BlockPos p{feet.x+kHeadings[h][0]*reach,feet.y,feet.z+kHeadings[h][1]*reach};
   if(std::abs(p.x)>29999000||std::abs(p.z)>29999000)continue;
-  double room=48;
-  for(const auto& old:visited)room=std::min(room,std::hypot(double(old.x-p.x),double(old.z-p.z)));
-  double score=std::min(room,28.)*4-std::abs(turn)*2;
+  double room=48;int again=-1;
+  for(const auto& old:visited){const double d=std::hypot(double(old.x-p.x),double(old.z-p.z));room=std::min(room,d);again+=d<8;}
+  double score=std::min(room,28.)*4-std::abs(turn)*2-std::max(0,again)*12; // Not the same failure over and over.
+  for(const auto& [at,radius,wall]:shun)score-=std::max(0.,radius+8-std::hypot(double(at.x-p.x),double(at.z-p.z)))*4;
   Goal goal{Goal::Type::NearXZ,p.x,p.y,p.z,4,{}};
   if(surface)if(const auto ground=openGround(world,p.x,p.z)){
    goal={Goal::Type::Near,p.x,ground->y+1,p.z,4,{}};
    const auto name=terrain14::name(world,*ground);
    score+=terrain14::hazard(world,*ground)?-40:name=="grass_block"?12:6;
+  }
+  if(!surface){ // Below a roof: from one cavern floor to the next, not through the rock.
+   if(const auto ground=cavernFloor(world,p.x,feet.y,p.z)){goal={Goal::Type::Near,p.x,ground->y+1,p.z,4,{}};score+=6;}
+   else score-=40;
   }
   if(score>bestScore){bestScore=score;best={goal,h};}
  }

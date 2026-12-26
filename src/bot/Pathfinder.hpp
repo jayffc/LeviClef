@@ -23,7 +23,8 @@ struct DigTools {
 
 // Goal types matching Baritone's GoalBlock / GoalXZ / GoalNear.
 struct Goal {
-    enum class Type { Block, XZ, Near, NearXZ, Land /* the nearest cell that is not deep water */, Any /* of `cells` */ };
+    enum class Type { Block, XZ, Near, NearXZ, Land /* the nearest cell that is not deep water */, Any /* of `cells` */,
+                      Away /* at least `radius` from there, whatever the height */ };
 
     Type type = Type::Block;
     int x = 0;
@@ -80,14 +81,24 @@ class Pathfinder {
 public:
     // Whether routes may cross deep water, and whether they may end in it.
     enum class Swim : std::uint8_t { Never, Cross, Float };
+    // Every step within `radius` costs `wall` on top, and up to 40 more in the middle.
+    struct Shun {
+        BlockPos at;
+        int radius = 0, wall = 0;
+        bool operator==(const Shun&) const = default;
+    };
     struct Budget {
         std::optional<BlockPos> avoidFirst;
         std::vector<std::pair<BlockPos,BlockPos>> avoidEdges;
         std::vector<BlockPos> protectedCells;
+        std::vector<Shun> shun; // places to keep away from where possible
+        double ledges = 0; // extra cost of a step beside a long way down
         std::function<bool(const BlockPos&)> keep; // blocks no route may dig; the same as long as the goal is
         bool allowShallowWater = false;
         Swim swim = Swim::Never;
         bool bridgeTerrain = false;
+        bool deepBridges = false; // also where a fall would hurt
+        int blocks = 64; // how many a route may place
         bool digTerrain = false; // opt-in per search, never for pickup
         DigTools tools;          // decide how long digging takes
         double greed = 1.0; // above 1, head for the goal sooner and accept a slightly longer route

@@ -23,13 +23,14 @@ public:
     static constexpr double kHidden = 3.0;          // digging is far slower than walking
     static constexpr std::size_t kMost = 12;        // places worth comparing
     static constexpr std::size_t kCubes = 24000;    // remembered at most
+    static constexpr int kAfar = 56, kSurface = 56; // how far to look along the ground, and from which height on
 
     static bool keeps(std::string_view name) {
         if (name.starts_with("minecraft:")) name.remove_prefix(10);
         return name.ends_with("_ore") || name == "ancient_debris" || name == "obsidian" || name == "wood_log" || v12::woodLog(name) || name == "food_block" || v12::foodBlock(name);
     }
 
-    void clear() { cubes.clear(); names.clear(); gone.clear(); order.clear(); next = 0; ready = false; }
+    void clear() { cubes.clear(); names.clear(); gone.clear(); order.clear(); afar.clear(); next = nextAfar = 0; ready = false; }
 
     // Ground that has not been sent yet looks like air all over, so a piece of nothing but air
     // only counts as known if there is something at the bottom of the world below it.
@@ -39,20 +40,26 @@ public:
     }
 
     // Looks at more of the ground, nearest first. True once all of it within `radius` is known.
+    // Then at what stands on the ground farther away: melons and trees are worth a walk.
     bool look(const World& world, const BlockPos& from, int radius, int milliseconds) {
         const BlockPos home{from.x >> 3, from.y >> 3, from.z >> 3};
         if (radius != reach || order.empty()) arrange(radius);
-        if (!ready || home != center) { center = home; next = 0; ready = true; gone.clear(); }
+        if (!ready || home != center) { center = home; next = nextAfar = 0; ready = true; gone.clear(); }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
         std::unordered_map<const void*, int> known;
-        for (; next < order.size(); ++next) {
-            const BlockPos c = at(order[next].cube);
-            if (c.y < -8 || c.y > 39 || cubes.contains(key(c)) || gone.contains(key(c))) continue;
-            if (std::chrono::steady_clock::now() >= deadline) return false;
-            std::vector<Find> found;
-            if (read(world, c, known, found)) cubes.emplace(key(c), std::move(found));
-            else gone.insert(key(c)); // Not loaded yet: another look from the next place.
-        }
+        const auto through = [&](const std::vector<Offset>& places, std::size_t& i) {
+            for (; i < places.size(); ++i) {
+                const BlockPos c = at(places[i].cube);
+                if (c.y < -8 || c.y > 39 || cubes.contains(key(c)) || gone.contains(key(c))) continue;
+                if (std::chrono::steady_clock::now() >= deadline) return false;
+                std::vector<Find> found;
+                if (read(world, c, known, found)) cubes.emplace(key(c), std::move(found));
+                else gone.insert(key(c)); // Not loaded yet: another look from the next place.
+            }
+            return true;
+        };
+        if (!through(order, next)) return false;
+        if (from.y >= kSurface) through(afar, nextAfar);
         if (cubes.size() > kCubes) std::erase_if(cubes, [&](const auto& e) {
             const BlockPos c = unkey(e.first);
             return std::max(std::abs(c.x - home.x), std::abs(c.z - home.z)) > 16;
@@ -134,14 +141,15 @@ private:
     BlockPos at(const BlockPos& offset) const { return {center.x + offset.x, center.y + offset.y, center.z + offset.z}; }
 
     void arrange(int radius) {
-        reach = radius; order.clear(); next = 0;
-        const int n = radius / kSide + 1;
+        reach = radius; order.clear(); afar.clear(); next = nextAfar = 0;
+        const int n = std::max(radius, kAfar) / kSide + 1;
         const auto gap = [](int d) { return d ? (std::abs(d) - 1) * kSide + 1 : 0; }; // Whatever corner of its cube the player is in.
         for (int x = -n; x <= n; ++x) for (int y = -n; y <= n; ++y) for (int z = -n; z <= n; ++z) {
             const double dx = gap(x), dy = gap(y), dz = gap(z), d = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (d <= radius) order.push_back({{x, y, z}, d});
+            else if (d <= kAfar && std::abs(y) <= 1) afar.push_back({{x, y, z}, d});
         }
-        std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+        for (auto* places : {&order, &afar}) std::stable_sort(places->begin(), places->end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
     }
     bool read(const World& world, const BlockPos& c, std::unordered_map<const void*, int>& known, std::vector<Find>& found) {
         const void* last = nullptr; int lastName = -1; bool uniform = true;
@@ -179,9 +187,9 @@ private:
     std::unordered_map<std::uint64_t, std::vector<Find>> cubes;
     std::unordered_set<std::uint64_t> gone; // not loaded when looked at from here
     std::vector<std::string> names;
-    std::vector<Offset> order;
+    std::vector<Offset> order, afar;
     BlockPos center{};
-    std::size_t next = 0;
+    std::size_t next = 0, nextAfar = 0;
     int reach = 0, hiddenFound = 0;
     bool ready = false;
 };

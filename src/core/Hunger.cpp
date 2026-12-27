@@ -1,5 +1,8 @@
 #include "Hunger.hpp"
-#include "AttributeWalk.hpp"
+#include "AttributeSearch.hpp"
+#include "Peek.hpp"
+#include "PlayerAttributes.hpp"
+#include "levibatone/sdk/input/MoveInput.hpp"
 
 #include <array>
 #include <cmath>
@@ -8,8 +11,12 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <sys/uio.h>
-#include <unistd.h>
+
+// The game finds a component by the name of its type, so this one has to be called
+// exactly like that, and out here.
+struct alignas(8) AttributesComponent { unsigned char list[levibatone::core::PlayerAttributes::kSize]; };
+static_assert(entt::type_hash<AttributesComponent>::value() == 0xfd3b0613);
+static_assert(entt::component_traits<AttributesComponent>::page_size == ENTT_PACKED_PAGE);
 
 namespace levibatone::core {
 
@@ -37,6 +44,7 @@ std::uintptr_t supportedMinecraftBase() {
 
 namespace {
 constexpr std::uintptr_t kFindAttribute = 0xfdabbfc, kHunger = 0x141d9e30, kCurrentValue = 0x101a9ad0;
+constexpr Peek peek;
 const void *hungerInstance(std::uintptr_t base, sdk::Player *player) {
     using Lookup = const void *(*)(sdk::Player*, const void*);
     return reinterpret_cast<Lookup>(base+kFindAttribute)(player,reinterpret_cast<const void*>(base+kHunger));
@@ -44,19 +52,31 @@ const void *hungerInstance(std::uintptr_t base, sdk::Player *player) {
 float currentValue(std::uintptr_t base, const void *instance) {
     return reinterpret_cast<float(*)(const void*)>(base+kCurrentValue)(instance);
 }
-// Through the kernel, which reports a bad address instead of crashing.
-bool peek(std::uintptr_t at, void *out, std::size_t bytes) {
-    iovec local{out,bytes}, remote{reinterpret_cast<void*>(at),bytes};
-    return process_vm_readv(getpid(),&local,1,&remote,1,0)==static_cast<ssize_t>(bytes);
+
+// The attributes of the player, reached the way on which its movement is steered.
+PlayerAttributes attributes;
+const char *missing = nullptr; // why there are none
+bool attach(sdk::Player *player, std::uintptr_t own) {
+    auto *context = static_cast<sdk::EntityContext*>(player->entityContext());
+    const auto &registry = context->registry();
+    const auto *storage = registry.storage<AttributesComponent>();
+    if (!storage) { missing = "none in the game"; return false; }
+    if (!storage->contains(context->mEntity)) { missing = "none of the player"; return false; }
+    const auto index = static_cast<std::size_t>(storage->index(context->mEntity));
+    const auto page = reinterpret_cast<std::uintptr_t>(storage->raw()[index/ENTT_PACKED_PAGE]);
+    missing = nullptr;
+    return attributes.attach(peek,page,index%ENTT_PACKED_PAGE,own);
 }
 }
 
 std::optional<int> hunger(sdk::Player *player) {
-    const auto base = supportedMinecraftBase();
-    if (!base || !player) return {};
-    const auto attr = hungerInstance(base,player);
-    if (!attr) return {};
-    const float value = currentValue(base,attr);
+    if (!player) return {};
+    float value = -1;
+    if (const auto base = supportedMinecraftBase()) {
+        if (const auto instance = hungerInstance(base,player)) value = currentValue(base,instance);
+    } else if (attach(player,0)) {
+        if (const auto read = attributes.read(peek,PlayerAttributes::kHunger)) value = read->value;
+    }
     if (!std::isfinite(value) || value<0 || value>20 || value!=std::floor(value)) return {};
     return static_cast<int>(value);
 }
@@ -90,42 +110,51 @@ int healthRefused = 0;
 bool plausible(float value) { return std::isfinite(value) && value>=0 && value<=1024; }
 }
 
-// The address of the health attribute is not known for this build. It is found
-// by its name: among the player's attributes, next to the hunger, or else among
-// the fixed objects of the library, for which the game itself is then asked.
-std::optional<float> health(sdk::Player *player) {
+namespace {
+// Without the list: the attribute is one of the fixed objects of the library, found
+// there by its name, and the game itself is asked for the player's value of it.
+std::optional<float> askForHealth(std::uintptr_t base, sdk::Player *player, std::uintptr_t known) {
     static const sdk::Player *failed = nullptr;
     static int retry = 0;
-    const auto base = supportedMinecraftBase();
-    if (!base || !player) return {};
-    const auto known = hungerInstance(base,player);
-    if (!known) return {};
-    const auto knownAt = reinterpret_cast<std::uintptr_t>(known);
     const auto ask = [&](std::uintptr_t attribute) -> std::optional<float> {
         using Lookup = const void *(*)(sdk::Player*, const void*);
         const auto instance = reinterpret_cast<Lookup>(base+kFindAttribute)(player,reinterpret_cast<const void*>(attribute));
-        if (!AttributeSearch::belongs(peek,reinterpret_cast<std::uintptr_t>(instance),attribute,knownAt,base+kHunger,library().whole)) return {};
+        if (!AttributeSearch::belongs(peek,reinterpret_cast<std::uintptr_t>(instance),attribute,known,base+kHunger,library().whole)) return {};
         const float value = currentValue(base,instance);
         return plausible(value) ? std::optional(value) : std::nullopt;
     };
     if (healthAttribute) return ask(healthAttribute);
     if (player!=failed || --retry<=0) {
-        if (const auto found = findAttribute(peek,knownAt,base+kHunger,"minecraft:player.hunger","minecraft:health"))
-            if (const float value = currentValue(base,reinterpret_cast<const void*>(*found)); plausible(value)) { healthWay = "list"; return value; }
         failed = player; retry = 200; healthRefused = 0;
         for (const auto attribute : healthSearch.found()) {
-            if (const auto value = ask(attribute)) { healthAttribute = attribute; healthWay = "name"; return value; }
+            if (const auto value = ask(attribute)) { healthAttribute = attribute; return value; }
             ++healthRefused;
         }
     }
-    if (!healthSearch.done() && healthSearch.step(peek,base+kHunger,"minecraft:player.hunger","minecraft:health",library().writable)) retry = 0;
+    if (!healthSearch.done() && healthSearch.step(peek,base+kHunger,PlayerAttributes::kHunger,PlayerAttributes::kHealth,library().writable)) retry = 0;
+    return {};
+}
+}
+
+// Out of the player's own list of attributes. The other two ways are for a game
+// that keeps the list elsewhere: beside the hunger, which the game itself finds,
+// and by the name of the attribute.
+std::optional<float> health(sdk::Player *player) {
     healthWay = nullptr;
+    if (!player) return {};
+    const auto base = supportedMinecraftBase();
+    const auto known = base ? reinterpret_cast<std::uintptr_t>(hungerInstance(base,player)) : 0;
+    if (attach(player,known)) if (const auto read = attributes.read(peek,PlayerAttributes::kHealth)) { healthWay = "list"; return read->value; }
+    if (!known) return {};
+    if (const auto read = attributes.beside(peek,known,PlayerAttributes::kHealth)) { healthWay = "beside the hunger"; return read->value; }
+    if (const auto value = askForHealth(base,player,known)) { healthWay = "name"; return value; }
     return {};
 }
 
 std::string healthSource() {
-    if (!supportedMinecraftBase()) return "other game build";
     if (healthWay) return healthWay;
-    return healthSearch.state()+", refused "+std::to_string(healthRefused);
+    std::string text = std::string("list: ")+(missing ? missing : attributes.state().c_str());
+    text += supportedMinecraftBase() ? "; name: "+healthSearch.state()+", refused "+std::to_string(healthRefused) : std::string("; other game build");
+    return text+(Peek::works() ? "" : "; slow reading");
 }
 }

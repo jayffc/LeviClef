@@ -97,6 +97,9 @@ void terrainTests(){
  }
  CHECK(!World::nameMatches("redstone_wire",v12::miningTarget("redstone")));
  CHECK(v12::miningDrop(v12::miningTarget("lapis"))=="lapis_lazuli");
+ for(auto word:{"melancia","melancias","melon","melons"})CHECK(v12::calledBy(word,true)=="melon_block"&&v12::calledBy(word,false)=="melon_slice");
+ CHECK(v12::calledBy("carv\u00e3o",true)=="coal_ore"&&v12::calledBy("ferro",false)=="iron_ingot"&&v12::calledBy("glass",true)=="glass"&&v12::calledBy("melon_stem",true)=="melon_stem");
+ CHECK(v12::requirement("mossy_cobblestone").minimum==1&&v12::requirement("stone_bricks").minimum==1&&v12::requirement("melon_block").minimum==0);
  CHECK(v12::requirement("orange_terracotta").kind=="pickaxe"&&v12::requirement("soul_sand").kind=="shovel");
  CHECK(!World::nameMatches("minecraft:stripped_spruce_log","spruce_log"));
  for(auto item:{"diamond","raw_iron","raw_copper","raw_gold"}){

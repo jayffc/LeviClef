@@ -122,6 +122,7 @@ private:
     v12::Requirement breakRequirement(const BlockPos&) const;
     bool beginTerrain14(sdk::Player*,const BlockPos&);
     bool clearV36Cover(sdk::Player*,const BlockPos&);
+    bool goToSeen(sdk::Player*);
     bool beginV16Explore(sdk::Player* player);
     void trackV36RouteProgress(const BlockPos& feet);
     void rememberV36Station(const BlockPos& position,const std::string& item);
@@ -644,14 +645,17 @@ private:
     bool tickBurrow(sdk::Player*);
     bool sheltered(sdk::Player*)const;             // nobody gets at the player in there
     // Provisions.
-    std::optional<BlockPos> knownFood(sdk::Player*,double within)const;
+    std::optional<BlockPos> knownFood(sdk::Player*,double within,const char* what="food_block")const;
+    int mealsToCarry(const std::string& goal)const; // as long as they only have to be picked up on the way
+    bool onOwnWay()const;                          // walking where the player sent it
+    std::optional<Goal> mOwnWay;
     void watchLarder(sdk::Player*);                // running only with something to eat in the bag
     bool betterMeal(sdk::Player*);                 // than the animals the bot is looking for
     bool tickLarder(sdk::Player*);                 // food first, for a task that brought none
     std::string currentTask()const;                // as a command
     bool fetchTool(sdk::Player*,int tier);std::string mErrandTask;
     std::string mAfterFood;                        // the task to go on with then
-    std::optional<BlockPos> mWorkedAt;bool mBackToWork=false; // where that was, and on the way there
+    std::optional<BlockPos> mWorkedAt;bool mBackToWork=false,mMelons=false; // where that was, and on the way there
     std::vector<std::string> backToWork(sdk::Player*);
     bool mNoBread=false,mWalking=false;            // the recipe did not work out; saving food
     bool starving(sdk::Player*);

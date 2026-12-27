@@ -27,6 +27,20 @@ inline int tier(const std::string& s,const std::string& kind) {
     return 0;
 }
 struct Requirement {std::string kind;int minimum;};
+// What players call things in Portuguese, or for short; as a block to dig, or as an item to have.
+inline std::string calledBy(std::string word,bool block){
+    struct Word {std::string_view name,block,item;};
+    static constexpr Word words[]{
+        {"melancia","melon_block","melon_slice"},{"melon","melon_block","melon_slice"},{"feno","hay_block","hay_block"},{"comida","food_block","food"},
+        {"madeira","wood_log","wood_log"},{"tronco","wood_log","wood_log"},{"arvore","wood_log","wood_log"},{"\u00e1rvore","wood_log","wood_log"},
+        {"pedra","stone","cobblestone"},{"pedregulho","cobblestone","cobblestone"},{"terra","dirt","dirt"},{"areia","sand","sand"},
+        {"cascalho","gravel","gravel"},{"argila","clay","clay_ball"},{"obsidiana","obsidian","obsidian"},
+        {"carvao","coal_ore","coal"},{"carv\u00e3o","coal_ore","coal"},{"ferro","iron_ore","iron_ingot"},{"ouro","gold_ore","gold_ingot"},{"cobre","copper_ore","copper_ingot"},
+        {"diamante","diamond_ore","diamond"},{"esmeralda","emerald_ore","emerald"}};
+    std::string one=word;if(one.size()>3&&one.ends_with('s'))one.pop_back();
+    for(const auto& w:words)if(word==w.name||one==w.name)return std::string(block?w.block:w.item);
+    return word;
+}
 inline std::string miningTarget(std::string block){
     block=normalize(std::move(block));
     // Commands name drops; tool requirements apply to their source blocks.
@@ -48,6 +62,9 @@ inline Requirement requirement(std::string block){
     if(block=="iron_ore"||block=="copper_ore"||block=="lapis_ore")return {"pickaxe",2};
     if(block=="granite"||block=="diorite"||block=="andesite"||block=="tuff"||block=="calcite"||block=="blackstone"||block=="basalt"||block=="smooth_basalt"||block=="end_stone"||
        block=="sandstone"||block=="red_sandstone"||block=="hardened_clay"||block.ends_with("_terracotta")||block=="dripstone_block"||block.ends_with("_nylium"))return {"pickaxe",1};
+    if(block=="mossy_cobblestone"||block=="sulfur"||block=="cinnabar"||block=="magma"||block=="bone_block"||block=="amethyst_block"||block=="budding_amethyst"||
+       block=="packed_ice"||block=="blue_ice"||block=="ice"||block.find("prismarine")!=block.npos||block.starts_with("quartz_")||block.starts_with("polished_")||
+       block.starts_with("purpur_")||block.starts_with("end_brick")||block.starts_with("end_stone_brick")||(block.ends_with("_bricks")&&!woodPlanks(block)))return {"pickaxe",1};
     if(block=="furnace"||block=="lit_furnace"||block.starts_with("nether_brick")||block.find("stone_brick")!=block.npos||block=="stonebrick"||block=="mob_spawner"||block=="iron_bars")return {"pickaxe",1};
     if(block=="crafting_table"||block=="melon_block")return {"axe",0};
     if(block=="hay_block")return {"hoe",0};
@@ -187,7 +204,7 @@ inline const std::map<std::string,Recipe>& recipes(){
 }
 inline std::string mineBlock(const std::string& s){
     if(s=="ancient_debris")return "ancient_debris";if(s=="obsidian")return "obsidian";if(s=="flint")return "gravel";if(s=="raw_iron")return "iron_ore";if(s=="raw_gold")return "gold_ore";if(s=="raw_copper")return "copper_ore";if(s=="diamond")return "diamond_ore";
-    if(s=="cobblestone")return "stone";if(s=="coal")return "coal_ore";if(s=="oak_log")return "oak_log";if(s=="wood_log")return "wood_log";return "";
+    if(s=="cobblestone")return "stone";if(s=="coal")return "coal_ore";if(s=="oak_log")return "oak_log";if(s=="wood_log")return "wood_log";if(s=="melon_slice")return "melon_block";return "";
 }
 // Inventory item expected from an ordinary survival mining target.
 inline std::string miningDrop(std::string block){

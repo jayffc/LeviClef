@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.41-dev**.
+This guide describes the experimental development branch through **1.6.42-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -155,6 +155,11 @@ not farm animals. Easy difficulty can still spawn hostile mobs.
 - It eats what is no loss first: rotten flesh while there are fewer than eight meals, then
   slices, apples, carrots and berries, then cooked food. Badly hurt it eats the best first.
   It does not touch golden apples.
+- Since 1.6.42-dev it takes **melons along before it is hungry**: with fewer than three meals in
+  the bag it turns aside for melons within 24 blocks, takes about four of them and goes on.
+  This works during `!mine`, `!explore`, `!farm`, `!supply` and the preparations (up to 16 meals
+  there, hay too), and during `!goto` for those within 14 blocks. It sees melons, hay and trees
+  on the ground up to 56 blocks away. `!mine melon;` or `!mine melancia;` goes for them at once.
 - It **walks instead of running** in the Overworld while it has fewer than three meals and
   the hunger bar is below nine of ten: from there on wounds do not heal.
   Running costs a point of hunger every 40 blocks, walking next to nothing. It still runs
@@ -516,10 +521,11 @@ to heal.
 **A skeleton can kill it as long as it has no armor**, so keep an eye on the health bar
 during the first half hour.
 
-Since 1.6.41-dev it says once after the start whether it can read the health: `Health is read
-from the game: 20 of 20`, or `Health cannot be read here (...)` after a minute. In the second case it goes by
-an estimate, counts a blow only with a monster near, and does not notice when you die.
-Please pass on the text in brackets then.
+Since 1.6.42-dev the bot takes the health from the player's own list of attributes in the
+game, the same place that the hearts are drawn from. It says so once after the start:
+`Health is read from the game: 20 of 20`. If it says `Health cannot be read here (...)` after a
+minute instead, it goes by an estimate, counts a blow only with a monster near, and does not
+notice when you die. Please pass on the text in brackets then.
 
 Since 1.6.34-dev the bot looks up its health in the game's list of attributes. `!status;`
 shows the number. If it says `not readable here`, the bot goes by an estimate: it

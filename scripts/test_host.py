@@ -15,8 +15,10 @@ SIMULATOR = ['tests/sim', 'tests/navigation_fakes', 'tests']
 TARGETS = {
  'nearby_actors': ['tests/nearby_actors_test.cpp'],
  'progression': ['tests/progression_test.cpp'],
- 'attribute_walk': ['tests/attribute_walk_test.cpp'],
+ 'attribute_search': ['tests/attribute_search_test.cpp'],
+ 'player_attributes': ['tests/player_attributes_test.cpp'],
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],
+ 'block_class': ['tests/block_class_test.cpp', 'tests/world_fixture.cpp', 'src/bot/Settings.cpp'],
  'placement': ['tests/placement_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
  'nether': ['tests/nether_test.cpp', 'tests/world_fixture.cpp', 'src/bot/World.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/Settings.cpp'],
  'navigation': ['tests/navigation_test.cpp', 'tests/world_fixture.cpp', 'src/bot/Executor.cpp', 'src/bot/Pathfinder.cpp', 'src/bot/World.cpp', 'src/bot/Settings.cpp'],
@@ -49,8 +51,13 @@ def main():
   targets['input_release']=['tests/input_release_test.cpp','src/core/AttackInput.cpp']
  else:
   print('Skipping JNI input test: JDK headers unavailable',flush=True)
+ # The library of the game's components comes with the Android build; without it that way is left out.
+ entt=next((Path(p) for p in (env.get('ENTT_INCLUDE',''),ROOT/'.cache/build-deps/entt/src') if p and (Path(p)/'entt/entt.hpp').is_file()),None)
+ if entt:targets['player_component']=['tests/player_component_test.cpp','src/core/Hunger.cpp']
+ else:print('Skipping the component test: EnTT is not here (ENTT_INCLUDE)',flush=True)
  headers={name:['-I'+str(ROOT/path) for path in HEADERS.get(name,[])] for name in targets}
  if 'input_release' in targets:headers['input_release']=['-I'+str(jni),'-I'+str(system_jni)]
+ if entt:headers['player_component']=['-I'+str(entt),'-DENTT_PACKED_PAGE=128','-DENTT_SPARSE_PAGE=2048']
  def compile_unit(source,includes,output):
   command=compiler+flags+includes+['-I'+str(ROOT/'tests/fakes'),'-I'+str(ROOT/'src'),'-I'+str(ROOT/'include')]
   command+=['-MMD','-c',str(ROOT/source),'-o',str(output)]

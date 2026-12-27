@@ -30,7 +30,7 @@ inline bool isFlat(std::string_view n) { // No collision, needs support.
     return isPlant(n) || ends(n, {"torch", "rail", "_button", "_pressure_plate"}) || any(n, {"redstone_wire", "lever"});
 }
 inline bool replaceable(std::string_view n) {
-    return isAir(n) || isLiquid(n) || any(n, {"short_grass", "tall_grass", "fern", "deadbush", "snow_layer", "fire", "vine"});
+    return isAir(n) || isLiquid(n) || any(n, {"short_grass", "tall_grass", "fern", "deadbush", "snow_layer", "fire", "vine", "melon_stem"});
 }
 inline bool falls(std::string_view n) { return any(n, {"sand", "red_sand", "gravel"}) || ends(n, {"concrete_powder"}); }
 inline bool climbable(std::string_view n) { return any(n, {"ladder", "vine"}); }

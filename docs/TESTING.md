@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.41-dev**.
+This document describes the experimental development branch through **1.6.42-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -614,6 +614,28 @@ Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, 
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
 
+## 1.6.42-dev health out of the player's own list, and melons on the way
+
+Report from a phone: the health was still guessed, and the bot walked past melons in a forest.
+
+The lookup of 1.6.34 took the list of attributes for a linked map. In 1.26.60 it is two plain
+arrays side by side, one with the numbers of the attributes and one with their values, and they
+are a component of the player (`AttributesComponent`, id `0xfd3b0613`). The bot already reaches
+another component of the player that way to steer it, and that works on the phone.
+
+| Fault | Correction | Test |
+|---|---|---|
+| The health was searched in a list that does not exist | Read from the component; a list counts only if the names of both the health and the hunger are in it | `player_attributes`, and `player_component` with the real component library and 700 other creatures |
+| One refused way of reading memory made everything fail | A second way, through a pipe, that also survives bad addresses | `player_attributes` |
+| Melons were only used at 8 of 20 hunger with nothing to eat | Taken along on the way while there are fewer than three meals in the bag | `takes_melons_along`, `takes_melons_along_while_supplying`, `turns_aside_for_melons_on_its_way`, `leaves_melons_alone_with_food_in_the_bag` |
+| Nothing beyond 24 blocks was seen | Melons, hay and trees on the ground are seen up to 56 blocks away, and it goes straight there | `sees_melons_from_afar` |
+| `!mine melon` also went for the stems, `!mine melancia` for nothing | Common Portuguese and short names | `knows_melons_by_name` |
+| Cocoa on jungle trunks counted as open; frames, wall corals, stems and the new red shrub as full blocks; lanterns, heads, candles and shelves as floor | Checked all 1,493 block names of the game | `finds_its_way_through_a_jungle`, `block_class` |
+
+Device check: after the start the message `Health is read from the game: N of 20` must come at
+once, with the same number as the hearts, also after a fall. Then walk into a jungle or next to
+melons with nothing to eat in the bag and start `!mine oak_log 8;`.
+
 ## 1.6.41-dev health that is read, or at least not made up
 
 Report from a phone: with full hearts the bot kept saying `Badly hurt`. The lookup by name in
@@ -625,7 +647,7 @@ counted as a blow of five points. Fifteen seconds of jumping before `!goto` rebu
 |---|---|---|
 | A jump, or a step onto snow, counted as a blow | A blow needs a monster near that could have dealt it, and the lift of a jump never counts | `jumping_is_no_wound`, `blows_count_without_the_health` |
 | While hungry the estimate never went down | It fades within 20 seconds a point | same |
-| Only one way to the real health | The attribute is also searched for by name among the fixed objects of the game library, and the game itself is asked for its value | `attribute_walk` unit test |
+| Only one way to the real health | The attribute is also searched for by name among the fixed objects of the game library, and the game itself is asked for its value | `attribute_search` unit test |
 | Nothing told which of the two it was | One message after the start, and the details in `!status;` | none |
 
 Device check: start a world and read the message about the health. `Health is read from the
@@ -842,7 +864,7 @@ average. In the other six the player is killed before it has armor. The portal:
 | --- | --- | --- |
 | Rods were hunted only where a blaze happened to be in sight | Looks for the fortress in rings, recognizes its bricks, digs in and bridges chasms | `nether_finds_fortress`, `nether_bridge`, unit tests |
 | Stood in the open among blazes | Builds a small shelter near the spawner, runs from too many, leaves fire at once | `nether_ten_rods`, `leaves_fire`, unit tests |
-| Went on fighting when badly hurt | Reads the health, or estimates it, and recovers behind walls | `nether_recovers_behind_walls`, `nether_health_unknown`, `attribute_walk` unit tests |
+| Went on fighting when badly hurt | Reads the health, or estimates it, and recovers behind walls | `nether_recovers_behind_walls`, `nether_health_unknown`, `attribute_search` unit tests |
 | Did not find the way back | Remembers its way from the portal and takes it back, `returnoverworld` as well | `nether_bridge`, unit tests |
 | Waited forever when hurt and without food | Goes home for food first | `nether_starving` |
 | An animal in front of the table or furnace got the touch meant for it, until the recipe failed | Touches another spot of it, over the animal's head first | `craft_with_a_sheep_in_between` |

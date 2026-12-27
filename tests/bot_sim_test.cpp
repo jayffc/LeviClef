@@ -1276,6 +1276,53 @@ SCENARIO(gets_food_in_the_middle_of_a_long_task) {
     g.command("mine oak_log 8"); CHECK(g.run(200, [&] { return g.count("oak_log") >= 8; }));
     CHECK(g.said("food first, then on with")); CHECK(g.hunger >= 12); unharmed(g);
 }
+SCENARIO(takes_melons_along) { // Before there is need of them: not hungry, but nothing in the bag.
+    for (int x = 8; x < 12; ++x) g.put({x, 64, 9}, "melon_block");
+    for (int x = 34; x < 42; ++x) g.put({x, 64, -6}, "oak_log");
+    g.command("mine oak_log 8"); CHECK(g.run(150, [&] { return g.count("oak_log") >= 8; }));
+    CHECK(g.said("then on with mine oak_log")); CHECK(g.count("melon_slice") >= 12); unharmed(g);
+}
+SCENARIO(leaves_melons_alone_with_food_in_the_bag) {
+    for (int x = 8; x < 12; ++x) g.put({x, 64, 9}, "melon_block");
+    for (int x = 14; x < 22; ++x) g.put({x, 64, -6}, "oak_log");
+    g.give("cooked_beef", 4); g.command("mine oak_log 8"); CHECK(g.run(60, [&] { return g.count("oak_log") >= 8; }));
+    CHECK(!g.said("Melons grow here")); CHECK(g.count("melon_slice") == 0); unharmed(g);
+}
+SCENARIO(takes_melons_along_while_supplying) {
+    for (int x = 6; x < 9; ++x) g.fill({x * 2, 64, -5}, {x * 2, 68, -5}, "jungle_log");
+    for (int x = 20; x < 24; ++x) g.put({x, 64, 4}, "melon_block");
+    g.command("supply stone_pickaxe 1"); CHECK(g.run(200, [&] { return g.count("stone_pickaxe") >= 1; }));
+    CHECK(g.said("Taking along what grows here: melon_block")); CHECK(g.count("melon_slice") >= 12); unharmed(g);
+}
+SCENARIO(sees_melons_from_afar) {
+    for (int x = 42; x < 46; ++x) g.put({x, 64, 10}, "melon_block");
+    g.give("wooden_sword"); g.command("supply food 4"); CHECK(g.run(30, [&] { return g.count("melon_slice") >= 12; })); CHECK(g.said("Seen before: melon_block")); unharmed(g);
+}
+SCENARIO(knows_melons_by_name) {
+    g.put({9, 64, 3}, "melon_stem"); g.put({12, 64, 3}, "melon_block"); g.put({12, 64, 6}, "melon_block");
+    g.command("mine melancia 6"); CHECK(g.run(40, [&] { return g.count("melon_slice") >= 6; })); CHECK(g.at({9, 64, 3}) == "melon_stem"); unharmed(g);
+}
+SCENARIO(turns_aside_for_melons_on_its_way) {
+    for (int x = 50; x < 54; ++x) g.put({x, 64, 8}, "melon_block");
+    g.hunger = 13; g.saturation = 0; g.command("goto 120 64 0"); CHECK(g.run(90, [&] { return g.feet().x >= 118 && Bot::get().mode() == Bot::Mode::Idle; }));
+    CHECK(g.said("then on with goto 120 64 0")); CHECK(g.hunger >= 14); CHECK(g.count("melon_slice") >= 6); unharmed(g);
+}
+SCENARIO(finds_its_way_through_a_jungle) { // Trunks with cocoa, bushes of leaves, hanging vines, and melons at the far end.
+    unsigned luck = 7; const auto roll = [&](unsigned n) { luck = luck * 1103515245u + 12345u; return (luck >> 16) % n; };
+    for (int x = 5; x < 62; ++x) for (int z = -16; z <= 16; ++z) {
+        g.put({x, 74, z}, "jungle_leaves");
+        switch (roll(11)) {
+        case 0: g.fill({x, 64, z}, {x, 73, z}, "jungle_log"); if (roll(2)) { g.put({x + 1, 64 + int(roll(3)), z}, "cocoa"); g.put({x, 65, z + 1}, "cocoa"); } break;
+        case 1: g.put({x, 64, z}, "jungle_leaves"); if (roll(2)) g.put({x, 65, z}, "jungle_leaves"); break;
+        case 2: g.fill({x, 64 + int(roll(3)), z}, {x, 73, z}, "vine"); break;
+        case 3: g.put({x, 64, z}, "fern"); break;
+        case 4: g.fill({x, 64, z}, {x, 68, z}, "bamboo"); break;
+        default: break;
+        }
+    }
+    for (const BlockPos p : {BlockPos{56, 64, 3}, {57, 64, 5}, {58, 64, 2}, {55, 64, 6}}) { g.put(p, "melon_block"); g.put({p.x, 65, p.z}, "air"); }
+    g.command("mine melon_block 9"); CHECK(g.run(150, [&] { return g.count("melon_slice") >= 9; })); unharmed(g);
+}
 SCENARIO(digs_in_to_recover) { // In the open, in the middle of the night.
     g.give("iron_sword"); g.give("stone_pickaxe"); g.give("stone_shovel"); g.give("cobblestone", 8); g.give("cooked_beef", 8);
     g.health = 8; g.hunger = 14; g.command("goto 60 64 0"); CHECK(g.run(20, [&] { return g.said("Sheltered; recovering"); }));

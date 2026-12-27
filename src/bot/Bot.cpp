@@ -748,7 +748,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
            !mV13Live||!mV12AutoTool)return {"Supply requires idle bot, live inventory and autotool; stop existing goal first"};
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
-        mAfterFood.clear();mBackToWork=false;mFoodHad=-1;mWornSeen=false;mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=mBeat=false;mRescue={};mFall={};
+        mAfterFood.clear();mBackToWork=false;mFoodHad=-1;mWornSeen=false;mSupplySession.start(v12::calledBy(v12::normalize(toLower(args[1])),false),n,256);mOnward=mBeat=false;mRescue={};mFall={};
         return {"Supply goal queued: "+mSupplySession.goal+"; close panel to plan from live terrain"};
     }
     if(command=="get"||command=="craftplan"){
@@ -809,7 +809,8 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         int count = 0;
         if (args.size() == 3 && (!parseInteger(args[2],count) || count < 0 || count > 1000000))
             return {"invalid count (use an integer 0-1000000)"};
-        if(mV12AutoTool){auto req=v12::requirement(toLower(args[1]));
+        const auto wanted=v12::miningTarget(v12::calledBy(v12::normalize(toLower(args[1])),true));
+        if(mV12AutoTool){auto req=v12::requirement(wanted);
             if(req.minimum>0&&v12::choose(mV12Hotbar,req)<0&&
                (!mV13Live||v12::availableTier(mV12Hotbar,mV13Inventory.stock,req.kind)<req.minimum))return {"V12 missing suitable declared "+req.kind+"; try craftplan"};}
         beginMovementTask();
@@ -817,7 +818,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mPendingPath.reset();
         mComputing = false;
         mMode = Mode::Mine;
-        mMineTarget = v12::miningTarget(toLower(args[1]));
+        mMineTarget = wanted;
         mV13Drop.clear();mMiningLogDrop.clear();mV13DropBaseline=-1;
         if(mV13Live){
             mV13Drop=v12::miningDrop(mMineTarget);
@@ -845,7 +846,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mComputing = false;
         mScanComputing = false;
         mMode = Mode::GotoBlock;
-        mMineTarget = toLower(args[1]);
+        mMineTarget = v12::calledBy(v12::normalize(toLower(args[1])),true);
         mMineScanCooldown = 0;
         mGoal.reset();
         mBlacklist.clear();
@@ -1020,6 +1021,20 @@ void Bot::adoptPendingPath() {
     }
 }
 
+// Nothing around here, but some was seen from farther away, or on the way here: straight to it.
+// Every place is gone to once.
+bool Bot::goToSeen(sdk::Player* player){
+    if(!player||mMode!=Mode::Mine||mBackToWork||!OreMap::keeps(mMineTarget)||!Settings::get().getBool("exploreForBlocks",true))return false;
+    const auto feet=standingBlock(player);const double near=oreRadius();
+    const auto seen=mOres.recall(World::get(),feet,mMineTarget,64.,[&](const BlockPos& p){
+        return distSq(p,feet)<near*near||blacklisted(p)||std::any_of(mV16Visited.begin(),mV16Visited.end(),[&](const BlockPos& v){return distSq(v,p)<100;});});
+    if(!seen)return false;
+    mV16Visited.push_back(*seen);
+    mV16Explore=true;mGoal=Goal{Goal::Type::Near,seen->x,seen->y,seen->z,4,{}};mRouteFailures=0;mV14RouteBlocks=0;mV16PathDelay=0;mV16AvoidStart.reset();mV16AvoidDest.reset();
+    mExecutor.reset(player);mScanState.reset();mPendingScan.reset();
+    log("Seen before: "+std::string(terrain14::name(World::get(),*seen))+" at "+std::to_string(seen->x)+" "+std::to_string(seen->y)+" "+std::to_string(seen->z));
+    return true;
+}
 bool Bot::beginV16Explore(sdk::Player* player){
     if(!player || mMode!=Mode::Mine || !Settings::get().getBool("exploreForBlocks",true) || !Settings::get().getBool("v16Explore",true))return false;
     if(mExploreTries>=std::clamp(Settings::get().getInt("v16ExploreLimit",12),1,32))return false;
@@ -1350,7 +1365,9 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
     if (pending->matches.empty()) {
         if (mMode == Mode::Mine) {
             log("V16 no eligible match: checked "+std::to_string(pending->checked)+" r="+std::to_string(pending->radius));
+            if(goToSeen(player))return;
             if(mMineTarget=="food_block"&&!mV19Supply.empty()&&player){log("That was all there is to eat here");replanSupply(player);return;}
+            if(mBackToWork&&v12::foodBlock(mMineTarget)&&mV19Supply.empty()){log("That was all there is to eat here");stop();return;}
             if(mMineTarget=="obsidian"&&mV19Supply.empty()&&mV13Live&&player&&player->dimension()&&player->dimension()->id()==0){
                 const int all=std::min(64,v12::quantity(mV13Inventory.stock,"obsidian")+std::max(1,mMineRemaining));
                 stop();log("No obsidian around here; making it from lava and water");queueCommand("supply obsidian "+std::to_string(all));return;
@@ -2122,10 +2139,18 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     const bool existingFrame=item=="end_prep"&&reusableOverworldFrame(player,stock,mPortalBookmarks[0]);
     if(mNoBread){stock.erase("wheat");stock.erase("hay_block");}
     auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld,existingFrame,mSupplySession.frugal,mSupplySession.endOpen);
-    if(player&&step.action=="hunt"&&step.item=="raw_food"&&dimension==0&&!mFoodPause)if(const auto at=knownFood(player,28.)){
-        const int had=v12::quantity(stock,"food_block");
-        if(had==mFoodHad)mFoodPause=2400; // The last one came to nothing.
-        else{mFoodHad=had;step={"mine","food_block",terrain14::name(World::get(),*at)=="hay_block"?std::max(1,(step.count+2)/3):std::clamp(step.count*3,3,48),""};}
+    // What stands around and only has to be broken comes before any hunt, and is taken along
+    // before there is need of it, whenever the next step leads away from here anyway.
+    if(const bool hunting=step.action=="hunt"&&step.item=="raw_food";player&&dimension==0&&!mFoodPause&&(hunting||step.action=="mine"||step.action=="hunt"||step.action=="portal")){
+        const int meals=v12::quantity(stock,"cooked_food")+v12::quantity(stock,"hay_block")*3,missing=hunting?step.count:mealsToCarry(item)-meals;
+        if(missing>0)if(const auto at=knownFood(player,hunting?48.:28.,hunting||mealsToCarry(item)>6?"food_block":"melon_block")){
+            const int had=v12::quantity(stock,"food_block");
+            if(had==mFoodHad)mFoodPause=2400; // The last one came to nothing.
+            else{
+                mFoodHad=had;step={"mine","food_block",terrain14::name(World::get(),*at)=="hay_block"?std::max(1,(missing+2)/3):std::clamp(missing*3,3,48),""};
+                if(!hunting)log("Taking along what grows here: "+std::string(terrain14::name(World::get(),*at)));
+            }
+        }
     }
     // Nine in ten pieces of gravel hold no flint: by hand that takes for ever.
     if(step.action=="mine"&&step.item=="gravel"&&step.count>=3&&dimension==0&&v12::availableTier(mV12Hotbar,stock,"shovel")<1)step=v12::next(stock,mV12Hotbar,"stone_shovel",1);
@@ -3647,9 +3672,16 @@ bool Bot::tickBurrow(sdk::Player* player){
 }
 
 // The closest thing to eat that only has to be broken, of all that was seen on the way.
-std::optional<BlockPos> Bot::knownFood(sdk::Player* player,double within)const{
+std::optional<BlockPos> Bot::knownFood(sdk::Player* player,double within,const char* what)const{
     if(!player||!Settings::get().getBool("allowBreak",true))return {};
-    return mOres.recall(World::get(),standingBlock(player),"food_block",within,[&](const BlockPos& p){return blacklisted(p);});
+    return mOres.recall(World::get(),standingBlock(player),what,within,[&](const BlockPos& p){return blacklisted(p);});
+}
+int Bot::mealsToCarry(const std::string& goal)const{
+    if(!Settings::get().getBool("saveFood",true)||goal=="food")return 0; // That one counts for itself.
+    return mBeat||goal.ends_with("_prep")?16:6;
+}
+bool Bot::onOwnWay()const{
+    return mMode==Mode::Goto&&mGoal&&mOwnWay&&mSupplySession.goal.empty()&&!mBackToWork&&!mBeat&&mGoal->type==mOwnWay->type&&mGoal->x==mOwnWay->x&&mGoal->y==mOwnWay->y&&mGoal->z==mOwnWay->z;
 }
 // Running takes a point of hunger every forty blocks, walking next to nothing. Whoever
 // runs without provisions eats up every animal it finds and never has any to spare.
@@ -3670,7 +3702,7 @@ bool Bot::betterMeal(sdk::Player* player){
     std::string why;
     if(const int raw=v12::quantity(stock,"raw_food");hunger&&!v12::quantity(stock,"cooked_food")&&raw>0&&!huntDrop(player)&&
        (*hunger<=6||(raw>1&&(*hunger<=10||healthLost(player)>=6))))why="Hungry; cooking what there is before hunting on";
-    else if(!mFoodPause)if(const auto at=knownFood(player,28.)){
+    else if(!mFoodPause)if(const auto at=knownFood(player,48.)){
         const auto prey=findPrey(player,huntProfile(player));
         if(!prey||prey->flat>std::hypot(at->x+.5f-me.x,at->z+.5f-me.z))why="Something to eat grows here: "+std::string(terrain14::name(World::get(),*at));
     }
@@ -3690,6 +3722,7 @@ std::vector<std::string> Bot::backToWork(sdk::Player* player){
 }
 std::string Bot::currentTask()const{
     if(mMode==Mode::Mine)return "mine "+mMineTarget+(mMineRemaining>0?" "+std::to_string(mMineRemaining):std::string{});
+    if(onOwnWay())return "goto "+std::to_string(mGoal->x)+(mGoal->type==Goal::Type::XZ?std::string{}:" "+std::to_string(mGoal->y))+" "+std::to_string(mGoal->z);
     return mMode==Mode::Farm?"farm":mMode==Mode::Explore?"explore":std::string{};
 }
 // The pickaxe wore out in the middle of a plain task: another one, then on with it.
@@ -3703,14 +3736,29 @@ bool Bot::fetchTool(sdk::Player* player,int tier){
     mAfterFood=task;mWorkedAt=place;return true;
 }
 bool Bot::tickLarder(sdk::Player* player){
-    if(mBackToWork&&mMode==Mode::Idle&&core::attack::gameplay()){mWorkedAt.reset();for(const auto& message:backToWork(player))log(message);return true;}
-    if(mTicks%40||mLarderPause||!mV13Live||!mSupplySession.goal.empty()||mV20Wait||mBeat||!mAfterFood.empty()||(mMode!=Mode::Mine&&mMode!=Mode::Farm&&mMode!=Mode::Explore)||
+    if(mBackToWork&&mMode==Mode::Idle&&core::attack::gameplay()){if(!mMelons)mWorkedAt.reset();mMelons=false;for(const auto& message:backToWork(player))log(message);return true;}
+    const bool session=!mSupplySession.goal.empty(),passing=onOwnWay();
+    if(mTicks%40||!mV13Live||mV20Wait||(session?mSupplySession.paused||mMode!=Mode::Mine:mBeat||!mAfterFood.empty()||(mMode!=Mode::Mine&&mMode!=Mode::Farm&&mMode!=Mode::Explore&&!passing))||
        mPickup||mDirectBreakTarget||mV21Combat||mV21Place||mV12Slot||!mInventoryRequired.empty()||mFort||mBurrow||mFlight||inDeepWater(player)||!core::attack::gameplay()||
        !player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("saveFood",true))return false;
-    const auto hunger=core::hunger(player);if(!hunger||*hunger>8)return false;
-    std::string error;if(!refreshV13(player,error)||v12::quantity(mV13Inventory.stock,"cooked_food")>0||
-       !v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,true).item.empty())return false;
+    const auto hunger=core::hunger(player);if(!hunger)return false;
+    const auto& stock=mV13Inventory.stock;std::string error;
     const auto task=currentTask();const auto place=standingBlock(player);
+    // Melons on the way: a few of them are as good as a hunt and cost no more than the steps there.
+    const int enough=session?mealsToCarry(mSupplySession.goal):6;
+    const auto few=[&]{return (v12::quantity(stock,"cooked_food")+(session?v12::quantity(stock,"hay_block")*3:0))*2<enough;};
+    const bool starving=!session&&*hunger<=8&&!mLarderPause;
+    if(!mFoodPause&&!starving&&few()&&!v12::foodBlock(mMineTarget)&&mMineTarget!="food_block"&&(!passing||*hunger<=17))
+        if(knownFood(player,passing?14.:24.,enough>6?"food_block":"melon_block")&&refreshV13(player,error)&&few()){
+            if(session){const int steps=mV19SupplyBatches;stop();mSupplySession.progress(steps);log("Something to eat grows here");return true;}
+            if(task.empty())return false;
+            const int slices=std::max(3,(enough-v12::quantity(stock,"cooked_food"))*3);
+            stop();mFoodPause=1200;log("Melons grow here; taking some along, then on with "+task);
+            mV13CommandPlayer=player;for(auto& message:executeCommand("mine melon_block "+std::to_string(slices)))log(message);mV13CommandPlayer=nullptr;
+            if(mMode!=Mode::Mine){queueCommand(task);return true;}
+            mAfterFood=task;mBackToWork=mMelons=true;mWorkedAt.reset();if(!passing)mWorkedAt=place;return true;
+        }
+    if(!starving||!refreshV13(player,error)||v12::quantity(stock,"cooked_food")>0||!v12::chooseMeal(stock,mV12Hotbar,*hunger,true,true).item.empty()||task.empty())return false;
     stop();log("Hungry and nothing left to eat; food first, then on with "+task);
     mV13CommandPlayer=player;for(auto& message:executeCommand("supply food 6"))log(message);mV13CommandPlayer=nullptr;
     if(mSupplySession.goal.empty()){mLarderPause=12000;queueCommand(task);}else{mAfterFood=task;mWorkedAt=place;}
@@ -7417,7 +7465,7 @@ void Bot::tickImpl(sdk::Player *player) {
         { std::lock_guard lock(mCommandMutex); commands.swap(mCommands); }
         mV13CommandPlayer=player;
         for (const auto &cmd : commands) {
-            try { for (auto &msg : executeCommand(cmd)) log(msg); }
+            try { for (auto &msg : executeCommand(cmd)) log(msg); if(cmd.starts_with("goto")&&mMode==Mode::Goto)mOwnWay=mGoal; }
             catch (const std::exception &e) { stop(); log(std::string("V11 command error: ")+e.what()); }
             catch (...) { stop(); log("V11 command failed"); }
         }
@@ -7627,7 +7675,7 @@ void Bot::tickImpl(sdk::Player *player) {
     adoptPendingPath();
 
     const BlockPos feet = standingBlock(player);
-    if (mMode == Mode::Mine || mMode == Mode::Goto || mMode == Mode::Explore) mOres.look(World::get(), feet, oreRadius(), 2);
+    if (mMode != Mode::Idle || mV20Wait || !mSupplySession.goal.empty()) mOres.look(World::get(), feet, oreRadius(), 2);
     if (mDebugRequested) {
         mDebugRequested = false;
         const auto raw = player->position();

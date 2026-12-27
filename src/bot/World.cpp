@@ -48,7 +48,7 @@ World::Class classifyName(std::string_view name) {
     if (name == "structure_void" || name == "light" || name.starts_with("light_block")) return World::Class::Passable;
 
     if (isOneOf(name, {"fire", "soul_fire", "cactus", "sweet_berry_bush", "wither_rose",
-                       "pointed_dripstone", "magma", "powder_snow", "campfire", "soul_campfire"})) {
+                       "pointed_dripstone", "sulfur_spike", "icicle", "magma", "powder_snow", "campfire", "soul_campfire"})) {
         return World::Class::Dangerous;
     }
 
@@ -58,7 +58,12 @@ World::Class classifyName(std::string_view name) {
     // have no collision but hold the player for many seconds.
     if (isOneOf(name, {"web", "cobweb", "flower_pot", "cake", "turtle_egg", "sniffer_egg", "chain",
                        "iron_chain", "lightning_rod", "end_rod", "azalea", "flowering_azalea",
-                       "bamboo", "reeds"}) || hasSuffix(name, {"_door"})) {
+                       "bamboo", "reeds", "cocoa", "big_dripleaf", "lantern", "soul_lantern", "candle", "candle_cake",
+                       "skull", "head", "brewing_stand", "bell", "grindstone", "conduit", "chorus_plant", "chorus_flower",
+                       "dragon_egg", "decorated_pot", "heavy_core", "shelf_mushroom", "small_amethyst_bud", "medium_amethyst_bud",
+                       "large_amethyst_bud"}) || name.starts_with("amethyst_cluster") ||
+        hasSuffix(name, {"_door", "_skull", "_head", "copper_lantern", "copper_bars", "copper_chain", "copper_golem_statue",
+                         "_lightning_rod", "_candle", "_candle_cake", "_shelf"})) {
         return World::Class::Obstacle;
     }
 
@@ -81,13 +86,11 @@ World::Class classifyName(std::string_view name) {
                        "tripwire", "tripwire_hook", "string", "snow_layer", "rail",
                        "powered_rail", "detector_rail", "activator_rail", "wheat", "carrots",
                        "potatoes", "beetroot", "beetroots", "nether_wart", "scaffolding", "sculk_vein",
-                       "moss_carpet", "pale_moss_carpet", "big_dripleaf", "small_dripleaf",
+                       "moss_carpet", "pale_moss_carpet", "small_dripleaf",
                        "hanging_roots", "spore_blossom", "lily_pad",
-                       "pitcher_plant", "pitcher_crop", "torchflower_crop", "frogspawn",
-                       "sea_pickle", "skull",
-                       "head", "sign", "wall_sign", "banner", "wall_banner", "amethyst_cluster",
-                       "amethyst_cluster_large", "amethyst_cluster_medium", "amethyst_cluster_small",
-                       "cave_vines", "cave_vines_plant", "glow_berries", "cocoa",
+                       "pitcher_plant", "pitcher_crop", "torchflower_crop", "frogspawn", "frog_spawn",
+                       "sea_pickle", "sign", "wall_sign", "banner", "wall_banner", "frame", "glow_frame",
+                       "cave_vines", "cave_vines_plant", "glow_berries",
                        "waterlily", "trip_wire", "unpowered_repeater", "powered_repeater",
                        "unpowered_comparator", "powered_comparator", "golden_rail",
                        "unlit_redstone_torch", "cave_vines_body_with_berries",
@@ -95,10 +98,10 @@ World::Class classifyName(std::string_view name) {
         return World::Class::Passable;
     }
 
-    if (hasSuffix(name, {"_torch", "_rail", "_sapling", "_coral_fan", "_coral", "_sign",
+    if (hasSuffix(name, {"_torch", "_rail", "_sapling", "_coral_fan", "_coral_wall_fan", "_coral", "_sign",
                          "_banner", "_button", "_pressure_plate", "_carpet", "_doors", "_door",
-                         "_trapdoor", "_fence_gate", "_bed", "_candle", "_candle_cake",
-                         "_stairs"})) {
+                         "_trapdoor", "_fence_gate", "_bed",
+                         "_stairs"}) || name.starts_with("colored_torch_")) {
         // Stairs, slabs, trapdoors, doors and fences all have partial collision;
         // they are solids for pathing purposes but harmless to break.
         if (hasSuffix(name, {"_stairs", "_slab", "_trapdoor", "_door", "_fence_gate", "_bed"})) {

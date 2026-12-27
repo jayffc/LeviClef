@@ -65,8 +65,10 @@ inline int choose(const Hotbar& slots,Requirement r) {
     for(int i=0;i<9;++i){int t=tier(slots[i],r.kind); if(t>0&&t>=r.minimum&&t>score){best=i+1;score=t;}}
     return best;
 }
+// Filling and ready to eat.
 inline bool cookedMeat(std::string_view id){
-    return id=="cooked_beef"||id=="cooked_porkchop"||id=="cooked_mutton"||id=="cooked_chicken";
+    return id=="cooked_beef"||id=="cooked_porkchop"||id=="cooked_mutton"||id=="cooked_chicken"||id=="cooked_rabbit"||
+           id=="cooked_cod"||id=="cooked_salmon"||id=="bread"||id=="baked_potato"||id=="golden_carrot";
 }
 inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
@@ -74,19 +76,24 @@ inline bool rawMeat(std::string_view id){
 using Stock=std::map<std::string,int>;
 // Without wasting any of it, or to heal: health only returns with 18 of 20 or more.
 inline bool usableCookedFood(std::string_view id,int hunger,bool healing=false){
-    return cookedMeat(id)&&hunger>=0&&hunger<=(healing?17:id=="cooked_chicken"||id=="cooked_mutton"?14:12);
+    return cookedMeat(id)&&hunger>=0&&hunger<=(healing?17:id=="cooked_beef"||id=="cooked_porkchop"?12:14);
 }
+// Better than starving, or than a bad wound that does not heal. Raw chicken makes ill.
+inline bool rawMeal(std::string_view id,int hunger,bool hurt){
+    return (id=="beef"||id=="porkchop"||id=="mutton")&&hunger>=0&&hunger<=(hurt?17:6);
+}
+inline int quantity(const Stock& s,const std::string& item);
 struct MealChoice { std::string item; int slot=0; };
-inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer,bool healing=false){
-    for(int i=0;i<static_cast<int>(hotbar.size());++i){
-        const auto& id=hotbar[i];
-        const auto it=stock.find(id);
-        if(usableCookedFood(id,hunger,healing)&&it!=stock.end()&&it->second>0)return {id,i+1};
-    }
-    if(mayTransfer)for(const auto& [id,count]:stock){
-        if(count>0&&usableCookedFood(id,hunger,healing))return {id,0};
-    }
-    return {};
+inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer,bool healing=false,bool hurt=false){
+    const auto find=[&](const auto& fits)->MealChoice{
+        for(int i=0;i<static_cast<int>(hotbar.size());++i)
+            if(const auto it=stock.find(hotbar[i]);it!=stock.end()&&it->second>0&&fits(it->first))return {it->first,i+1};
+        if(mayTransfer)for(const auto& [id,count]:stock)if(count>0&&fits(id))return {id,0};
+        return {};
+    };
+    const auto meal=find([&](const std::string& id){return usableCookedFood(id,hunger,healing);});
+    if(!meal.item.empty()||quantity(stock,"cooked_food")>0)return meal;
+    return find([&](const std::string& id){return rawMeal(id,hunger,hurt);});
 }
 
 // A recipe preview is not proof that its ingredients are owned. Resolve the

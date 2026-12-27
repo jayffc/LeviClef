@@ -33,6 +33,7 @@ bool enabled=false,watching=false;
 void* controller=nullptr;
 std::thread::id owner;
 std::vector<Slot> observed;
+std::vector<std::string> armorSeen;
 thread_local bool inside=false;
 std::uint64_t opens=0,polls=0,reads=0,actions=0,furnacePolls=0,furnaceObserved=0;
 void* furnaceController=nullptr;
@@ -77,6 +78,7 @@ void expireRequest(){
 }
 void queue(std::string_view collection,std::string_view item,int amount,bool query){
  request={};request.collection=collection;request.item=item;request.amount=std::clamp(amount,1,64);
+ if(query&&collection=="armor_items")armorSeen.clear();
  request.created=ms();request.active=true;request.query=query;request.id=++nextRequest;bindRequest();
  trace("ui.queue",std::string(query?"inspect ":"action ")+request.collection+" item="+request.item);
 }
@@ -139,6 +141,7 @@ void service(){
    continue;
   }
   if(observed.size()<256)observed.push_back({request.collection,value.item,index,value.count,ms()});
+  if(request.query&&request.collection=="armor_items")armorSeen.push_back(value.item);
   bool anyFurnaceItem=request.item=="*"&&(request.collection=="furnace_ingredient_items"||request.collection=="furnace_fuel_items"||request.collection=="furnace_output_items");
   if(!anyFurnaceItem&&!matches(request.item,value.item))continue;
   bot::v13::Slot fresh;
@@ -284,6 +287,7 @@ std::string status(){
   " furnace_hook="+std::to_string(furnaceTickOrig!=nullptr)+" furnace="+std::to_string(furnacePolls)+" opens="+std::to_string(opens)+" polls="+std::to_string(polls)+" reads="+std::to_string(reads)+" actions="+std::to_string(actions);
 }
 std::string outputStatus(){std::lock_guard lock(mu);return "UI "+last+"; "+lastScan+"; "+lastAction+(request.active&&!request.complete?"; request pending":"");}
+std::vector<std::string> worn(){std::lock_guard lock(mu);return armorSeen;}
 bool furnaceReady(){
  std::lock_guard lock(mu);const auto now=ms();
  return enabled&&watching&&furnaceController&&controller==furnaceController&&now>=furnaceObserved&&now-furnaceObserved<1500;

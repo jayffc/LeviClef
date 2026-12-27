@@ -512,11 +512,36 @@ BlockPos Game::landing(int x,int z) {
     fill({x-1,69,z-1},{x+2,69,z+1},"obsidian");fill({x-1,70,z-1},{x+2,73,z+1},"air");
     return {x,70,z};
 }
+void Game::takeAlong(int to) {
+    if (dimension<2) for (auto& e:entities) if (e->type==ItemType&&e->health>0) lying[std::size_t(dimension)].push_back(std::move(e));
+    entities.clear();
+    if (to<2) {entities=std::move(lying[std::size_t(to)]);lying[std::size_t(to)].clear();}
+}
+void Game::die() {
+    ++deaths;down=100;health=0;screen=Screen::Other;screenBlock.reset();digging.reset();
+    if (verbose) std::cout<<"  "<<tick/20.<<"s the player died in dimension "<<dimension<<": "<<(damage.empty()?std::string("?"):damage.back())<<'\n';
+    std::uniform_real_distribution<double> aside(-.12,.12);
+    const auto lose=[&](Stack& s){if (s.count>0) {auto& e=drop({body.at.x,body.at.y+.5,body.at.z},s);e.body.speed={aside(random),.2,aside(random)};}s={};};
+    for (auto& s:slots) lose(s);
+    for (auto& s:armor) lose(s);
+}
+// Someone has pressed the button.
+void Game::respawn() {
+    if (dimension==1) {
+        std::swap(chunks,chunksElsewhere);std::swap(generate,elsewhere);takeAlong(0);portalElsewhere=arrival;
+    } else if (dimension==2) {
+        entities.clear();chunks=std::move(home.ground);generate=home.generate;populate=home.populate;spawners=home.spawners;takeAlong(0);
+    }
+    updates.clear();fires.clear();levels.clear();
+    dimension=0;std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId,&dimension,sizeof(dimension));
+    place(start->x,start->y,start->z);health=20;hunger=20;saturation=5;exhaustion=0;burning=0;air=300;
+    screen=Screen::Other;loading=40;
+}
 // To the other dimension, into the portal that leads back.
 void Game::travel() {
     const V left=body.at;
     std::swap(chunks,chunksElsewhere);std::swap(generate,elsewhere);
-    entities.clear();updates.clear();fires.clear();levels.clear();digging.reset();
+    takeAlong(1-dimension);updates.clear();fires.clear();levels.clear();digging.reset();
     dimension=1-dimension;
     std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId,&dimension,sizeof(dimension));
     if (portalElsewhere) place(portalElsewhere->x,portalElsewhere->y,portalElsewhere->z);
@@ -526,7 +551,7 @@ void Game::travel() {
         for (const int side:{-1,1}) fill({to.x-1,to.y,to.z+side},{to.x+2,to.y+2,to.z+side},"air");
         place(to.x+.5,to.y,to.z+.5);
     }
-    portalElsewhere=left;inPortal=-1;screen=Screen::Other;loading=40;
+    portalElsewhere=left;arrival=body.at;inPortal=-1;screen=Screen::Other;loading=40;
     if (verbose) std::cout<<"  "<<tick/20.<<"s the portal leads to dimension "<<dimension<<'\n';
 }
 
@@ -673,6 +698,7 @@ void Game::stepEntities() {
         auto& e=*entities[i];auto& b=e.body;
         if (e.type==EnderDragon||e.type==EnderCrystal||e.type==PlayerArrow||e.type==BreathCloud||e.type==DragonFireball) {e.location={float(b.at.x),float(b.at.y),float(b.at.z)};continue;}
         if (std::hypot(b.at.x-body.at.x,b.at.z-body.at.z)>54) continue; // Not simulated.
+        if (e.type==ItemType&&std::hypot(e.body.at.x-body.at.x,e.body.at.z-body.at.z)>64) continue; // Not loaded.
         ++e.age;if (e.cooldown>0) --e.cooldown;if (e.panic>0) --e.panic;
         if (e.type==SmallFireball) {stepFireball(e);continue;}
         if (e.type==EyeOfEnder) {stepEye(e);continue;}
@@ -823,7 +849,8 @@ void Game::openEnd(BlockPos frame) {
     }
 }
 void Game::enterEnd() {
-    buildEnd();place(100.5,49,.5);screen=Screen::Other;loading=40;
+    takeAlong(2);home={std::move(chunks),generate,populate,spawners};chunks.clear();
+    dragon={};buildEnd();place(100.5,49,.5);screen=Screen::Other;loading=40;
 }
 #include "End.inl"
 // The Nether: who appears depends on the ground, and spawners make blazes.
@@ -849,7 +876,7 @@ void Game::stepNether() {
 // Monsters appear in the dark: on the surface at night, below ground at any time.
 void Game::stepSpawns() {
     if (dimension==0) stepSpawners();
-    if (!monsters) return;
+    if (!monsters||dimension==2) return; // The End comes with its own.
     if (dimension==1) {stepNether();return;}
     if (tick%200==0) std::erase_if(entities,[&](auto& e){
         if (!(e->type&0x800)||(e->type&0xFFFF)==PlayerType) return false;
@@ -891,12 +918,15 @@ void Game::step() {
         slowest=spent;
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
     }
+    if (tick==1) start=body.at;
+    if (down) {if (!--down) respawn();return;}
     stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepEnd();stepWorld();
     if (loading&&!--loading) screen=Screen::None;
     if (!touches(body,[](auto& n){return n=="portal";})) inPortal=0; // Out of it once, then it works again.
     else if (inPortal>=0&&++inPortal>=80) travel();
     if (dimension==0&&touches(body,[](auto& n){return n=="end_portal";})) enterEnd();
-    if (health<=0) throw std::runtime_error("the player died: "+(damage.empty()?std::string("?"):damage.back()));
+    if (health<=0&&respawns) die();
+    else if (health<=0) throw std::runtime_error("the player died: "+(damage.empty()?std::string("?"):damage.back()));
 }
 bool Game::run(double limit, const std::function<bool()>& until) {
     const int end=tick+int(limit*20);
@@ -1044,6 +1074,11 @@ void watch(bool) { game->transfer = {}; }
 std::string status() { return "simulated"; }
 std::string outputStatus() { return "simulated"; }
 bool furnaceReady() { return openFurnace() != nullptr; }
+std::vector<std::string> worn() {
+    std::vector<std::string> result;
+    for (const auto& piece : game->armor) if (piece.count > 0) result.push_back(piece.item);
+    return result;
+}
 Move inspect(std::string_view collection, std::string_view item, int& count) {
     if (waiting(collection, item)) return Move::Unavailable;
     game->transfer = {};

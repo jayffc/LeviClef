@@ -9,6 +9,8 @@ inline bool interceptsFoodUse(std::string_view name){
  return name.ends_with("_shulker_box")||name.ends_with("_bed")||name=="bed"||name.ends_with("_door")||name.ends_with("_trapdoor")||name.ends_with("_fence_gate")||
         name.ends_with("_button")||name.ends_with("_campfire")||name=="campfire"||name.ends_with("_candle_cake");
 }
+// Portals are looked through: nothing happens when they are used.
+inline bool letsFoodUseThrough(std::string_view name){return name=="portal"||name=="nether_portal"||name=="end_portal"||name=="water"||name=="flowing_water";}
 inline bool permitsFoodUse(bool hit,bool uncertain,std::string_view name){
  return !uncertain&&(!hit||!interceptsFoodUse(name));
 }

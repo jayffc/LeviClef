@@ -239,7 +239,8 @@ private:
     std::string mLastBrought; // to the hotbar
     std::string mTidyItem; // on its way to the hotbar
     bool tickTidy(sdk::Player*);
-    std::optional<v12::Stock> keptStock()const;
+    std::optional<v12::Stock> keptStock(bool meat=false)const;
+    bool mPortalRested=false; // before going through
     std::optional<inventorypressure::Candidate> pickDiscard(const std::string& wanted,inventorypressure::Last& last)const;
     std::optional<BlockPos> mDiscardPlace;
     // Thrown away, and not to be collected again. The actor is only compared, never used.
@@ -274,6 +275,8 @@ private:
         std::vector<Shunned> shunned;int clock=0;
         std::optional<FortressScan> scan;    // blazes live in a fortress
         std::vector<FortressScan::Spot> fortress;
+        bool combed=false;                   // all of it that is known has been seen, and no spawner
+        bool climbing=false;                 // out of the ground, to where the animals are
         int camp=0;                          // ticks spent waiting at a spawner
         int apart=0;                         // until then no chase after what nobody can walk to
     } mHunt;
@@ -305,6 +308,31 @@ private:
     std::optional<EyeSurvey::Result> mEyeFlight;     // of the last eye thrown
     std::optional<sdk::Vec3> mEyeEnd;
     bool mOnward=false;                              // after the supplies, on to the stronghold
+    // A task that came to a halt is taken up again without the player.
+    struct Rescue {
+        int still=0,tries=0,heading=0;  // ticks at a standstill; attempts since the last gain
+        bool walking=false,off=false;   // on the way to another place; the player does something else
+        std::string next;               // instead of `resume`
+    } mRescue;
+    bool tickRescue(sdk::Player*);
+    // The player died: what they carried lies there. The bot goes back for it, then on with the task.
+    struct Fall {
+        bool dead=false,fetching=false;
+        std::optional<BlockPos> place;int dimension=-1;
+        int zero=0,tries=0,walks=0,still=0; // ticks without health; deaths on the way back; attempts to get there; ticks idle
+        std::string next;                   // the task, when it was no preparation
+        std::vector<BlockPos> left;         // out of reach
+        std::optional<BlockPos> last;       // walked to last
+        bool arming=false;int armed=0,armTicks=0; // a pickaxe and a sword of stone first
+        SupplySession session;              // waits meanwhile
+        bool errand=false;                  // nobody died: only on the way to `place`, then `next`
+    } mFall;
+    std::optional<BlockPos> mEndOpenAt;     // the End portal that was opened
+    bool tickDeath(sdk::Player*,int dimension); // true while the player is dead
+    bool tickFall(sdk::Player*);
+    bool canHeal(sdk::Player*);        // it has a meal, or needs none
+    int mRestMore=0,mRestPause=0;      // rests prolonged in a row; ticks until the next one of its own accord
+    std::optional<BlockPos> mThrownAt;int mThrownHere=0;bool mThrowCramped=false; // things thrown away without room to show for it
     bool mBeat=false;                                // and through the portal, to the dragon, and home
     // The dragon, see DragonFight.hpp.
     struct DragonHunt {
@@ -426,6 +454,9 @@ private:
     std::string mArmorToStore;
     std::string mInventoryRequired;
     v12::Stock mVerifiedArmor;
+    static constexpr const char* kWorn="worn armor";
+    bool mWornSeen=false,mArmorReadable=false; // the armor slots were looked at for this task; they can be read here
+    int tickWornLook();
     bool mEquippingArmor=false;
     bool mPreparingPickupRoom=false;
     std::string mMiningLogDrop;
@@ -550,6 +581,7 @@ private:
         int failures=0,ticks=0;                     // ticks at one job
         int call=0,still=0,empty=0,away=0;          // ticks left to be seen, without a blow, without any blaze, outside
         bool last=false;int leaving=0;              // enough of them: ticks since then
+        int starved=0;                              // checks in a row: hurt, hungry and nothing to eat
         int vain=0;                                 // ticks without a blow, though there are some
         int fetch=0,rest=0;                         // ticks left to pick up what fell outside, and until the next try
     };

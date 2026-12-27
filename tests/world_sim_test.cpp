@@ -5,6 +5,7 @@
 //   natural_worlds TASK SEED watch one run with the bot's messages and the terrain at the end
 #include "sim/Game.hpp"
 #include "sim/Nature.hpp"
+#include "sim/Nether.hpp"
 #include "sim/Stronghold.hpp"
 #include "sim/Plan.hpp"
 #include "bot/Bot.hpp"
@@ -46,6 +47,8 @@ const std::vector<Task> tasks{
                   {"iron_leggings",1},{"iron_boots",1},{"golden_boots",1},{"bucket",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"oak_log",24},{"torch",32}},
                  "endprep", "", 0, 3600, "Nether portal transition verified"},
     {"from_nothing", {}, "endprep", "", 0, 14400, "Nether portal transition verified"},
+    // The whole game with one command, from an empty inventory to the credits.
+    {"zero", {}, "beatgame", "", 0, 28800, "End exit: Overworld transition verified"},
     // The End portal, some hundred blocks away and below ground.
     {"stronghold", {{"diamond_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"shield",1},{"bow",1},{"arrow",64},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
                     {"iron_boots",1},{"ender_eye",16},{"ender_eye",4},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"torch",32},{"iron_pickaxe",1}},
@@ -118,11 +121,13 @@ Result run(const Task& task, unsigned seed, bool watch) {
         g.dragonWidth = roll(1, 2) ? 13 : 4; g.wings = roll(2, 3) * .5; g.inputLag = roll(3, 4); g.healthKnown = roll(4, 3) > 0;
         g.breath = 3 + roll(5, 4); g.arrowFall = .045 + roll(6, 3) * .005; g.endermen = 10 + roll(7, 25);
     }
+    const bool whole = !std::strcmp(task.name, "zero"), hall = whole || !std::strcmp(task.name, "stronghold");
+    if (whole) { nether::beyond(g, seed); g.endSeed = seed; g.respawns = true; }
     if (dragon) {g.endSeed=seed;g.monsters=false;g.buildEnd();g.place(100.5,49,.5);}
-    if (!std::strcmp(task.name, "stronghold") || dragon) {
+    if (hall || dragon) {
         for (auto& slot : g.slots) for (const auto& [end, n] : {std::pair{"_helmet", 0}, {"_chestplate", 1}, {"_leggings", 2}, {"_boots", 3}})
             if (slot.item.ends_with(end)) g.armor[std::size_t(n)] = std::exchange(slot, {});
-        if (!std::strcmp(task.name, "stronghold")) {
+        if (hall) {
         const auto roll = [&](int salt) { return int(nature::mix(seed + 3000, salt, 0, 0) >> 8); };
         const double angle = roll(1) % 6283 / 1000., far = 300 + roll(2) % 400;
         const BlockPos c{int(std::cos(angle) * far), roll(3) % 40 - 5, int(std::sin(angle) * far)};
@@ -134,12 +139,17 @@ Result run(const Task& task, unsigned seed, bool watch) {
     const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
     Plan plan = hut();
     try {
+        const bool whole = std::string(task.command) == "beatgame"; // It takes itself up again after a pause.
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { clock.tick(g); return task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { clock.tick(g); return whole ? g.said(task.done) || g.said("Cannot get on without help") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) {
         surroundings(g);
+        std::printf("  carries, hunger %d, dimension %d:", g.hunger, g.dimension);
+        for (const auto& slot : g.slots) if (slot.count > 0) std::printf(" %s x%d,", slot.item.c_str(), slot.count);
+        for (const auto& slot : g.armor) if (slot.count > 0) std::printf(" worn %s,", slot.item.c_str());
+        std::printf("\n");
         std::vector<std::pair<int, std::string>> worst;
         for (const auto& [what, ticks] : clock.idle) worst.emplace_back(ticks, what);
         std::sort(worst.rbegin(), worst.rend());

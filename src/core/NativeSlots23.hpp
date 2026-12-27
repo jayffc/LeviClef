@@ -24,6 +24,7 @@ void uninstall();
 void watch(bool on);
 std::string status();
 std::string outputStatus();
+std::vector<std::string> worn(); // read by the last look into armor_items
 bool furnaceReady(); // recent native furnace getter, not a generic menu flag
 Move inspect(std::string_view collection,std::string_view item,int& count);
 Move quickMove(std::string_view collection,std::string_view item,int amount);

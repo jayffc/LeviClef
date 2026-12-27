@@ -122,6 +122,9 @@ public:
     int arrowsShot = 0, arrowsLanded = 0, crystalsShot = 0, landings = 0, fireballs = 0, rammed = 0, stared = 0, dragonsKilled = 0;
     bool won = false;
     void buildEnd();
+    // Death ends the run, or the player wakes up at the start again and everything lies where it happened.
+    bool respawns = false;
+    int deaths = 0;
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
@@ -188,6 +191,9 @@ private:
     bool useOn(const Hit& hit);
     bool light(BlockPos p);
     void travel();
+    void takeAlong(int to);                       // things lying about stay in their dimension
+    void die();
+    void respawn();
     V collide(const Box& box, V d);
     void slide(Body& body, double stepUp, bool careful);
     bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
@@ -198,7 +204,10 @@ private:
 
     std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks, chunksElsewhere;
     std::optional<V> portalElsewhere;             // where the portal used last leads back to
-    int inPortal = 0, loading = 0;                // ticks
+    std::optional<V> arrival, start;              // in the dimension the player is in; of the game
+    std::array<std::vector<std::unique_ptr<Entity>>, 2> lying;
+    struct { decltype(chunks) ground; Generator generate; std::function<void(Game&, int, int)> populate; std::vector<Spawner> spawners; } home; // while in the End
+    int inPortal = 0, loading = 0, down = 0;      // ticks
     std::multimap<int, BlockPos> updates, fires;
     std::map<std::array<int, 3>, int> levels;     // flowing liquids; sources have none
     std::mt19937 random;

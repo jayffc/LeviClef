@@ -115,6 +115,8 @@ int main(){
   bag.slots[20]={"granite",9};bag.stock["granite"]=9;
   const v12::Stock granite{{"granite",9}};
   assert(stored(bag,"coal",0,64,&granite)->item=="granite"&&freeSlots(bag)==31); // Rubbish goes in any case.
+  {auto twice=bag;twice.slots[1]={"granite",9};twice.stock["granite"]=18; // The hotbar has some: nothing to bring.
+   assert(!stored(twice,"coal",0,64,&granite)||stored(twice,"coal",0,64,&granite)->item!="granite");}
   assert(!outclassed(bag.stock,"iron_pickaxe")&&outclassed(bag.stock,"stone_pickaxe")&&!outclassed(bag.stock,"stone_axe"));
   for(const auto item:{"diamond","obsidian","ender_pearl","blaze_rod","bucket","water_bucket","cooked_beef","shield","torch","string","feather","flint","golden_boots"})
    assert(!junk(item)&&!expendable(item));

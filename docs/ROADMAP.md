@@ -37,6 +37,7 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 35 | It walked from block to block, stopped at every step and stood still to think | Run in straight lines, jump before the step, plan the way on while running | Done in 1.6.38: 200 m in 45 s instead of 65 s |
 | 36 | It stood still to search, and took the closest ore even if it was inside solid rock | Remember what it has seen, search while walking, compare several ores | Done in 1.6.38: three diamonds in 81 s instead of 205 s |
 | 37 | It only noticed monsters once they were beside it, and stopped for every archer | Walk around them, leave them behind, run from creepers in time | Done in 1.6.38, see the night runs in TESTING |
+| 38 | The whole game had never been played in one go, and one pause or death ended it | Play it from an empty inventory to the credits in many simulated worlds; try a failed step again elsewhere; go back for the things after a death | Done in 1.6.39, see the table in TESTING |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Look it up in the attribute list where hunger is, and go by an estimate where that fails | Done in 1.6.34; the reading itself needs a device check |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |

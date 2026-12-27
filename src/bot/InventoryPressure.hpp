@@ -39,6 +39,7 @@ inline int stackLimit(std::string_view item){
     item=="blaze_rod"||item=="arrow"||item=="feather"||item=="string"||item=="bone"||
     item=="leather"||item=="redstone"||item=="lapis_lazuli"||item=="quartz"||
     item=="netherrack"||item=="dirt"||item=="sand"||item=="ancient_debris"||v12::woodLog(item)||item=="crafting_table"||item=="furnace"||
+    v12::cookedMeat(item)||item=="blaze_powder"||item=="ender_eye"||item=="string"||item=="gravel"||item=="nether_brick"||
     v12::woodPlanks(item)||item=="stick"||item=="torch"||item=="iron_ingot"||item=="gold_ingot")return 64;
  return 0; // Unknown or aggregate; only a genuinely empty slot counts.
 }
@@ -57,7 +58,7 @@ struct Candidate {int slot=-1;std::string item;int count=0;};
 inline int worth(std::string_view item){return rubbish(item)?0:v12::rawMeat(item)?3:expendable(item)?2:1;}
 inline constexpr int kNeeded=1<<20; // in `kept`: the task calls for it
 // How far to go when the bag is full and the task stands still.
-enum class Last { No, Junk /* also what the player owned before */, Blocks /* also the last building blocks */ };
+enum class Last { No, Junk /* also what the player owned before */, Blocks /* also the last building blocks */, Cheap /* also what is soon found again */ };
 // `kept` is what the player owned before the task: none of that goes, except for rubbish.
 inline bool spare(const v12::Stock& stock,const std::string& item,int count,int buildingReserve,int cobbleReserve,const v12::Stock* kept,Last last=Last::No){
  const int owned=v12::quantity(stock,item),before=kept?v12::quantity(*kept,item):0;
@@ -65,7 +66,8 @@ inline bool spare(const v12::Stock& stock,const std::string& item,int count,int 
  if(rubbish(item))return true;
  const bool worn=outclassed(stock,item);
  if(junk(item)||worn||v12::rawMeat(item))return kept&&(owned-count>=before||(last!=Last::No&&junk(item)));
- if(last==Last::Blocks&&v21::buildingBlock(item))return true;
+ if(last>=Last::Blocks&&v21::buildingBlock(item))return true;
+ if(last==Last::Cheap&&count<=16&&(item=="torch"||item=="coal"||item=="stick"||item=="feather"||v12::woodLog(item)||v12::woodPlanks(item)))return true;
  if(!expendable(item)||(item=="cobblestone"&&owned-count<cobbleReserve))return false;
  // Budget for the entire selected stack even if the mapping only drops one item.
  return v21::buildingStock(stock,buildingReserve+count)>=buildingReserve+count;
@@ -91,9 +93,11 @@ inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view
 // The same for the part of the bag that has to come to the hotbar first.
 inline std::optional<Candidate> stored(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr,Last last=Last::No){
  std::optional<Candidate> best;
+ const auto handy=[&](const std::string& item){for(int i=0;i<9;++i)if(bag.slots[i].count>0&&bag.slots[i].item==item)return true;return false;};
  if(bag.size==36)for(int i=9;i<36;++i){
   Candidate option{i,bag.slots[i].item,bag.slots[i].count};
-  if(!option.item.empty()&&option.item!=wanted&&spare(bag.stock,option.item,option.count,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
+  // With a stack of it on the hotbar already none would be brought.
+  if(!option.item.empty()&&option.item!=wanted&&!handy(option.item)&&spare(bag.stock,option.item,option.count,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
  }
  return best;
 }

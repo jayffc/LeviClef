@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.38-dev**.
+This guide describes the experimental development branch through **1.6.39-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -166,7 +166,8 @@ runs out after securing blaze supplies, it can return and search in the Overworl
 
 `!beatgame;` (or `!zerar;`) does everything up to the end of the game: the same as
 `!endprep;`, then `!stronghold;`, then through the portal, the dragon and the way home.
-After a pause `!resume;` goes on; once the portal is open, use the single commands below.
+Since 1.6.39-dev it starts from an empty inventory and carries on by itself, see
+[Carrying on since 1.6.39-dev](#carrying-on-since-1639-dev).
 
 `!stronghold;` needs at least 13 Eyes of Ender (20 are better), a pickaxe and some
 building blocks; wear armor. The bot
@@ -202,6 +203,27 @@ It looks at the ground while walking so as not to anger endermen. After the win 
 `!dragon exit;` also walks into the exit portal, which shows the credits and ends the
 game. `!beatgame;` always does that. Close the credits yourself if they stay open.
 
+### Carrying on since 1.6.39-dev
+
+**After a death.** Press Respawn; the bot cannot do that. It then walks back to where it
+died, through the Nether portal if need be, picks up what lies there, puts the armor on
+and goes on with the task. If the place is far off or deep down it makes a pickaxe and a
+sword of stone first. It gives the things up after two more deaths on the way back, when
+they fell into lava or the void, or when they lie in the End, and starts over with what is
+done already: the portals stay known. It needs to read your health for this; `!status;`
+shows whether it can.
+
+**After a pause.** When a preparation stops, the bot tries the same step again after ten
+seconds, then walks to other places nearby and tries it there, seven times at most. If it
+says "Cannot get on without help", put right what the last messages say and use `!resume;`.
+
+`!set carryOn false;` turns both off. `!stop;` ends everything, also while it is dead.
+
+**Food.** It eats more kinds of food, raw meat when there is nothing else, and collects 28
+cooked meals before the Nether. It looks once at what you wear before it makes armor.
+
+**Rest.** Badly hurt it also rests in the Overworld, walled in if monsters are near.
+
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;
 unsupported template acquisition and applying smithing upgrades remain manual.
@@ -219,7 +241,7 @@ Netherite is optional for beating the game.
 | `!enternether;` | Ignite if needed and attempt to enter a nearby Nether portal |
 | `!returnoverworld;` | Return through the Nether portal you came by, from any distance as long as the bot has seen you use it, otherwise through a nearby one |
 | `!stronghold;` | Find the End portal with Eyes of Ender, dig to it and open it |
-| `!beatgame;` or `!zerar;` | `!endprep;`, then `!stronghold;` |
+| `!beatgame;` or `!zerar;` | The whole game: `!endprep;`, `!stronghold;`, `!enterend;` and `!dragon exit;` |
 | `!strongeye;` | Observe one manually thrown Eye of Ender for a stronghold bearing |
 | `!strongeye auto;` | Turn toward clear sky and throw once from dry ground while holding an eye; keep twelve eyes in reserve |
 | `!strongeye go;` | Walk toward the saved estimated area without digging or building |

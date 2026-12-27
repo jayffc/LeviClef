@@ -129,6 +129,8 @@ void testArmorCollection(){
  setup();View v;v.slots[{"armor_items",3}]={"iron_boots",1};
  int count=0;CHECK(inspect("armor_items","iron_boots",count)==Move::Unavailable);select(v);
  CHECK(inspect("armor_items","iron_boots",count)==Move::Sent&&count==1);
+ CHECK(inspect("armor_items","worn",count)==Move::Unavailable);select(v);
+ CHECK(inspect("armor_items","worn",count)==Move::NoMatch&&worn()==std::vector<std::string>{"iron_boots"});
  CHECK(quickMove("armor_items","iron_boots",1)==Move::Unavailable);select(v);
  CHECK(quickMove("armor_items","iron_boots",1)==Move::Sent&&v.transfers==1);
 }

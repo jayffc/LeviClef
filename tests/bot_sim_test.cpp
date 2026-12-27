@@ -1023,6 +1023,84 @@ SCENARIO(craft_with_a_full_bag) { // No recipe shows whose result has nowhere to
     g.command("supply wood_planks 4");
     CHECK(g.run(90, [&] { return g.count("oak_planks") >= 4; }));
 }
+static void fillBag(Game& g) { // Things the bot keeps, but for one stack.
+    for (const char* item : {"arrow", "string", "flint", "coal", "raw_gold", "raw_iron", "bucket", "shield", "bow", "compass", "clock", "paper",
+                             "book", "sugar", "egg", "wheat", "apple", "leather", "gold_ingot", "blaze_rod", "ender_pearl", "crafting_table",
+                             "diamond", "emerald", "redstone", "lapis_lazuli", "quartz", "glowstone_dust", "slime_ball", "gunpowder"})
+        if (g.slots[35].count == 0) g.give(item);
+    while (g.slots[35].count == 0) g.give("cobblestone", 64);
+}
+SCENARIO(craft_in_a_narrow_hole) { // What is thrown away there lands at the feet and comes back.
+    g.fill({-3, 64, -3}, {3, 67, 3}, "stone"); g.fill({0, 64, 0}, {0, 65, 0}, "air");
+    g.give("iron_pickaxe"); g.give("oak_log", 2); g.give("cobblestone", 64); g.give("warped_nylium", 17); fillBag(g);
+    g.command("supply wood_planks 4");
+    CHECK(g.run(240, [&] { return g.count("oak_planks") >= 4; })); unharmed(g);
+}
+SCENARIO(tidies_with_a_stack_in_both_places) { // The one in the hotbar is all there is to throw; none is "brought" for ever.
+    g.fill({-20, 60, -20}, {20, 63, 20}, "stone");
+    g.give("diamond_pickaxe"); g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("cobblestone", 64); fillBag(g);
+    g.slots[33] = g.slots[34] = {}; // Little room, but some.
+    g.put({9, 63, 0}, "melon_block"); g.command("mine melon_block 1");
+    CHECK(g.run(60, [&] { return g.mined >= 1 && Bot::get().mode() == Bot::Mode::Idle; })); unharmed(g);
+}
+SCENARIO(makes_room_from_the_bag_to_craft) { // Nothing on the hotbar can go, but what lies in the bag can.
+    for (const char* item : {"cooked_beef", "iron_sword", "bucket", "birch_log", "diamond_pickaxe", "coal", "shield"}) g.give(item);
+    g.give("blaze_powder", 20); g.give("torch", 3);
+    g.command("supply ender_eye 4"); g.step(); // What comes now was not the player's.
+    g.give("ender_pearl", 16); g.give("ender_pearl", 4);
+    for (int n = 0; n < 2; ++n) g.give("netherrack", 64);
+    fillBag(g); for (int n = 9; n < 36; ++n) if (g.slots[std::size_t(n)].count == 0) g.slots[std::size_t(n)] = {"netherrack", 64};
+    CHECK(g.run(90, [&] { return g.count("ender_eye") >= 4; })); unharmed(g);
+}
+SCENARIO(comes_back_for_its_things) { // It dies on the way: back there, everything picked up, and on.
+    g.respawns = true;
+    for (int x = 0; x < 4; ++x) g.fill({60 + x * 3, 64, 0}, {60 + x * 3, 68, 0}, "oak_log");
+    g.give("iron_sword"); g.give("iron_pickaxe"); g.give("cooked_beef", 9); g.give("cobblestone", 20); g.armor[1] = {"iron_chestplate", 1};
+    g.command("supply oak_log 12");
+    CHECK(g.run(60, [&] { return g.count("oak_log") >= 3; }));
+    const auto had = g.count("oak_log");
+    g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(20, [&] { return g.said("press Respawn"); }));
+    CHECK(g.run(90, [&] { return g.said("Your things are back"); }));
+    CHECK(g.count("iron_sword") == 1); CHECK(g.count("cooked_beef") == 9); CHECK(g.count("oak_log") >= had);
+    CHECK(g.run(120, [&] { return g.count("oak_log") >= 12; })); CHECK(g.deaths == 1);
+}
+SCENARIO(starts_over_when_nothing_is_left) { // What it carried burnt.
+    g.respawns = true;
+    for (int x = 0; x < 3; ++x) g.fill({20 + x * 3, 64, 0}, {20 + x * 3, 68, 0}, "oak_log");
+    g.give("iron_sword"); g.give("cobblestone", 20);
+    g.command("supply oak_log 6");
+    CHECK(g.run(60, [&] { return g.count("oak_log") >= 2; }));
+    g.health = 0; g.step(); CHECK(g.deaths == 1);
+    for (auto& e : g.entities) if (e->type == ItemType) e->health = 0;
+    CHECK(g.run(180, [&] { return g.count("oak_log") >= 6; })); CHECK(g.said("Nothing left there")); CHECK(g.deaths == 1);
+}
+SCENARIO(better_boots_with_a_full_bag) { // Nowhere to put the old pair: no reason to stop everything.
+    g.armor[3] = {"golden_boots", 1};
+    g.give("iron_boots"); g.give("cobblestone", 64); g.give("netherrack", 64); g.give("oak_log", 2); fillBag(g);
+    g.command("supply wood_planks 4");
+    CHECK(g.run(60, [&] { return g.count("oak_planks") >= 4; })); unharmed(g);
+}
+SCENARIO(sees_the_armor_worn) { // Put on by the player.
+    g.armor = {{{"iron_helmet", 1}, {"iron_chestplate", 1}, {"diamond_leggings", 1}, {"golden_boots", 1}}};
+    g.give("iron_boots"); g.give("iron_leggings");
+    g.command("supply iron_boots 1");
+    CHECK(g.run(30, [&] { return g.said("supply complete"); }));
+    CHECK(g.armor[3].item == "iron_boots"); CHECK(g.count("golden_boots") == 1); CHECK(g.armor[2].item == "diamond_leggings");
+}
+SCENARIO(smelts_beside_a_walled_furnace) { // It is seen, but no way leads to it: another one, then.
+    g.fill({1, 63, -1}, {3, 66, 1}, "bedrock"); g.put({2, 64, 0}, "furnace");
+    g.give("raw_iron", 2); g.give("coal", 4); g.give("cobblestone", 20); g.give("crafting_table"); g.give("wooden_pickaxe");
+    g.command("supply iron_ingot 2");
+    CHECK(g.run(150, [&] { return g.count("iron_ingot") >= 2; })); unharmed(g);
+}
+SCENARIO(carries_on_in_another_place) { // No room for a table on this islet. The player would walk off and resume.
+    g.fill({-40, 60, -40}, {40, 63, 40}, "water"); g.fill({-1, 60, -1}, {1, 63, 1}, "bedrock"); g.fill({-1, 64, -1}, {1, 67, 1}, "bedrock");
+    g.fill({0, 64, 0}, {0, 65, 0}, "air"); g.fill({1, 64, 0}, {1, 65, 0}, "air");
+    g.give("oak_log", 6);
+    g.command("supply wooden_pickaxe 1");
+    CHECK(g.run(240, [&] { return g.count("wooden_pickaxe") > 0; }));
+}
 SCENARIO(craft_away_from_leaves) { // No table can stand on leaves: walk to firm ground.
     g.fill({-5, 63, -5}, {5, 63, 5}, "oak_leaves");
     makesPickaxe(g, 60);

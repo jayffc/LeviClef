@@ -96,6 +96,20 @@ inline std::optional<BlockPos> openGround(const World& world,int x,int z){
  }
  return {};
 }
+// From underground: the place under the open sky that is the least trouble to get to.
+inline std::optional<BlockPos> wayUp(const World& world,const BlockPos& here,const std::vector<BlockPos>& visited){
+ std::optional<BlockPos> best;double least=1e9;
+ for(const int away:{0,7,14,21,28})for(int h=0;h<(away?8:1);++h){
+  const int reach=away*(h%2?5:7)/7,x=here.x+kHeadings[h][0]*reach,z=here.z+kHeadings[h][1]*reach;
+  const auto ground=openGround(world,x,z);
+  if(!ground||!world.canWalkOn(*ground)||terrain14::hazard(world,*ground))continue;
+  const BlockPos p{x,ground->y+1,z};
+  if(std::any_of(visited.begin(),visited.end(),[&](const BlockPos& old){return std::hypot(double(old.x-p.x),double(old.z-p.z))<6;}))continue;
+  const double cost=std::max(0,p.y-here.y)*1.5+away;
+  if(cost<least){least=cost;best=p;}
+ }
+ return best;
+}
 // The floor of a cavern in that column closest to `y`, or nothing where there is none to stand on.
 inline std::optional<BlockPos> cavernFloor(const World& world,int x,int y,int z){
  for(int d=0;d<=48;++d)for(const int at:{y+d,y-d}){

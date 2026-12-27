@@ -436,7 +436,7 @@ std::optional<BlockPos> Game::lookAtLiquid(double reach) {
 bool Game::useOn(const Hit& hit) {
     auto& held=slots[selected];
     if (held.count>0&&held.item=="bucket") if (const auto cell=lookAtLiquid(5)) {
-        if (levels.contains(spot(*cell))) return true; // Flowing: nothing to take, but in the way all the same.
+        if (deadBucket||levels.contains(spot(*cell))) return true; // Flowing: nothing to take, but in the way all the same.
         const std::string full=isLava(at(*cell))?"lava_bucket":"water_bucket";
         put(*cell,"air");update(*cell,5);
         if (!--held.count) held={full,1}; else add({full,1});
@@ -463,7 +463,7 @@ bool Game::useOn(const Hit& hit) {
     if (held.item=="water_bucket"||held.item=="lava_bucket") { // Poured against that face, also into what flows there.
         const BlockPos to{hit.cell.x+faces[hit.face][0],hit.cell.y+faces[hit.face][1],hit.cell.z+faces[hit.face][2]};
         if (!replaceable(at(to))&&!isLiquid(at(to))) return false;
-        levels.erase(spot(to));put(to,held.item=="water_bucket"?"water":"lava");update(to,5);
+        levels.erase(spot(to));put(to,held.item=="water_bucket"?"flowing_water":"flowing_lava");update(to,5); // Called that until it is at rest.
         held={"bucket",1};return true;
     }
     if (held.count>0&&held.item=="flint_and_steel") {
@@ -661,6 +661,7 @@ void Game::stepWorld() {
             for (const auto& d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}) cold|=isWater(at({p.x+d.x,p.y,p.z+d.z}));
             if (cold) {const bool source=!levels.contains(spot(p));levels.erase(spot(p));put(p,source?"obsidian":"cobblestone");update(p,2);continue;}
         }
+        if (!levels.contains(spot(p))&&name.starts_with("flowing_")) {put(p,isLava(name)?"lava":"water");continue;}
         if (levels.contains(spot(p))&&isLiquid(name)) { // Without anything to feed it, it dries up.
             const bool hot=isLava(name);const auto same=[&](BlockPos q){return hot?isLava(at(q)):isWater(at(q));};
             int fed=same(over)?8:0;
@@ -668,8 +669,12 @@ void Game::stepWorld() {
                 const BlockPos q{p.x+d.x,p.y,p.z+d.z};if (!same(q)||replaceable(at({q.x,q.y-1,q.z}))) continue;
                 const auto it=levels.find(spot(q));fed=std::max(fed,(it==levels.end()?8:it->second)-(hot?3:1));
             }
-            if (fed==levels[spot(p)]) continue;
-            if (fed>0) levels[spot(p)]=fed; else {levels.erase(spot(p));put(p,"air");}
+            const std::string liquid=hot?"lava":"water";
+            if (fed==levels[spot(p)]) { // At rest it is called like its source; only the state differs.
+                if (name.starts_with("flowing_")) {put(p,liquid+"["+std::to_string(8-fed)+"]");levels[spot(p)]=fed;}
+                continue;
+            }
+            if (fed>0) {put(p,"flowing_"+liquid);levels[spot(p)]=fed;} else {levels.erase(spot(p));put(p,"air");}
             update(p,hot?30:5);continue;
         }
         if (!isAir(name)&&!isFlat(name)) continue;

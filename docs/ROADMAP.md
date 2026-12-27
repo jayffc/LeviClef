@@ -43,6 +43,9 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 41 | Iron was fetched and melted in small portions, one furnace at a time | All iron and coal first with the stone pickaxe, then one stop with up to four furnaces | Done in 1.6.40: 12 separate melts became one |
 | 42 | A task stopped when the tool wore out | Make another one and go on where it worked | Done in 1.6.40 |
 | 43 | A hunt for pearls or blaze rods can take hours in a bad place | Give up a bad place sooner and look in another kind of place | Open: one of 32 simulated games did not finish for it |
+| 44 | At the lava the bot took aim, left and came back for ever | Wait for the bucket, tell springs from lava that ran there, give up aloud | Done in 1.6.42 |
+| 45 | An ore skipped from one place was lost for the whole task | Look again before leaving | Done in 1.6.42 |
+| 46 | After a death without its things the bot goes on nearly unarmed and dies again | Get a sword and armor before going back to monsters | Open |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Read it from the player's own list of attributes, and go by an estimate only where that fails | The list is read as it is laid out in 1.26.60 since 1.6.42 (the first way, 1.6.34, looked for a linked list that is not there); needs a device check |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |

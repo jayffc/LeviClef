@@ -134,6 +134,9 @@ distance from it, pours the water into one and carries lava to the other. The la
 hardens there and is mined, one piece at a time. `!mine obsidian 10;` and
 `!supply obsidian 10;` do the same. Water and lava that the bot has passed are
 remembered until you leave the world. Ten obsidian in your inventory still save time.
+Only a spring fills the bucket, not lava that has run somewhere; since 1.6.42-dev the bot
+tells them apart, and after eight touches in vain it stops and says so. Fill the bucket with
+lava by hand then and use `!resume;`.
 
 ### Food
 
@@ -367,7 +370,8 @@ monster comes close and goes on smelting afterwards.
 | The bot walks up to a block and only stands there | LeviLauncher 1.7.3 and later ignore the bot's button while their own Pojav Controls are off. 1.6.32-dev turns that input on by itself; with an older version, turn on Pojav Controls in the launcher's mods. |
 | `Stopped: the game does not receive the bot's button` | Turn on Pojav Controls in LeviLauncher's mods and repeat the command. Report the line with `input=` below the message. |
 | The touch buttons disappear while the bot works | Expected on current launchers; they return about two seconds after the last press. STOP and the mod panel stay available. |
-| `Obsidian paused` | The message says what is missing. Go near lava or water and use `!resume;`. |
+| `Obsidian paused` | The message says what is missing. Go near lava or water, or fill the bucket by hand, and use `!resume;`. |
+| `the bucket stayed empty at the lava` | The game took the touch for something else, or never got it. It tries other places; please report this line if it comes again and again. |
 | `Hunt paused: nothing gained for a long time` | There is no suitable animal or monster nearby. Walk to another area and use `!resume;`. |
 | A command has no effect | Check syntax, clear repeated text, stop a conflicting task and close the mod panel. |
 

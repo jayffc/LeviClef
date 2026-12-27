@@ -153,6 +153,7 @@ public:
     int key = 0, keyEdge = 0, slotKey = 0;
     bool absentAir = false;                       // ground that is not loaded looks like air instead of nothing
     int inputLag = 0;                             // ticks until a button reaches the game
+    bool deadBucket = false;                      // the empty bucket takes nothing
     bool deadButtons = false;                     // a launcher that drops every press
     struct Transfer { std::string collection, item; int age = 0; } transfer;
     int openedAt = 0;

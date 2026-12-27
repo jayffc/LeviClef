@@ -866,7 +866,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         mComputing = false;
         mScanComputing = false;
         mMode = Mode::Farm;
-        mMinedCount = 0;
+        mMinedCount = 0;mSecondLook = -1;
         mMineTarget = "crops";
         mMineScanCooldown = 0;
         mGoal.reset();
@@ -982,9 +982,22 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 }
 
 bool Bot::blacklisted(const BlockPos &pos) const {
-    return std::find(mBlacklist.begin(), mBlacklist.end(), pos) != mBlacklist.end() ||
-        std::find(mV18FailedOres.begin(),mV18FailedOres.end(),pos)!=mV18FailedOres.end() ||
+    return std::find(mBlacklist.begin(), mBlacklist.end(), pos) != mBlacklist.end() || barred(pos);
+}
+bool Bot::barred(const BlockPos& pos) const {
+    return std::find(mV18FailedOres.begin(),mV18FailedOres.end(),pos)!=mV18FailedOres.end() ||
         std::any_of(mDangers.begin(),mDangers.end(),[&](const Danger& d){return distSq(d.at,pos)<=144;});
+}
+
+// An ore that could not be dug out from one place is often free from the next. Before leaving, those
+// skipped around here get another try, once for everything mined in between.
+bool Bot::secondLook(const BlockPos& feet) {
+    if (mSecondLook == mMinedCount) return false;
+    mSecondLook = mMinedCount;
+    if (!std::erase_if(mBlacklist, [&](const BlockPos& p) { return distSq(p, feet) <= 64; })) return false;
+    mScanState.reset(); mMineScanCooldown = 0;
+    log("Looking again at what was skipped here");
+    return true;
 }
 
 void Bot::adoptPendingPath() {
@@ -1364,6 +1377,7 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
     mMineScanCooldown = Settings::get().getInt("mineGoalUpdateInterval", 5);
     if (pending->matches.empty()) {
         if (mMode == Mode::Mine) {
+            if(secondLook(feet))return;
             log("V16 no eligible match: checked "+std::to_string(pending->checked)+" r="+std::to_string(pending->radius));
             if(goToSeen(player))return;
             if(mMineTarget=="food_block"&&!mV19Supply.empty()&&player){log("That was all there is to eat here");replanSupply(player);return;}
@@ -2545,6 +2559,12 @@ bool Bot::faceVisible(sdk::Player* player,const PlaceTask& t)const{
     const sdk::Vec3 point{c.x+.46f*(t.target.x-t.click.x),c.y+.46f*(t.target.y-t.click.y),c.z+.46f*(t.target.z-t.click.z)};
     const auto hit=v19Ray(World::get(),eye,AimController::angles(eye,point));return hit.valid&&hit.pos==t.click&&hit.face==t.face;
 }
+// A touch reaches the game some ticks later. Whoever is still sliding looks past the edge by then.
+sdk::Vec3 Bot::restingEye(sdk::Player* player) const {
+    auto eye=eyePosition(player->position());
+    if(std::hypot(mSlideX,mSlideZ)<.4f){eye.x+=1.2f*mSlideX;eye.z+=1.2f*mSlideZ;}
+    return eye;
+}
 int Bot::tickV21Place(sdk::Player* player){
     if(!player||!mV21Place)return -1;
     const auto t=*mV21Place;auto& w=World::get();
@@ -2553,7 +2573,8 @@ int Bot::tickV21Place(sdk::Player* player){
     observation.placed=terrain14::name(w,t.target)==mV21PlaceBlock;
     observation.gameplay=core::attack::gameplay();observation.targetEmpty=w.classify(t.target)==World::Class::Air;
     observation.supportSafe=placementSupport(mV21PlaceKind,t.click);observation.hazard=mV21PlaceKind==PlaceKind::Terrain&&terrain14::fluidAdjacent(w,t.target);
-    observation.aligned=hit.valid&&hit.pos==t.click&&hit.face==t.face;
+    const auto on=[&](const auto& seen){return seen.valid&&seen.pos==t.click&&seen.face==t.face;};
+    observation.aligned=on(hit)&&on(v19Ray(w,restingEye(player),rot));
     const auto action=mPlaceProgress.tick(observation);
     auto finish=[&](int result){
         if(result<0)mLastPlaceFailure=std::string(mPlaceProgress.reason());
@@ -2623,7 +2644,8 @@ bool Bot::returnToStation(sdk::Player* player,const BlockPos& station){
 // Looks at a workstation: 1 with the crosshair on it, 0 while turning, -1 when it cannot be seen from here.
 int Bot::turnToStation(sdk::Player* player,const BlockPos& station,AimController& aim){
     const auto& world=World::get();const auto eye=eyePosition(player->position());
-    const auto hit=v19Ray(world,eye,player->rotation());const bool on=hit.valid&&hit.pos==station;
+    const auto hit=v19Ray(world,eye,player->rotation()),later=v19Ray(world,restingEye(player),player->rotation());
+    const bool on=hit.valid&&hit.pos==station&&later.valid&&later.pos==station;
     if(on&&!mStationMissed)return 1;
     const auto desired=mStationMissed?v19AimPast(world,eye,station,mStationMissed):v19Aim(world,eye,station);
     if(!desired||!core::actions.applyTurnDelta)return on?1:-1;
@@ -5390,7 +5412,11 @@ void Bot::sampleLiquids(sdk::Player* player){
         auto& seen=lava?mLavaSeen:mWaterSeen;
         const auto near=[&](const auto& old){return distSq(old,p)<=12*12;};
         if(std::any_of(seen.begin(),seen.end(),near)||std::any_of(mCast.badPools.begin(),mCast.badPools.end(),near))continue;
-        if(int(foundry::surfaces(world,p,name,4,0).size())<(lava?foundry::kLavaPool:foundry::kWaterPool))continue;
+        if(mSprings.flow(world,p))continue;
+        auto cells=foundry::surfaces(world,p,name,4,0);
+        std::erase_if(cells,[&](const auto& q){return mSprings.flow(world,q);});
+        // Lava that only ran there is of no use, however much of the floor it covers.
+        if(int(cells.size())<(lava?foundry::kLavaPool:foundry::kWaterPool)||(lava&&std::none_of(cells.begin(),cells.end(),[&](const auto& q){return mSprings.sure(world,q);})))continue;
         if(seen.size()>=32)seen.erase(seen.begin());
         seen.push_back(p);
     }
@@ -5403,7 +5429,7 @@ static std::optional<BlockPos> closest(const std::vector<BlockPos>& list,const B
 }
 bool Bot::pauseCast(const std::string& why){stop();log("Obsidian paused: "+why);return true;}
 void Bot::beginCastLeg(sdk::Player* player,const Goal& goal,Cast::Leg leg){
-    mCast.leg=leg;mCast.job.reset();mCast.dug.reset();mCast.digging=mCast.sent=mCast.breaking=false;mCast.ticks=mCast.wait=0;
+    mCast.leg=leg;mCast.job.reset();mCast.dug.reset();mCast.filling.reset();mCast.digging=mCast.sent=mCast.breaking=false;mCast.ticks=mCast.wait=0;
     core::attack::releaseUse();beginHuntLeg(player,goal,Hunt::Leg::Search);
 }
 // On the way somewhere. True when the walk ended here.
@@ -5469,9 +5495,9 @@ int Bot::useBucket(sdk::Player* player,const std::string& item,const BlockPos& c
     if(c.sent){
         core::attack::releaseUse(); // One short touch: a second one would pour it out again.
         ++c.wait;
-        if(v12::quantity(mV13Inventory.stock,item)<c.count){c.sent=false;c.ticks=c.wait=c.failures=0;return 1;}
+        if(v12::quantity(mV13Inventory.stock,c.used)<c.count){c.sent=false;c.ticks=c.wait=c.failures=0;return 1;}
         if(c.wait<=40)return 0;
-        c.sent=false;c.ticks=c.wait=0;return -1;
+        c.sent=false;c.ticks=c.wait=0;return -2; // Touched, and nothing came of it.
     }
     if(++c.ticks>100||v12::quantity(mV13Inventory.stock,item)<1){c.ticks=0;return -1;}
     const auto slot=std::find(mV12Hotbar.begin(),mV12Hotbar.end(),item);
@@ -5484,7 +5510,7 @@ int Bot::useBucket(sdk::Player* player,const std::string& item,const BlockPos& c
     const bool on=hit.valid&&(fill?hit.pos==cell:hit.face==1&&hit.pos==BlockPos{cell.x,cell.y-1,cell.z});
     if(!on||c.ticks<4||std::abs(off.x)>3.f||std::abs(off.y)>3.f)return 0;
     if(!v13::holding(mV13Inventory,item)){if(c.ticks%20==0)mBlazes.held=0;return 0;}
-    c.count=v12::quantity(mV13Inventory.stock,item);
+    c.count=v12::quantity(mV13Inventory.stock,c.used=item);
     if(!core::attack::pressUse())return -1;
     c.sent=true;c.wait=0;return 0;
 }
@@ -5522,7 +5548,7 @@ bool Bot::tickCast(sdk::Player* player){
     if(mTicks!=c.seen+1){ // A fight, a meal or a screen had the hands.
         if(c.digging)core::attack::release();
         if(c.sent)core::attack::releaseUse();
-        c.digging=c.sent=false;c.ticks=c.wait=0;c.job.reset();c.dug.reset();mBlazes.held=0;
+        c.digging=c.sent=false;c.ticks=c.wait=0;c.job.reset();c.dug.reset();c.filling.reset();mBlazes.held=0;
     }
     c.seen=mTicks;
     if(!core::attack::gameplay())return true;
@@ -5531,7 +5557,7 @@ bool Bot::tickCast(sdk::Player* player){
     if(std::string error;(c.sent||c.clock%4==1)&&!refreshV13(player,error))return true;
     const auto& stock=mV13Inventory.stock;const int have=v12::quantity(stock,"obsidian");
     const auto here=standingBlock(player);const auto feet=feetPosition(player->position());
-    const auto anew=[&]{if(c.digging||c.sent){core::attack::release();core::attack::releaseUse();}c.digging=c.sent=c.breaking=false;c.ticks=c.wait=0;c.job.reset();c.dug.reset();};
+    const auto anew=[&]{if(c.digging||c.sent){core::attack::release();core::attack::releaseUse();}c.digging=c.sent=c.breaking=false;c.ticks=c.wait=0;c.job.reset();c.dug.reset();c.filling.reset();};
     if(c.breaking&&(!mForge||terrain14::name(world,mForge->mould)!="obsidian")){anew();c.gather=60;}
     if(c.gather>0){
         --c.gather;
@@ -5544,7 +5570,7 @@ bool Bot::tickCast(sdk::Player* player){
     }
     if(have>=mV20Expected){anew();completeSupplyCheckpoint(player);return true;}
     if(mForge&&distSq(mForge->stand,here)<24*24){
-        if(const auto in=terrain14::name(world,mForge->spring);!in.empty()&&!c.sent)mForge->wet=in=="water";
+        if(const auto in=terrain14::name(world,mForge->spring);!in.empty()&&!c.sent)mForge->wet=in=="water"||in=="flowing_water"; // Just poured, it is called flowing.
         if(!foundry::tight(world,*mForge)){anew();c.badSites.push_back(mForge->stand);mForge.reset();}
     }
     const bool lavaIn=v12::quantity(stock,"lava_bucket")>0,waterIn=v12::quantity(stock,"water_bucket")>0,empty=v12::quantity(stock,"bucket")>0;
@@ -5557,14 +5583,33 @@ bool Bot::tickCast(sdk::Player* player){
         mExecutor.steer(player,sdk::blockCenter(here),false,false,true);return false;
     };
     const auto failed=[&]{if(++c.failures>6){c.failures=0;anew();c.badSites.push_back(mForge->stand);mForge.reset();}};
+    // One touch with the empty bucket. What comes of it shows a few ticks later; walking away before
+    // that would turn the eyes from it, and the bucket stays empty.
+    const auto take=[&](const BlockPos& cell){
+        if(!c.sent)c.block=world.getBlock(cell);
+        const std::string kind(terrain14::name(world,cell));const int done=useBucket(player,"bucket",cell,true);
+        if(c.sent)c.filling=cell;else c.filling.reset();
+        if(done>0){mSprings.took(c.block,v12::quantity(stock,"lava_bucket")>0?"lava":"water");c.refused=0;}
+        else if(done==-2&&!mSprings.sure(world,cell))mSprings.refused(c.block);
+        else if(done==-2){
+            log("Obsidian: the bucket stayed empty at the "+kind+" at "+std::to_string(cell.x)+" "+std::to_string(cell.y)+" "+std::to_string(cell.z));
+            if(++c.refused>=8)pauseCast("the game does not fill the bucket here; fill it by hand and use resume");
+        }
+        return done;
+    };
+    const auto takeJob=[&]{const auto cell=*c.job;const int done=take(cell);if(done<0)c.badCells.push_back(cell);if(done)c.job.reset();};
+    const auto takeBack=[&]{if(const int done=take(mForge->spring)){anew();mForge.reset();if(done>0)log("Obsidian: moving on to other lava");}};
+    if(c.filling){
+        if(c.job)takeJob();else if(mForge)takeBack();else anew();
+        return true;
+    }
     // Fills the bucket at a known pool, or looks for one.
     const auto dip=[&](bool lava){
         auto& seen=lava?mLavaSeen:mWaterSeen;const char* kind=lava?"lava":"water";
         const auto pool=closest(seen,lava?mForge->stand:here,lava?48:1e6);
         if(!pool){
             if(lava){ // On with the water to where there is more of it.
-                if(!atWork())return;
-                if(const int done=useBucket(player,"bucket",mForge->spring,true)){anew();mForge.reset();if(done>0)log("Obsidian: moving on to other lava");}
+                if(atWork())takeBack();
                 return;
             }
             anew();searchLiquid(player,false);return;
@@ -5575,7 +5620,7 @@ bool Bot::tickCast(sdk::Player* player){
                 ++c.wait;mExecutor.steer(player,sdk::blockCenter(here),false,false,true);return;
             }
             auto cells=foundry::surfaces(world,*pool,kind,10,3);
-            std::erase_if(cells,[&](const auto& p){return std::find(c.badCells.begin(),c.badCells.end(),p)!=c.badCells.end();});
+            std::erase_if(cells,[&](const auto& p){return std::find(c.badCells.begin(),c.badCells.end(),p)!=c.badCells.end()||mSprings.flow(world,p);});
             if(combat::standable(world,here))c.job=foundry::dip(world,eyePosition(player->position()),cells);
             if(!c.job){
                 if(c.leg==Cast::Leg::Stand){c.badStands.push_back(here);c.leg=Cast::Leg::Search;}
@@ -5586,9 +5631,7 @@ bool Bot::tickCast(sdk::Player* player){
             }
             c.ticks=c.wait=0;
         }
-        const int done=useBucket(player,"bucket",*c.job,true);
-        if(done<0)c.badCells.push_back(*c.job);
-        if(done)c.job.reset();
+        takeJob();
     };
     if(mForge&&terrain14::name(world,mForge->mould)=="obsidian"){
         if(!atWork())return true;
@@ -5597,6 +5640,10 @@ bool Bot::tickCast(sdk::Player* player){
         return true;
     }
     if(mForge&&mForge->wet){
+        if(waterIn&&!lavaIn&&!empty){ // One bucket more than needed goes into the same hole.
+            if(atWork()&&useBucket(player,"water_bucket",mForge->spring,false)<0)failed();
+            return true;
+        }
         if(lavaIn||c.sent){
             if(!atWork())return true;
             const auto in=terrain14::name(world,mForge->mould);
@@ -5607,7 +5654,7 @@ bool Bot::tickCast(sdk::Player* player){
             return true;
         }
         if(empty){
-            if(const auto in=terrain14::name(world,mForge->mould);in=="lava"&&here==mForge->stand&&++c.wait<=100){mExecutor.pause(player);return true;}
+            if(const auto in=terrain14::name(world,mForge->mould);(in=="lava"||in=="flowing_lava")&&here==mForge->stand&&++c.wait<=100){mExecutor.pause(player);return true;}
             dip(true);return true;
         }
         anew();completeSupplyCheckpoint(player);return true; // Plans for a new bucket.
@@ -6354,7 +6401,7 @@ std::optional<BlockPos> Bot::nextInVein(sdk::Player* player,const BlockPos& from
     std::optional<BlockPos> best;double score=1e30;
     for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz){
         const BlockPos p{from.x+dx,from.y+dy,from.z+dz};
-        if(p==from||(p.x==feet.x&&p.z==feet.z&&p.y<feet.y)||!world.isBreakable(p)||blacklisted(p))continue;
+        if(p==from||(p.x==feet.x&&p.z==feet.z&&p.y<feet.y)||!world.isBreakable(p)||barred(p))continue; // In reach is in reach, wherever it was skipped from.
         const auto* block=static_cast<const sdk::Block*>(world.getBlock(p));
         const auto* name=block?block->fullName():nullptr;
         if(!name||!World::nameMatches(*name,mMineTarget)||terrain14::fluidAdjacent(world,p)||!directBreakInReach(player,p))continue;
@@ -7413,6 +7460,7 @@ void Bot::tickDirectBreak(sdk::Player* player){
 void Bot::tickImpl(sdk::Player *player) {
     ++mTicks;
     if(player)core::attack::tickSlot();else {core::attack::releaseSlot();core::attack::release();resetV21Combat();}
+    if(player){const auto at=player->position();mSlideX=at.x-std::exchange(mWasX,at.x);mSlideZ=at.z-std::exchange(mWasZ,at.z);}
     // Age out HUD messages on every tick.
     {
         std::lock_guard lock(mMessageMutex);
@@ -7445,7 +7493,7 @@ void Bot::tickImpl(sdk::Player *player) {
         if(netherportal::hasDimensionChanged(mLastDimensionId,dimension)){
             mExecutor.reset(player); // Never replay an old-world path in the new dimension.
             mLastTickPosition.reset();mDebris.clear();mDebrisWatch=0;mDiscardPlace.reset();
-            mV36Stations.clear();mOres.clear();mBerth.clear();mKilns.clear();
+            mV36Stations.clear();mOres.clear();mBerth.clear();mKilns.clear();mSprings.clear();
             core::attack::release();
             if(!mV20Wait||mV20Wait->action!="portal"||!mEndEntering){
                 const bool resumeSupply=!mSupplySession.goal.empty()&&!mSupplySession.paused;

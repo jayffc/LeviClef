@@ -118,6 +118,10 @@ private:
     void updateFollowGoal(sdk::Player *player);
     void onPathFinished(sdk::Player *player);
     bool blacklisted(const BlockPos &pos) const;
+    bool barred(const BlockPos& pos) const;          // failed under the pick, or in a dangerous place
+    bool secondLook(const BlockPos& feet);           // at what was skipped from elsewhere
+    sdk::Vec3 restingEye(sdk::Player* player) const; // where the eye is once the sliding is over
+    float mSlideX=0,mSlideZ=0,mWasX=0,mWasZ=0;       // moved since the last tick, whatever that one did
     void beginDirectBreak(const BlockPos &pos);
     v12::Requirement breakRequirement(const BlockPos&) const;
     bool beginTerrain14(sdk::Player*,const BlockPos&);
@@ -191,6 +195,7 @@ private:
     bool tickReplant(sdk::Player*);
     int mMineRemaining = 0;
     int mMinedCount = 0;
+    int mSecondLook = -1;                            // blocks mined at the last second look
     int mMineScanCooldown = 0;
     int mFollowRefreshCooldown = 0;
     void *mFollowTarget = nullptr;
@@ -405,13 +410,15 @@ private:
         int searches=0,failures=0,look=0;
         std::uint64_t seen=0;                        // the last tick it had the hands for itself
         bool sent=false,digging=false,breaking=false; // the bucket was used; the button is held; on obsidian
-        bool lava=false;int count=0;                 // what the search is for; buckets of that kind before the use
+        bool lava=false;int count=0;std::string used; // what the search is for; the bucket used last, and how many there were
         std::optional<BlockPos> job,dug;             // the cell to dip into, and the one being dug
         std::vector<BlockPos> badCells,badStands,badSites,badPools,visited;
+        std::optional<BlockPos> filling;const void* block=nullptr;int refused=0; // the bucket was just dipped in there; what that was; springs in vain
     } mCast;
     bool mNoObsidian=false;                          // none ready-made in sight
     std::optional<foundry::Site> mForge;             // stays in the world when the task is interrupted
     std::vector<BlockPos> mLavaSeen,mWaterSeen;      // pools in the Overworld
+    foundry::Springs mSprings;
     std::minstd_rand mLookout;
     std::uint64_t mTicks=0;
     void sampleLiquids(sdk::Player*);

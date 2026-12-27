@@ -334,7 +334,7 @@ SCENARIO(build_under_attack) { // Two zombies while it stands on its scaffold.
 }
 SCENARIO(build_without_scaffold) { // Says what is missing and goes on once it is there.
     Plan plan(3, 3, 1); plan.fill({0, 0, 0}, {2, 2, 0}, "glass");
-    g.give("glass", 9);
+    g.give("glass", 9); g.inputLag = 1; // None to spare: a touch at the very edge puts one beside the wall.
     bool helped = false;
     CHECK(build(g, plan, 60, [&] { if (!helped && g.said("Build waiting for: 1 dirt")) { g.give("dirt"); helped = true; } }) == 0);
     CHECK(helped); unharmed(g);
@@ -353,7 +353,7 @@ SCENARIO(mine_coal_buried) {
     g.give("stone_pickaxe"); g.give("cooked_beef", 4);
     g.fill({10, 58, 0}, {11, 58, 1}, "coal_ore");
     g.command("mine coal_ore 4");
-    finish(g, 45);
+    finish(g, 25); // One of the four is skipped from the first place, and taken from the next instead of leaving.
     CHECK(g.count("coal") == 4); unharmed(g);
 }
 SCENARIO(mine_iron_deep) {
@@ -773,6 +773,24 @@ SCENARIO(cast_obsidian_makes_the_bucket) {
     g.give("diamond_pickaxe"); g.give("iron_ingot", 3); g.give("crafting_table"); g.give("iron_shovel");
     g.command("supply obsidian 1");
     CHECK(g.run(200, [&] { return g.count("obsidian") >= 1; })); unharmed(g);
+}
+SCENARIO(cast_obsidian_past_a_rivulet) { // Lava that ran over the ground is called lava, too, but only its spring fills a bucket.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {-9, 0, -23}, {-3, 0, -18}, "lava");
+    for (const BlockPos c : {BlockPos{7, 63, 17}, {22, 63, 19}}) { pool(g, {c.x - 3, 0, c.z - 3}, {c.x + 3, 0, c.z + 3}, "air"); g.put(c, "lava"); g.update(c, 1); }
+    g.run(10, [] { return false; }); CHECK(g.at({8, 63, 18}) == "lava");
+    castKit(g); g.command("supply obsidian 3");
+    CHECK(g.run(240, [&] { return g.count("obsidian") >= 3; })); unharmed(g);
+}
+SCENARIO(cast_obsidian_in_a_slow_game) { // The bucket is full only some ticks after the touch.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g); g.inputLag = 6; g.command("supply obsidian 3");
+    CHECK(g.run(180, [&] { return g.count("obsidian") >= 3; })); unharmed(g);
+}
+SCENARIO(cast_obsidian_with_a_dead_bucket) { // It never fills: said plainly instead of going to and fro for ever.
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava");
+    castKit(g); g.run(.2, [] { return false; }); g.command("supply obsidian 1");
+    CHECK(g.run(60, [&] { return g.count("water_bucket") > 0; })); g.deadBucket = true;
+    CHECK(g.run(120, [&] { return g.said("the game does not fill the bucket here"); })); CHECK(g.travelled < 120); unharmed(g);
 }
 SCENARIO(cast_obsidian_in_a_cave) { // Lava lies under the ground, out of sight; water is up here.
     pool(g, {14, 0, -3}, {17, 0, 0}, "water");

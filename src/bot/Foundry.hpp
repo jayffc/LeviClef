@@ -6,7 +6,9 @@
 #include "Ray18.hpp"
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 namespace levibatone::bot::foundry {
 inline constexpr int kLavaPool = 12, kWaterPool = 3; // cells of surface worth walking to
@@ -15,6 +17,40 @@ inline bool liquid(std::string_view n) { return n == "water" || n == "flowing_wa
 inline bool surface(const World& w, const BlockPos& p, std::string_view kind) {
     return terrain14::name(w, p) == kind && w.classify(BlockPos{p.x, p.y + 1, p.z}) == World::Class::Air;
 }
+// What has run somewhere is called like its spring once it is at rest, but a bucket takes only
+// the spring. Every state of a block is one object in the game, so cells in the same state are the
+// same object. What runs gets lower from cell to cell: four alike in a square, or two on top of
+// each other, are springs. The rest is learned from what the bucket takes.
+class Springs {
+public:
+    // For cells of the surface only: further down everything falls alike.
+    bool sure(const World& w, const BlockPos& p) {
+        const void* own = w.getBlock(p);
+        if (!own) return false;
+        if (among(springs, own)) return true;
+        const auto same = [&](int x, int y, int z) { return w.getBlock(BlockPos{p.x + x, p.y + y, p.z + z}) == own; };
+        bool found = same(0, -1, 0);
+        for (const int x : {-1, 1}) for (const int z : {-1, 1}) found |= same(x, 0, 0) && same(0, 0, z) && same(x, 0, z);
+        if (found) add(own, terrain14::name(w, p));
+        return found;
+    }
+    // Of no use: refused twice before, or it is known what a spring of this kind looks like.
+    bool flow(const World& w, const BlockPos& p) {
+        if (sure(w, p)) return false;
+        const void* own = w.getBlock(p); const auto name = terrain14::name(w, p);
+        return std::count(flows.begin(), flows.end(), own) > 1 || std::any_of(springs.begin(), springs.end(), [&](const auto& s) { return s.second == name; });
+    }
+    void took(const void* block, std::string_view name) { if (block && !among(springs, block)) add(block, name); }
+    void refused(const void* block) { if (block && !among(springs, block)) flows.push_back(block); }
+    void clear() { springs.clear(); flows.clear(); }
+private:
+    static bool among(const std::vector<std::pair<const void*, std::string>>& list, const void* block) {
+        return std::any_of(list.begin(), list.end(), [&](const auto& s) { return s.first == block; });
+    }
+    void add(const void* block, std::string_view name) { std::erase(flows, block); springs.emplace_back(block, std::string(name)); }
+    std::vector<std::pair<const void*, std::string>> springs;
+    std::vector<const void*> flows;
+};
 inline std::vector<BlockPos> surfaces(const World& w, const BlockPos& at, std::string_view kind, int radius, int height) {
     std::vector<BlockPos> cells;
     for (int dy = height; dy >= -height; --dy) for (int dx = -radius; dx <= radius; ++dx) for (int dz = -radius; dz <= radius; ++dz)

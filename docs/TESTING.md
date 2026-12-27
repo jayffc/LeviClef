@@ -632,9 +632,29 @@ another component of the player that way to steer it, and that works on the phon
 | `!mine melon` also went for the stems, `!mine melancia` for nothing | Common Portuguese and short names | `knows_melons_by_name` |
 | Cocoa on jungle trunks counted as open; frames, wall corals, stems and the new red shrub as full blocks; lanterns, heads, candles and shelves as floor | Checked all 1,493 block names of the game | `finds_its_way_through_a_jungle`, `block_class` |
 
+A second report from the phone: at the lava the bot only takes aim, leaves, and does that for
+ever. In the simulated game a touch took effect at once, and lava that had run somewhere kept
+the name `flowing_lava`. Neither is true for the game. With both corrected, seven of the eight
+obsidian scenarios failed in just the way that was reported.
+
+| Fault | Correction | Test |
+|---|---|---|
+| One tick after the touch the bot already went back to its workshop, long before the bucket could be full | It stays until the result is known, at most two seconds | `cast_obsidian_in_a_slow_game` |
+| Lava at rest that only ran there is called `lava` as well, but fills no bucket; the bot went back to the same cell for ever | Cells in the same state are the same object: four alike in a square are springs, and what the bucket refused twice is left alone | `cast_obsidian_past_a_rivulet` |
+| Nothing ended a hopeless try | After eight touches in vain it stops and says so | `cast_obsidian_with_a_dead_bucket` |
+| Water just poured is called `flowing_water` for a moment, and counted as gone | Both names count | all of them |
+| A touch at the very edge of a block, while still sliding, put the block one cell too far | The place must also be right for where the sliding ends | `build_without_scaffold`, one tick behind |
+| An ore that could not be dug out from one place was skipped for good; the bot stood in front of it, left and came back half a minute later | Whatever is in reach counts, and before leaving it looks again at what it skipped | `mine_coal_buried`: 16 instead of 45 seconds |
+
+`SIM_LAG=2 build/host-tests/bot_sim` runs every scenario with the game two ticks behind. What
+still fails there is mostly chance (the dragon throws the bot off the edge), and with four
+ticks one building.
+
 Device check: after the start the message `Health is read from the game: N of 20` must come at
 once, with the same number as the hearts, also after a fall. Then walk into a jungle or next to
-melons with nothing to eat in the bag and start `!mine oak_log 8;`.
+melons with nothing to eat in the bag and start `!mine oak_log 8;`. For the lava: diamond
+pickaxe, bucket, sword and food, then `!supply obsidian 2;`; the bucket must be full of lava
+before the bot turns away.
 
 ## 1.6.41-dev health that is read, or at least not made up
 

@@ -20,7 +20,15 @@ jobs:
       - name: Install host dependencies
         run: sudo apt-get update && sudo apt-get install -y g++ zlib1g-dev
       - name: Fetch the component library that the mod is built with
-        run: python3 -c "import sys; sys.path.insert(0, 'scripts'); import build_android as b; from pathlib import Path; b.DEPS = {'entt': b.DEPS['entt']}; b.dependencies(Path('.cache/build-deps').resolve(), True)"
+        run: |
+          python3 - <<'EOF'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import build_android
+          build_android.DEPS = {'entt': build_android.DEPS['entt']}
+          build_android.dependencies(Path('.cache/build-deps').resolve(), True)
+          EOF
       - name: Test production modules with ASan and UBSan
         run: python3 scripts/test_host.py
       - name: Upload validation reports

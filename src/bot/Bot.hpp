@@ -350,7 +350,7 @@ private:
         int landings=0;
         std::uint64_t watched=0;
         int crowded=0;                               // ticks that an enderman has been beside the player
-        bool met=false,exit=false,resting=false,pressed=false,told=false;
+        bool met=false,exit=false,resting=false,pressed=false,told=false;int starving=0;
         std::uint64_t seen=0;
         std::optional<sdk::Vec3> body;               // of the dragon
         sdk::Vec3 speed{};
@@ -533,6 +533,11 @@ private:
     v22::TransferSource mV22Source;
     std::optional<BlockPos> mV22Furnace;
     bool mV22FurnacePlaced=false,mBatchCut=false;
+    // Filled and left alone while the next one is seen to.
+    struct Kiln { BlockPos at; std::string raw,result; int wanted; bool placed; };
+    std::vector<Kiln> mKilns;
+    bool mV22Leave=false;std::string mV22Result;   // this one is left once it burns; what comes out of it
+    int freeFurnaces(sdk::Player*);                 // in the bag and standing around, not in use
     AimController mV22Aim;
     bool tickV21Combat(sdk::Player*);
     void resetV21Combat();
@@ -626,6 +631,31 @@ private:
     bool holdOut(sdk::Player*);
     bool tickFlight(sdk::Player*);
     bool tickRest(sdk::Player*);
+    // Three blocks down with a lid on top, to recover in.
+    struct Burrow {
+        BlockPos top{};                          // where the player stood on the ground
+        enum class Stage { Go, Dig, Close, Rest, Open } stage=Stage::Go;
+        int ticks=0,rested=0,starved=0,failures=0,slips=0; // ticks in this stage, inside, and hungry with nothing to eat
+        bool digging=false;
+    };
+    std::optional<Burrow> mBurrow;int mNoBurrow=0; // ticks before the next try at one
+    bool tickBurrow(sdk::Player*);
+    bool sheltered(sdk::Player*)const;             // nobody gets at the player in there
+    // Provisions.
+    std::optional<BlockPos> knownFood(sdk::Player*,double within)const;
+    void watchLarder(sdk::Player*);                // running only with something to eat in the bag
+    bool betterMeal(sdk::Player*);                 // than the animals the bot is looking for
+    bool tickLarder(sdk::Player*);                 // food first, for a task that brought none
+    std::string currentTask()const;                // as a command
+    bool fetchTool(sdk::Player*,int tier);std::string mErrandTask;
+    std::string mAfterFood;                        // the task to go on with then
+    std::optional<BlockPos> mWorkedAt;bool mBackToWork=false; // where that was, and on the way there
+    std::vector<std::string> backToWork(sdk::Player*);
+    bool mNoBread=false,mWalking=false;            // the recipe did not work out; saving food
+    bool starving(sdk::Player*);
+    int huntPatience(const HuntTarget&)const;      // ticks without a gain
+    int mFoodTrips=0;long long mWalkSaid=-100000;
+    int mFoodPause=0,mFoodHad=-1,mLarderPause=0;   // ticks without picking food from the ground, or without looking for any
     bool gearUpForNether(sdk::Player*);
     int mBuried=0; // ticks of digging the head free
     bool tickBuried(sdk::Player*);

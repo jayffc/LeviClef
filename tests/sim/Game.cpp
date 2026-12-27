@@ -407,11 +407,20 @@ Game::Hit Game::look(double reach) {
     return best;
 }
 
+void Game::wear(int uses) {
+    auto& held=slots[selected];
+    static const std::map<std::string,int> lasts{{"wooden",59},{"stone",131},{"iron",250},{"golden",32},{"diamond",1561},{"netherite",2031}};
+    const auto cut=held.item.rfind('_');if (cut==std::string::npos) return;
+    const auto kind=held.item.substr(cut+1);const auto it=lasts.find(held.item.substr(0,cut));
+    if (it==lasts.end()||(kind!="pickaxe"&&kind!="axe"&&kind!="shovel"&&kind!="sword"&&kind!="hoe")) return;
+    if ((held.worn+=uses)>=it->second) {if (verbose) std::cout<<"  !! "<<held.item<<" broke\n";held={};++toolsBroken;}
+}
 void Game::breakBlock(BlockPos p) {
     const auto name=at(p); const auto r=rock(name); const auto held=tool(slots[selected].item);
     put(p,"air"); update(p,2); ++mined; exhaustion+=.005;
     if (r.tier>0&&(held.kind!=r.tool||held.tier<r.tier)) return;
     for (auto& s:drops(name,int(random()%1000))) if (s.count>0) drop({p.x+.5,p.y+.4,p.z+.5},s);
+    if (r.hardness>0) wear(1);
 }
 // The nearest liquid in sight, if nothing else is in front of it.
 std::optional<BlockPos> Game::lookAtLiquid(double reach) {
@@ -569,7 +578,7 @@ void Game::stepHands() {
         if (hit.entity&&pressed&&hit.distance<=3) { // Monsters have to be closer than blocks.
             auto& e=*hit.entity;e.angry=true;
             if (e.age>=e.immune) {
-                e.immune=e.age+10;const bool big=e.type==EnderDragon;const double blow=damageOf(slots[selected].item);e.health-=big?blow/4+1:blow;e.panic=60;exhaustion+=.1;
+                e.immune=e.age+10;const bool big=e.type==EnderDragon;const double blow=damageOf(slots[selected].item);e.health-=big?blow/4+1:blow;e.panic=60;exhaustion+=.1;wear(1);
                 const double dx=e.body.at.x-body.at.x,dz=e.body.at.z-body.at.z,n=std::max(.01,std::hypot(dx,dz));
                 if (!big) e.body.speed={dx/n*.4,.36,dz/n*.4};
             }
@@ -590,7 +599,11 @@ void Game::stepHands() {
             }
         } else {digging.reset();progress=0;}
     } else {digging.reset();progress=0;}
-    if (use&&slots[selected].item=="bow"&&count("arrow")>0) {++drawn;return;}
+    const auto opens=[&]{ // A table is opened, whatever is in the hand.
+        const auto hit=look(5);
+        return hit.block&&!crouched&&any(at(hit.cell),{"crafting_table","furnace","lit_furnace","chest","barrel"});
+    };
+    if (use&&slots[selected].item=="bow"&&count("arrow")>0&&(drawn||!opens())) {++drawn;return;}
     if (drawn) {if (slots[selected].item=="bow") shootBow(drawn);drawn=0;}
     if (used||use) {
         const auto& food=slots[selected];
@@ -599,7 +612,8 @@ void Game::stepHands() {
         if (food.count>0&&nutrition(food.item)&&hunger<20) {
             if (++eating>=32) {
                 hunger=std::min(20,hunger+nutrition(food.item));eating=0;
-                saturation=std::min(double(hunger),saturation+nutrition(food.item)*(any(food.item,{"cooked_beef","cooked_porkchop","cooked_mutton"})?1.6:1.2));
+                saturation=std::min(double(hunger),saturation+nutrition(food.item)*(any(food.item,{"cooked_beef","cooked_porkchop","cooked_mutton"})?1.6:any(food.item,{"melon_slice","apple"})?.6:food.item=="rotten_flesh"?.2:1.2));
+                if (food.item=="rotten_flesh") exhaustion+=3; // It makes hungry for half a minute.
                 if (!--slots[selected].count) slots[selected]={};
             }
         } else eating=0;

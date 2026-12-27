@@ -26,7 +26,7 @@ public:
 
     static bool keeps(std::string_view name) {
         if (name.starts_with("minecraft:")) name.remove_prefix(10);
-        return name.ends_with("_ore") || name == "ancient_debris" || name == "obsidian" || name == "wood_log" || v12::woodLog(name);
+        return name.ends_with("_ore") || name == "ancient_debris" || name == "obsidian" || name == "wood_log" || v12::woodLog(name) || name == "food_block" || v12::foodBlock(name);
     }
 
     void clear() { cubes.clear(); names.clear(); gone.clear(); order.clear(); next = 0; ready = false; }
@@ -92,6 +92,25 @@ public:
         std::vector<BlockPos> result;
         for (const auto& [cost, pos] : best) if (result.size() < kMost && cost <= limit) result.push_back(pos);
         return result;
+    }
+
+    // The closest one ever seen within that distance. Ground that is not loaded is taken as it was.
+    template <class Skip>
+    std::optional<BlockPos> recall(const World& world, const BlockPos& from, std::string_view target, double within, const Skip& skip) const {
+        std::vector<char> wanted; bool any = false;
+        for (const auto& name : names) { wanted.push_back(World::nameMatches(name, target)); any |= wanted.back() != 0; }
+        if (!any) return std::nullopt;
+        std::optional<BlockPos> best;
+        for (const auto& [cube, finds] : cubes) for (const auto& f : finds) {
+            if (!wanted[f.name]) continue;
+            const double d = apart(f.pos, from);
+            if (d >= within || skip(f.pos)) continue;
+            const auto* block = static_cast<const sdk::Block*>(world.getBlock(f.pos));
+            const auto* name = block ? block->fullName() : nullptr;
+            if (!(name && World::nameMatches(*name, target)) && block && sent(world, f.pos)) continue; // Gone since.
+            within = d; best = f.pos;
+        }
+        return best;
     }
 
     std::size_t known() const { return cubes.size() * kSide * kSide * kSide; }

@@ -78,6 +78,8 @@ inline Rock rock(std::string_view n) {
     if (ends(n, {"_leaves"})) return {.2, "hoe", 0};
     if (ends(n, {"_log", "_wood", "_planks", "_stem"}) || ends(n, {"_fence"})) return {2, "axe", 0};
     if (any(n, {"crafting_table", "chest", "barrel"})) return {2.5, "axe", 0};
+    if (n == "melon_block") return {1, "axe", 0};
+    if (n == "hay_block") return {.5, "hoe", 0};
     if (n == "wooden_door" || ends(n, {"_door"})) return {3, "axe", 0};
     if (any(n, {"dirt", "sand", "red_sand", "coarse_dirt", "soul_sand", "soul_soil", "farmland"})) return {.5, "shovel", 0};
     if (any(n, {"grass_block", "gravel", "clay", "mycelium", "podzol"})) return {.6, "shovel", 0};
@@ -127,6 +129,7 @@ inline std::vector<Stack> drops(std::string_view n, int luck) {
     if (n == "stone") return {{"cobblestone", 1}};
     if (n == "deepslate") return {{"cobbled_deepslate", 1}};
     if (n == "gravel") return {{luck % 10 ? "gravel" : "flint", 1}};
+    if (n == "melon_block") return {{"melon_slice", 3 + luck % 5}};
     if (ends(n, {"_leaves"})) return luck % 20 ? std::vector<Stack>{} : std::vector<Stack>{{"oak_sapling", 1}};
     if (ends(n, {"glass", "glass_pane"}) || any(n, {"tall_grass", "fern", "deadbush", "web", "vine", "snow_layer", "fire"})) return {};
     if (n == "short_grass") return luck % 8 ? std::vector<Stack>{} : std::vector<Stack>{{"wheat_seeds", 1}};
@@ -170,6 +173,9 @@ inline int nutrition(std::string_view item) {
     if (any(item, {"cooked_beef", "cooked_porkchop"})) return 8;
     if (any(item, {"cooked_mutton", "cooked_chicken"})) return 6;
     if (item == "bread") return 5;
+    if (item == "apple") return 4;
+    if (item == "carrot") return 3;
+    if (item == "melon_slice") return 2;
     if (any(item, {"beef", "porkchop"})) return 3;
     if (any(item, {"mutton", "chicken"})) return 2;
     if (item == "rotten_flesh") return 4;

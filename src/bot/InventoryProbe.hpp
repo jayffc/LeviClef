@@ -71,6 +71,7 @@ inline std::string hotbarSpare(const Snapshot& s,std::string_view keep={}){
   if(v12::woodLog(item)||v12::woodPlanks(item)||item=="stick")rank=20;
   if(item=="coal"||item=="charcoal")rank=50;
   if(item=="crafting_table"||item=="furnace"||item=="torch")rank=70;
+  if(v12::snack(item)||item=="rotten_flesh")rank=40;
   if(v12::rawMeat(item)||v12::cookedMeat(item)||item=="bread"||item=="baked_potato"||item=="golden_apple"||item=="shield"||item=="bow"||item=="crossbow"||item=="water_bucket")rank=90;
   for(auto kind:{"pickaxe","sword","axe","shovel","hoe"}){
    int tier=v12::tier(item,kind);if(tier<=0)continue;
@@ -95,7 +96,7 @@ inline std::string mealSpare(const Snapshot& s){
   if(block(item)){(item!=s.slots[most].item?spare:again)=item;continue;}
   if(v12::woodLog(item)||item=="stick"){wood=item;continue;}
   bool tool=false;for(auto kind:{"pickaxe","sword","axe","shovel","hoe"})tool|=v12::tier(item,kind)>0;
-  if(tool||v12::rawMeat(item)||v12::cookedMeat(item)||item=="bread"||item=="baked_potato"||item=="golden_apple"||item=="crafting_table"||item=="furnace"||
+  if(tool||v12::snack(item)||item=="rotten_flesh"||v12::rawMeat(item)||v12::cookedMeat(item)||item=="bread"||item=="baked_potato"||item=="golden_apple"||item=="crafting_table"||item=="furnace"||
      item=="torch"||item=="shield"||item=="bow"||item=="crossbow"||item=="arrow"||item.ends_with("bucket")||item=="flint_and_steel"||item=="obsidian"||
      item=="coal"||item=="charcoal"||item=="ender_pearl"||item=="ender_eye"||item.starts_with("blaze_"))continue;
   return item;

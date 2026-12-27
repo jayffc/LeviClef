@@ -97,6 +97,30 @@ int main(){
   assert(v12::chooseMeal(stocked,hotbar,17,true,true).item=="cooked_porkchop");
   assert(v12::chooseMeal(stocked,hotbar,18,true,true).item.empty());
  }
+ { // What is no loss goes first, the best where every moment counts, raw meat only when nothing else is left.
+  v12::Hotbar hotbar{};hotbar[0]="melon_slice";hotbar[1]="cooked_beef";hotbar[2]="rotten_flesh";hotbar[3]="beef";
+  v12::Stock s{{"melon_slice",6},{"cooked_beef",3},{"rotten_flesh",2},{"beef",4}};
+  assert(v12::chooseMeal(s,hotbar,12,true).item=="rotten_flesh");
+  assert(v12::chooseMeal(s,hotbar,12,true,true).item=="cooked_beef");
+  s.erase("rotten_flesh");assert(v12::chooseMeal(s,hotbar,12,true).item=="melon_slice");
+  s.erase("melon_slice");s.erase("cooked_beef");
+  assert(v12::chooseMeal(s,hotbar,8,true).item.empty());                // Cooked it fills three times as much.
+  assert(v12::chooseMeal(s,hotbar,8,true,true,true).item=="beef");      // Badly hurt.
+  assert(v12::quantity({{"melon_slice",9},{"cooked_beef",2}},"cooked_food")==5&&v12::foodValue("golden_apple")==0);
+ }
+ { // All of iron in one go: mined with the stone pickaxe, melted together in several furnaces.
+  v12::Hotbar h{};h[0]="stone_pickaxe";
+  v12::Stock s{{"oak_log",16},{"cooked_beef",8},{"stone_pickaxe",1},{"crafting_table",1}};
+  auto step=v21::next(s,h,"nether_prep",1);assert(step.action=="mine"&&step.item=="iron_ore"&&step.count==36);
+  s["raw_iron"]=36;step=v21::next(s,h,"nether_prep",1);assert(step.action=="mine"&&step.item=="coal_ore");
+  s["coal"]=9;step=v21::next(s,h,"nether_prep",1);assert(step.action=="mine"&&step.item=="stone");
+  s["cobblestone"]=40;step=v21::next(s,h,"nether_prep",1);assert(step.action=="craft"&&step.item=="furnace"&&step.count==4);
+  s["furnace"]=4;step=v21::next(s,h,"nether_prep",1);assert(step.action=="smelt"&&step.item=="iron_ingot"&&step.count==36);
+  s.erase("raw_iron");s["iron_ingot"]=36;s["stick"]=8;step=v21::next(s,h,"nether_prep",1);assert(step.action=="craft"&&step.item=="iron_pickaxe");
+  assert(v12::furnacesFor(4)==1&&v12::furnacesFor(8)==2&&v12::furnacesFor(16)==3&&v12::furnacesFor(64)==4);
+  // Straw instead of a hunt.
+  assert(v21::next({{"hay_block",2}},{},"food",4).item=="wheat"&&v21::next({{"wheat",9},{"crafting_table",1}},{},"food",4).item=="bread");
+ }
  { // Making room: junk first, then spare stone, then raw meat, and nothing the player brought along.
   using namespace inventorypressure;
   v13::Snapshot bag;bag.size=36;
@@ -289,7 +313,7 @@ int main(){
  dimensional["blaze_rod"]=10;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="hunt"&&stage.item=="ender_pearl");
  const auto fallback=v21::next(dimensional,h,"end_prep",1,1,true);
  assert(fallback.action=="portal"&&fallback.item=="overworld");
- auto stillRods=dimensional;stillRods["blaze_rod"]=9;
+ auto stillRods=dimensional;stillRods["blaze_rod"]=7;
  assert(v21::next(stillRods,h,"end_prep",1,1,true).item=="blaze_rod");
  dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
@@ -301,7 +325,7 @@ int main(){
  // Replay partial inventory checkpoints: three rods buy exactly six new eyes.
  // No portal or duplicate batch is allowed after verified resource gains.
  auto replay=lean;
- replay["ender_eye"]=14;replay["ender_pearl"]=6;replay["blaze_rod"]=3;
+ replay["ender_eye"]=10;replay["ender_pearl"]=6;replay["blaze_rod"]=3;
  auto replayStep=v21::next(replay,h,"end_prep",1,0);
  assert(replayStep.action=="craft"&&replayStep.item=="blaze_powder"&&replayStep.count==6);
  replay.erase("blaze_rod");replay["blaze_powder"]=6;
@@ -320,7 +344,7 @@ int main(){
  assert(!v21::relevantEndPrepTool({"hunt","ender_pearl",2,""},"pickaxe"));
  assert(v21::relevantEndPrepTool({"mine","stone",16,""},"pickaxe"));
  assert(!v21::relevantEndPrepTool({"have","end_prep",1,""},"axe"));
- auto readyPowder=lean;readyPowder["ender_eye"]=12;readyPowder["blaze_rod"]=2;
+ auto readyPowder=lean;readyPowder["ender_eye"]=8;readyPowder["blaze_rod"]=2;
  readyPowder["blaze_powder"]=4;readyPowder["ender_pearl"]=8;
  auto powderCraft=v21::next(readyPowder,{},"end_prep",1,0);
  assert(powderCraft.action=="craft"&&powderCraft.item=="blaze_powder"&&powderCraft.count==4);

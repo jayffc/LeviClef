@@ -10,7 +10,7 @@ inline constexpr bool expendable(std::string_view item){
 }
 // Of no use whatsoever: goes even if the player had it before.
 inline bool rubbish(std::string_view item){
- for(const auto name:{"rotten_flesh","spider_eye","poisonous_potato","andesite","diorite","granite","tuff","calcite","dripstone_block","pointed_dripstone",
+ for(const auto name:{"spider_eye","poisonous_potato","andesite","diorite","granite","tuff","calcite","dripstone_block","pointed_dripstone",
                       "basalt","smooth_basalt"})if(item==name)return true;
  return false;
 }
@@ -39,7 +39,7 @@ inline int stackLimit(std::string_view item){
     item=="blaze_rod"||item=="arrow"||item=="feather"||item=="string"||item=="bone"||
     item=="leather"||item=="redstone"||item=="lapis_lazuli"||item=="quartz"||
     item=="netherrack"||item=="dirt"||item=="sand"||item=="ancient_debris"||v12::woodLog(item)||item=="crafting_table"||item=="furnace"||
-    v12::cookedMeat(item)||item=="blaze_powder"||item=="ender_eye"||item=="string"||item=="gravel"||item=="nether_brick"||
+    v12::foodValue(item)>0||item=="rotten_flesh"||item=="wheat"||item=="hay_block"||item=="blaze_powder"||item=="ender_eye"||item=="string"||item=="gravel"||item=="nether_brick"||
     v12::woodPlanks(item)||item=="stick"||item=="torch"||item=="iron_ingot"||item=="gold_ingot")return 64;
  return 0; // Unknown or aggregate; only a genuinely empty slot counts.
 }
@@ -70,6 +70,7 @@ inline bool spare(const v12::Stock& stock,const std::string& item,int count,int 
  const int owned=v12::quantity(stock,item),before=kept?v12::quantity(*kept,item):0;
  if(count<1||owned<count||before>=kNeeded)return false;
  if(rubbish(item))return true;
+ if(item=="rotten_flesh")return last!=Last::No||v12::quantity(stock,"cooked_food")>=8; // Until then it is food.
  const bool worn=outclassed(stock,item);
  if(junk(item)||worn||v12::rawMeat(item))return kept&&(owned-count>=before||(last!=Last::No&&junk(item)));
  if(last>=Last::Junk&&twice(stock,item))return true;
@@ -121,9 +122,10 @@ inline int freeSlots(const v13::Snapshot& bag){
  return n;
 }
 struct Discard {
- enum class Phase { Idle, Selecting, Held, Verify, Manual };
+ enum class Phase { Idle, Selecting, Held, Again, Verify, Manual };
  Phase phase=Phase::Idle;
  int ticks=0,attempts=0;
+ int sent=0,burst=1;bool proven=false; // presses since the last look; once one has worked several go without a look in between
  bool retryWhenStoneMoves=false;
  bool tidy=false; // in good time, and the whole stack
  Last last=Last::No;
@@ -132,6 +134,11 @@ struct Discard {
  std::optional<float> heading;int turning=0; // thrown that way
  void reset(){*this={};}
  void waitManually(){phase=Phase::Manual;ticks=0;}
+ int gone(const v13::Snapshot& after) const {
+  if(candidate.slot<0||candidate.slot>=9)return 0;
+  const auto& slot=after.slots[candidate.slot];
+  return candidate.count-(slot.item==candidate.item?slot.count:0);
+ }
  // Nothing changed yet, the verified slot lost junk, or unexpected changes.
  enum class Outcome { Pending, Progress, Changed };
  Outcome verify(const v13::Snapshot& after) const {

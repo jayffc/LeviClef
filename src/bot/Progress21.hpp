@@ -1,5 +1,6 @@
 #pragma once
 #include "SurvivalTasks.hpp"
+#include <optional>
 namespace levibatone::bot::v21 {
 inline bool satisfied(const v12::Stock& s,const v12::Hotbar& h,const std::string& id,int n){
  if(v12::quantity(s,id)>=n)return true;
@@ -13,7 +14,7 @@ inline bool satisfied(const v12::Stock& s,const v12::Hotbar& h,const std::string
 inline bool buildingBlock(const std::string& i){return i=="cobblestone"||i=="cobbled_deepslate"||i=="stone"||i=="dirt"||i=="netherrack"||i=="blackstone"||v12::woodPlanks(i);}
 // Meals: a few for the start, a bag full for the Nether, where every wound costs some.
 inline constexpr int firstFoodTarget=8,netherFoodLow=16,netherFoodTarget=28;
-inline constexpr int endEyeTarget=20,endArrowTarget=64,endFoodTarget=16,endBlockTarget=128;
+inline constexpr int endEyeTarget=16,endArrowTarget=64,endFoodTarget=16,endBlockTarget=128;
 inline int buildingStock(const v12::Stock& s,int cap=endBlockTarget){
  int count=0;
  for(const auto& [id,n]:s)if(n>0&&buildingBlock(id))count+=std::min(n,cap-count);
@@ -37,6 +38,35 @@ inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
  if(step.action=="cast")return kind=="pickaxe";
  if(step.action=="mine")return v12::requirement(step.item).kind==kind;
  return false;
+}
+// Ingots for all that is still to be made of iron. It is mined with the stone pickaxe in
+// one go, melted in one place and made there: a trip and a furnace for every piece costs more.
+// One sword lasts for 250 blows, and the way to the End takes more: a second one in the bag
+// saves a trip home in the middle of a hunt. Made along with the rest, never fetched on its own.
+inline int goodSwords(const v12::Stock& s){
+ int n=0;for(const auto& [id,count]:s)if(count>0&&v12::tier(id,"sword")>=3)n+=count;
+ return n;
+}
+inline int ironMissing(const v12::Stock& s,const v12::Hotbar& h,bool armsOnly=false){
+ int ingots=0;
+ for(const std::string id:{"iron_sword","shield","iron_helmet","iron_chestplate","iron_leggings","iron_boots","iron_pickaxe","bucket","flint_and_steel"}){
+  if(armsOnly&&id=="iron_pickaxe")break;
+  const auto recipe=v12::recipes().find(id);
+  if(satisfied(s,h,id,1)||recipe==v12::recipes().end())continue;
+  for(const auto& [part,count]:recipe->second.ingredients)if(part=="iron_ingot")ingots+=count;
+ }
+ if(ingots>0&&!armsOnly)ingots+=2*std::max(0,(satisfied(s,h,"iron_sword",1)?2:1)-goodSwords(s));
+ return ingots;
+}
+inline std::optional<v12::Need> ironBatch(const v12::Stock& s,const v12::Hotbar& h,bool armsOnly=false){
+ const int all=ironMissing(s,h,armsOnly),open=all-v12::quantity(s,"iron_ingot");
+ if(open<=0)return std::nullopt;
+ if(v12::quantity(s,"raw_iron")<open)return v12::next(s,h,"raw_iron",open);
+ const int coal=(open+7)/8;
+ if(v12::quantity(s,"coal")<coal)return v12::next(s,h,"coal",coal+4); // Some for the meals, too.
+ // Even the stone for them is worth it: 24 blocks against minutes of waiting.
+ if(const int fires=v12::furnacesFor(open);v12::quantity(s,"furnace")<fires)return v12::next(s,h,"furnace",fires);
+ return v12::next(s,h,"iron_ingot",all);
 }
 inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false,bool existingNetherFrame=false,bool frugal=false,bool endOpen=false){
  using P=std::pair<std::string,int>;
@@ -65,6 +95,9 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    }
    if(available>0)return v12::next(s,h,cooked,v12::quantity(s,cooked)+std::min(missing,available));
   }
+  // Straw from a village.
+  if(const int wheat=v12::quantity(s,"wheat");wheat>=3)return v12::next(s,h,"bread",v12::quantity(s,"bread")+std::min(missing,wheat/3));
+  if(v12::quantity(s,"hay_block")>0)return v12::next(s,h,"wheat",v12::quantity(s,"wheat")+9);
   if(dimension==1)return {"portal","overworld",1,"nether_portal"};
   if(v12::availableTier(h,s,"sword")<1)return v12::next(s,h,"wooden_sword",1);
   return {"hunt","raw_food",missing,""};
@@ -114,6 +147,7 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
   if(ingredients.eyesMissing)return v12::next(s,h,"ender_eye",endEyeTarget);
+  if(const auto step=ironBatch(s,h,true))return *step;
   const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
        {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};
   for(const auto& [id,count]:kit)
@@ -137,13 +171,16 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  std::vector<P> needs={{"wooden_pickaxe",1},{"stone_pickaxe",1},{"iron_pickaxe",1}};
  // Existing higher-tier pickaxes satisfy earlier milestones, avoiding waste.
  for(auto& [id,q]:needs){int tier=v12::tier(id,"pickaxe");if(tier&&v12::availableTier(h,s)>=tier)continue;
-  if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);}
+  if(!satisfied(s,h,id,q)&&id!="iron_pickaxe")return v12::next(s,h,id,q);}
+ if(goal!="diamond_route")if(const auto step=ironBatch(s,h))return *step;
+ if(!satisfied(s,h,"iron_pickaxe",1)&&v12::availableTier(h,s)<3)return v12::next(s,h,"iron_pickaxe",1);
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
  std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1}};
  if(!existingNetherFrame||goal=="nether_mine_prep")prep.push_back({"diamond_pickaxe",1});
  prep.insert(prep.end(),{{"bucket",1},{"flint_and_steel",1},{"golden_boots",1}});
  if(goal=="nether_mine_prep")prep.push_back({"obsidian",10});
  for(auto& [id,q]:prep)if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);
+ if(goodSwords(s)<2&&v12::quantity(s,"iron_ingot")>=2)return v12::next(s,h,"iron_sword",v12::quantity(s,"iron_sword")+1);
  const int missing=64-buildingStock(s,64);
  if(missing>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missing);
  // Now that there is armor to hunt in. Whatever is in the bag gets cooked, too.
@@ -157,6 +194,7 @@ inline std::string query(const std::string& i){
  if(i=="stick")return "GRAVETO";if(i=="torch")return "TOCHA";
  if(i=="crafting_table")return "BANCADA";if(i=="furnace")return "FORNALHA";
  if(i=="golden_boots")return "BOTAS DE OURO";
+ if(i=="bread")return "PAO";if(i=="wheat")return "TRIGO";if(i=="stone_shovel")return "PA DE PEDRA";
  if(i=="blaze_powder")return "PO DE BLAZE";
  if(i=="ender_eye")return "OLHO DO ENDER";
  if(i=="netherite_ingot")return "BARRA DE NETHERITA";

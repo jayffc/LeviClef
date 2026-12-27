@@ -97,8 +97,13 @@ inline Game::Generator world(std::uint32_t seed) {
 }
 
 // Herds graze on about every seventh piece of land.
-inline void herds(Game& g, std::uint32_t seed, int chunkX, int chunkZ) {
-    if (chance(seed + 900, chunkX, 0, chunkZ) > .14) return;
+inline void herds(Game& g, std::uint32_t seed, int chunkX, int chunkZ, bool scarce = false) {
+    if (scarce && chance(seed + 902, chunkX, 0, chunkZ) < .04) // Melons, as in a jungle.
+        for (int i = 0; i < 4; ++i) {
+            const int x = chunkX * 16 + 4 + int(mix(seed + 903, chunkX, i, chunkZ) % 8), z = chunkZ * 16 + 4 + int(mix(seed + 904, chunkX, i, chunkZ) % 8), top = ground(seed, x, z);
+            if (g.at({x, top, z}) == "grass_block" && top > Sea) g.put({x, top + 1, z}, "melon_block");
+        }
+    if (chance(seed + 900, chunkX, 0, chunkZ) > (scarce ? .02 : .14)) return;
     const auto roll = mix(seed + 901, chunkX, 0, chunkZ);
     const int type = roll % 4 == 0 ? Cow : roll % 4 == 1 ? Pig : roll % 4 == 2 ? Sheep : Chicken;
     for (int i = 0; i < 4; ++i) {
@@ -108,9 +113,9 @@ inline void herds(Game& g, std::uint32_t seed, int chunkX, int chunkZ) {
 }
 
 // Starts the player on dry ground near the origin.
-inline void enter(Game& g, std::uint32_t seed, bool life = false) {
+inline void enter(Game& g, std::uint32_t seed, bool life = false, bool scarce = false) {
     g.generate = world(seed);
-    if (life) { g.monsters = true; g.populate = [seed](Game& game, int x, int z) { herds(game, seed, x, z); }; }
+    if (life) { g.monsters = true; g.populate = [seed, scarce](Game& game, int x, int z) { herds(game, seed, x, z, scarce); }; }
     for (int r = 0; r < 400; ++r) {
         const int x = int(mix(seed, r, 1, 0) % (20 + r)) - (20 + r) / 2, z = int(mix(seed, r, 2, 0) % (20 + r)) - (20 + r) / 2;
         const int top = ground(seed, x, z);

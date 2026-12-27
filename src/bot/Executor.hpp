@@ -28,6 +28,9 @@ public:
         int stuckTicks = 0;
     };
 
+    // Running costs a point of hunger every 40 blocks, walking next to nothing.
+    void walk(bool on) { mWalk = on; }
+
     // Called from the pre-tick hook. Writes input for this tick.
     using BlockedEdge = std::pair<BlockPos, BlockPos>;
     std::optional<BlockedEdge> tick(sdk::Player *player);
@@ -67,6 +70,7 @@ public:
     }
 
 private:
+    bool mWalk = false;
     float mGaze = 0;
     enum class Act { Move, Break, Place };
 

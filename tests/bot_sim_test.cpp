@@ -350,7 +350,7 @@ SCENARIO(mine_coal_visible) {
     CHECK(g.count("coal") == 3); unharmed(g);
 }
 SCENARIO(mine_coal_buried) {
-    g.give("stone_pickaxe");
+    g.give("stone_pickaxe"); g.give("cooked_beef", 4);
     g.fill({10, 58, 0}, {11, 58, 1}, "coal_ore");
     g.command("mine coal_ore 4");
     finish(g, 45);
@@ -430,6 +430,61 @@ SCENARIO(smelt_full_coal) { // One coal is exactly enough for eight.
     g.give("raw_iron", 8); g.give("coal", 1, 1); g.give("furnace", 1, 2);
     g.command("supply iron_ingot 8");
     smelted(g, 8, 110); unharmed(g);
+}
+SCENARIO(smelts_in_several_furnaces) { // 24 of them take four minutes in one.
+    g.give("raw_iron", 24); g.give("coal", 8); g.give("cobblestone", 40); g.give("crafting_table"); g.give("stone_pickaxe"); g.give("furnace");
+    g.command("supply iron_ingot 24"); CHECK(g.run(95, [&] { return g.count("iron_ingot") >= 24; }));
+    CHECK(g.said("Furnace 3 burns")); CHECK(g.count("raw_iron") == 0); unharmed(g);
+}
+SCENARIO(smelts_the_meat_along) {
+    g.give("raw_iron", 16); g.give("coal", 8); g.give("beef", 4); g.give("cobblestone", 40); g.give("crafting_table"); g.give("stone_pickaxe"); g.give("furnace", 4);
+    g.command("supply iron_ingot 16"); CHECK(g.run(110, [&] { return g.count("iron_ingot") >= 16 && g.count("cooked_beef") >= 4; })); unharmed(g);
+}
+SCENARIO(empties_the_furnaces_after_a_fight) {
+    g.give("raw_iron", 16); g.give("coal", 8); g.give("furnace", 4); g.give("crafting_table"); g.give("stone_pickaxe"); g.give("iron_sword");
+    g.command("supply iron_ingot 16"); CHECK(g.run(60, [&] { return g.said("Furnace 2 burns"); }));
+    g.spawn(Zombie, {g.body.at.x + 7, 64, g.body.at.z + 5}, 20);
+    CHECK(g.run(150, [&] { return g.count("iron_ingot") >= 16; })); CHECK(g.health > 8);
+}
+SCENARIO(makes_all_iron_things_in_one_go) {
+    g.fill({14, 60, -6}, {17, 63, -4}, "iron_ore"); g.fill({14, 60, 4}, {17, 62, 5}, "coal_ore");
+    for (int x = 0; x < 4; ++x) g.fill({-8 - x * 3, 64, 0}, {-8 - x * 3, 68, 0}, "oak_log");
+    g.give("cooked_beef", 12); g.give("oak_log", 16); g.give("stone_pickaxe"); g.give("stone_sword"); g.give("crafting_table");
+    g.command("netherprep"); CHECK(g.run(330, [&] { return g.armor[1].item == "iron_chestplate" && g.armor[0].item == "iron_helmet" && g.count("shield") > 0; }));
+    int stops = 0; for (const auto& line : g.log) if (line.text.find("checkpoint: smelt") != std::string::npos) ++stops;
+    CHECK(stops <= 2); unharmed(g); // The second one after digging room for the last furnace, in the same place.
+}
+SCENARIO(goes_on_mining_when_the_pickaxe_breaks) { // A plain command, no preparation.
+    g.fill({20, 56, -3}, {60, 60, 3}, "stone"); for (int i = 0; i < 12; ++i) g.put({24 + i * 3, 58, i % 3 - 1}, "coal_ore");
+    g.give("cooked_beef", 12); g.give("oak_log", 4); g.give("cobblestone", 12); g.give("wooden_pickaxe"); g.give("crafting_table");
+    for (auto& slot : g.slots) if (slot.item == "wooden_pickaxe") slot.worn = 50;
+    g.command("mine coal_ore 8"); CHECK(g.run(200, [&] { return g.count("coal") >= 8; })); CHECK(g.toolsBroken >= 1); unharmed(g);
+}
+SCENARIO(makes_a_shovel_for_much_gravel) { // Nine in ten blocks hold no flint. The bow is in the hand.
+    g.give("bow"); g.give("arrow", 8); g.give("oak_planks", 4); g.give("cobblestone", 8); g.give("stick", 6); g.give("feather", 12); g.give("crafting_table"); g.give("stone_pickaxe"); g.give("cooked_beef", 6);
+    g.fill({14, 60, -4}, {24, 63, 4}, "gravel");
+    g.command("supply arrow 40"); CHECK(g.run(200, [&] { return g.count("arrow") >= 40; })); CHECK(g.count("stone_shovel") == 1); unharmed(g);
+}
+SCENARIO(furnaces_do_not_hide_each_other) { // One cell wide and two high: no room side by side.
+    g.fill({-12, 60, -12}, {12, 70, 12}, "stone"); g.fill({-4, 64, 0}, {4, 65, 0}, "air"); g.place(.5, 64, .5);
+    g.give("raw_iron", 16); g.give("coal", 8); g.give("furnace", 3); g.give("crafting_table"); g.give("stone_pickaxe");
+    g.command("supply iron_ingot 16"); CHECK(g.run(150, [&] { return g.count("iron_ingot") >= 16; }));
+    CHECK(!g.said("out of sight")); unharmed(g);
+}
+SCENARIO(goes_on_without_a_furnace_out_of_sight) { // Somebody builds a wall in front of it.
+    g.give("raw_iron", 16); g.give("coal", 8); g.give("furnace", 3); g.give("crafting_table"); g.give("stone_pickaxe");
+    g.command("supply iron_ingot 10"); CHECK(g.run(60, [&] { return g.said("Furnace 2 burns"); }));
+    for (int x = -4; x <= 4; ++x) for (int z = -4; z <= 4; ++z) if (g.at({x, 64, z}).ends_with("furnace")) {
+        for (const BlockPos d : {BlockPos{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}}) if (g.at({x + d.x, 64 + d.y, z + d.z}) == "air" && !(x + d.x == g.feet().x && z + d.z == g.feet().z)) g.put({x + d.x, 64 + d.y, z + d.z}, "bedrock");
+        break;
+    }
+    CHECK(g.run(200, [&] { return Bot::get().mode() == Bot::Mode::Idle && g.count("iron_ingot") >= 5; }));
+}
+SCENARIO(makes_another_pickaxe_when_one_wears_out) { // 131 blocks with one of stone.
+    g.fill({20, 56, -3}, {60, 60, 3}, "stone"); for (int i = 0; i < 12; ++i) g.put({24 + i * 3, 58, i % 3 - 1}, "iron_ore");
+    g.give("cooked_beef", 12); g.give("oak_log", 8); g.give("cobblestone", 12); g.give("stone_pickaxe"); g.give("crafting_table");
+    for (auto& slot : g.slots) if (slot.item == "stone_pickaxe") slot.worn = 125;
+    g.command("supply raw_iron 8"); CHECK(g.run(240, [&] { return g.count("raw_iron") >= 8; })); CHECK(g.toolsBroken >= 1); unharmed(g);
 }
 SCENARIO(smelt_fire_goes_out) { // Take back what is left and light it again.
     g.coalTicks = 1300;
@@ -573,6 +628,13 @@ SCENARIO(dragon_falls_and_the_bot_stays) { // The exit is only taken when asked 
     CHECK(g.dimension == 2 && !g.won);
     g.command("dragon exit");
     CHECK(g.run(120, [&] { return g.won; }));
+}
+SCENARIO(finishes_the_dragon_without_food) { // Hurt, and nothing to heal with: waiting would never end.
+    intoEnd(g, 33);
+    for (auto& slot : g.slots) if (slot.item == "cooked_beef") slot = {};
+    g.command("dragon"); CHECK(g.run(300, [&] { return g.dragon.phase != Dragon::Dead && g.said("crystal destroyed"); }));
+    g.hunger = 12; g.saturation = 0; g.health = 11;
+    CHECK(g.run(60, [&] { g.health = std::max(g.health, 8.); return g.said("finishing the fight as it is"); }));
 }
 SCENARIO(dragon_only_in_the_end) {
     endKit(g);
@@ -753,7 +815,7 @@ static void fetchesRods(Game& g, int rods, double seconds) {
     g.spawners.push_back({{52, 64, 0}}); g.monsters = true;
     CHECK(g.run(seconds, [&] { return g.count("blaze_rod") + g.count("blaze_powder") / 2 >= rods; }));
 }
-SCENARIO(nether_ten_rods) { fetchesRods(g, 10, 1500); }
+SCENARIO(nether_eight_rods) { fetchesRods(g, 8, 1500); }
 SCENARIO(nether_health_unknown) { g.healthKnown = false; fetchesRods(g, 1, 600); }
 SCENARIO(nether_starving) { // Hurt, too hungry to heal and nothing to eat: home for food instead of waiting for ever.
     intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 40); });
@@ -977,7 +1039,7 @@ SCENARIO(survives_skeleton) {
     mineBeside(g, 8); CHECK(g.near(64, Skeleton).empty());
 }
 SCENARIO(gives_up_on_zombie_below) { // In a hole it can be seen but not reached, and it cannot come up.
-    g.give("iron_sword");
+    g.give("iron_sword"); g.give("cooked_beef", 4);
     g.fill({8, 60, -1}, {10, 63, 1}, "air"); g.spawn(Zombie, {9.5, 60, .5}, 20);
     mineBeside(g, 14); CHECK(g.seconds() < 40);
 }
@@ -1095,7 +1157,7 @@ SCENARIO(leaves_a_heap_it_cannot_carry) { // Whatever it throws away, something 
     g.fill({-30, 64, -30}, {30, 68, 30}, "stone"); g.fill({-24, 64, 0}, {0, 65, 0}, "air"); // A tunnel, so the way on needs a pickaxe.
     g.fill({28, 64, 28}, {28, 68, 28}, "oak_log"); g.place(-23.5, 64, .5);
     g.command("goto 0 64 0"); CHECK(g.run(30, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
-    for (const char* item : {"iron_sword", "bow", "shield", "bucket", "flint_and_steel", "cooked_beef", "crafting_table", "blaze_rod", "compass"}) g.give(item);
+    for (const char* item : {"iron_sword", "bow", "shield", "bucket", "flint_and_steel", "cooked_beef", "crafting_table", "blaze_rod", "compass"}) g.give(item, item == std::string("cooked_beef") ? 5 : 1);
     g.command("supply oak_log 1"); g.step();
     fillBag(g); g.slots[20] = {"diamond_pickaxe", 1};
     for (int n = 0; n < 40; ++n) g.drop({.5, 64.2, .5}, {n % 2 ? "cobbled_deepslate" : "netherrack", 64});
@@ -1106,6 +1168,64 @@ SCENARIO(dresses_first_when_its_hands_are_full) { // Naked after a death, the ar
     for (const char* item : {"iron_helmet", "iron_chestplate", "iron_leggings", "shield", "bucket", "compass", "clock", "bow", "blaze_rod"}) g.give(item);
     g.command("supply oak_log 1"); g.step(); fillBag(g); g.slots[20] = {"diamond_pickaxe", 1}; g.slots[21] = {"iron_sword", 1};
     CHECK(g.run(90, [&] { return g.count("oak_log") >= 1; })); CHECK(g.armor[0].item == "iron_helmet"); CHECK(g.armor[2].item == "iron_leggings"); unharmed(g);
+}
+SCENARIO(eats_melons) { // No animal far and wide.
+    for (const BlockPos p : {BlockPos{18, 64, 3}, {20, 64, 4}, {19, 64, 6}, {22, 64, 2}}) g.put(p, "melon_block");
+    g.give("wooden_sword"); g.hunger = 7; g.saturation = 0;
+    g.command("supply food 2"); CHECK(g.run(90, [&] { return g.count("melon_slice") * 2 >= 12 && g.hunger >= 13; }));
+    CHECK(g.run(60, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); unharmed(g);
+}
+SCENARIO(bakes_bread_from_straw) {
+    for (int x = 14; x < 17; ++x) g.put({x, 64, 9}, "hay_block");
+    g.give("wooden_sword"); g.give("crafting_table"); g.command("supply food 4");
+    CHECK(g.run(120, [&] { return g.count("bread") >= 4; })); unharmed(g);
+}
+SCENARIO(goes_back_to_the_melons_it_passed) {
+    for (int x = 3; x < 7; ++x) g.put({x, 64, 12}, "melon_block");
+    g.give("wooden_sword"); g.command("goto 80 64 0"); CHECK(g.run(60, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    g.command("supply food 2"); CHECK(g.run(120, [&] { return g.count("melon_slice") >= 6; })); unharmed(g);
+}
+SCENARIO(cooks_instead_of_eating_it_raw) {
+    g.give("wooden_sword"); g.give("cobblestone", 16); g.give("coal", 4); g.give("oak_planks", 8); g.give("crafting_table"); g.give("stone_pickaxe");
+    g.give("beef", 2); g.hunger = 9; g.saturation = 0;
+    g.command("supply food 6"); CHECK(g.run(90, [&] { return g.hunger >= 16; }));
+    CHECK(!g.said("Raw meat eaten")); unharmed(g);
+}
+SCENARIO(eats_what_zombies_leave) {
+    g.give("wooden_sword"); g.give("rotten_flesh", 5); g.hunger = 8; g.saturation = 0;
+    g.command("goto 60 64 0"); CHECK(g.run(60, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); CHECK(g.hunger >= 14); unharmed(g);
+}
+SCENARIO(walks_when_there_is_nothing_to_eat) {
+    g.saturation = 0; g.command("goto 160 64 0"); CHECK(g.run(90, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    CHECK(g.hunger >= 19); unharmed(g);
+}
+SCENARIO(runs_with_food_in_the_bag) {
+    g.give("cooked_beef", 6); g.command("goto 160 64 0"); CHECK(g.run(36, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); unharmed(g);
+}
+SCENARIO(gets_food_in_the_middle_of_a_long_task) {
+    for (int x = 16; x < 20; ++x) g.put({x, 64, 9}, "melon_block");
+    for (int x = -20; x < -12; ++x) g.put({x, 64, -6}, "oak_log");
+    g.give("stone_axe"); g.give("wooden_sword"); g.hunger = 7; g.saturation = 0;
+    g.command("mine oak_log 8"); CHECK(g.run(200, [&] { return g.count("oak_log") >= 8; }));
+    CHECK(g.said("food first, then on with")); CHECK(g.hunger >= 12); unharmed(g);
+}
+SCENARIO(digs_in_to_recover) { // In the open, in the middle of the night.
+    g.give("iron_sword"); g.give("stone_pickaxe"); g.give("stone_shovel"); g.give("cobblestone", 8); g.give("cooked_beef", 8);
+    g.health = 8; g.hunger = 14; g.command("goto 60 64 0"); CHECK(g.run(20, [&] { return g.said("Sheltered; recovering"); }));
+    CHECK(g.feet().y <= 61);
+    g.spawn(Zombie, {g.body.at.x + 3, 64, g.body.at.z}, 20); g.spawn(Zombie, {g.body.at.x - 3, 64, g.body.at.z + 1}, 20);
+    CHECK(g.run(60, [&] { return g.health >= 19; }));
+    CHECK(g.run(15, [&] { return g.feet().y >= 64; })); // Out again without delay.
+    CHECK(g.run(90, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); CHECK(g.feet().x >= 58); CHECK(g.health > 8);
+}
+SCENARIO(does_not_wait_in_the_hole_for_nothing) { // Raw meat is kept to be cooked: without a meal nothing heals.
+    g.give("stone_pickaxe"); g.give("cobblestone", 8); g.give("beef", 4); g.health = 9; g.hunger = 13; g.saturation = 0;
+    g.command("goto 60 64 0"); CHECK(g.run(90, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); CHECK(g.feet().x >= 58);
+}
+SCENARIO(digs_in_without_a_block_in_the_bag) {
+    g.give("cooked_beef", 8); g.health = 8; g.hunger = 14;
+    g.command("goto 60 64 0"); CHECK(g.run(30, [&] { return g.said("Sheltered; recovering"); }));
+    CHECK(g.run(180, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); CHECK(g.feet().x >= 58); CHECK(g.health >= 19); unharmed(g);
 }
 SCENARIO(starts_over_when_nothing_is_left) { // What it carried burnt.
     g.respawns = true;

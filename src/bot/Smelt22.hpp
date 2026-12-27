@@ -23,6 +23,7 @@ inline int slot(const v13::Snapshot& snap,const std::string& item){
  for(int i=0;i<snap.size&&i<36;++i)if(snap.slots[i].item==item&&snap.slots[i].count>0)return i;
  return -1;
 }
+using v12::kFurnaces;using v12::furnacesFor;
 inline int fuelFor(int n){n=std::max(0,n);return n/8+(n%8!=0);}
 struct TransferSource {
  bool hotbar=true, triedOther=false;

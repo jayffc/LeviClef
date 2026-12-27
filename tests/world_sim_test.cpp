@@ -46,6 +46,10 @@ const std::vector<Task> tasks{
     {"obsidian", {{"diamond_pickaxe",1},{"iron_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
                   {"iron_leggings",1},{"iron_boots",1},{"golden_boots",1},{"bucket",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"oak_log",24},{"torch",32}},
                  "endprep", "", 0, 3600, "Nether portal transition verified"},
+    // Provisions from an empty inventory, also where there is hardly an animal.
+    {"food", {}, "supply food 12", "", 0, 3600, "food reserve ready"},
+    {"food_scarce", {}, "supply food 12", "", 0, 3600, "food reserve ready"},
+    {"prep_scarce", {}, "netherprep", "", 0, 14400, "Nether supplies ready"},
     {"from_nothing", {}, "endprep", "", 0, 14400, "Nether portal transition verified"},
     // The whole game with one command, from an empty inventory to the credits.
     {"zero", {}, "beatgame", "", 0, 28800, "End exit: Overworld transition verified"},
@@ -112,7 +116,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     if (std::getenv("SIM_ABSENT_AIR")) g.absentAir = true;
     const bool night = !std::strncmp(task.name, "night", 5);
-    nature::enter(g, seed, task.done || night);
+    nature::enter(g, seed, task.done || night, std::strstr(task.name, "_scarce") != nullptr);
     if (night) g.tick = 13200;
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     const bool dragon = !std::strncmp(task.name, "dragon", 6);

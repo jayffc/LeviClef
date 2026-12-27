@@ -368,7 +368,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     if (command == "stop" || command == "cancel") {
         const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mLiquidTicks>0 || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
-        mSupplySession.clear();stop();mUserStopped=true;mOnward=mBeat=false;mRescue={};mFall={};
+        mSupplySession.clear();stop();mUserStopped=true;mAfterFood.clear();mBackToWork=false;mOnward=mBeat=false;mRescue={};mFall={};
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
@@ -536,7 +536,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
         const auto remaining=v21::endIngredients(stock);
         const auto& active=mSupplySession;
         std::vector<std::string> result{
-            "End prep: eyes "+std::to_string(v12::quantity(stock,"ender_eye"))+"/20; pearls missing "+
+            "End prep: eyes "+std::to_string(v12::quantity(stock,"ender_eye"))+"/"+std::to_string(v21::endEyeTarget)+"; pearls missing "+
                 std::to_string(remaining.pearlsMissing)+"; rods missing "+
                 std::to_string(std::max(0,remaining.rodsNeeded-v12::quantity(stock,"blaze_rod"))),
             "Kit: arrows "+std::to_string(v12::quantity(stock,"arrow"))+"/64; meals "+
@@ -747,7 +747,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
            !mV13Live||!mV12AutoTool)return {"Supply requires idle bot, live inventory and autotool; stop existing goal first"};
         std::string error;
         if(!mV13CommandPlayer||!refreshV13(mV13CommandPlayer,error))return {"live inventory unavailable"};
-        mWornSeen=false;mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=mBeat=false;mRescue={};mFall={};
+        mAfterFood.clear();mBackToWork=false;mFoodHad=-1;mWornSeen=false;mSupplySession.start(v12::normalize(toLower(args[1])),n,256);mOnward=mBeat=false;mRescue={};mFall={};
         return {"Supply goal queued: "+mSupplySession.goal+"; close panel to plan from live terrain"};
     }
     if(command=="get"||command=="craftplan"){
@@ -1349,6 +1349,7 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
     if (pending->matches.empty()) {
         if (mMode == Mode::Mine) {
             log("V16 no eligible match: checked "+std::to_string(pending->checked)+" r="+std::to_string(pending->radius));
+            if(mMineTarget=="food_block"&&!mV19Supply.empty()&&player){log("That was all there is to eat here");replanSupply(player);return;}
             if(mMineTarget=="obsidian"&&mV19Supply.empty()&&mV13Live&&player&&player->dimension()&&player->dimension()->id()==0){
                 const int all=std::min(64,v12::quantity(mV13Inventory.stock,"obsidian")+std::max(1,mMineRemaining));
                 stop();log("No obsidian around here; making it from lava and water");queueCommand("supply obsidian "+std::to_string(all));return;
@@ -1935,6 +1936,16 @@ std::optional<sdk::Vec2> v19Aim(const World& w,sdk::Vec3 eye,const BlockPos& tar
     }
     return narrow;
 }
+// Would it still be seen with something put down there?
+static bool seenPast(const World& w,sdk::Vec3 eye,const BlockPos& target,const BlockPos& put){
+    const auto c=sdk::blockCenter(target);
+    for(float x:{0.f,-.3f,.3f})for(float y:{0.f,-.3f,.3f})for(float z:{0.f,-.3f,.3f}){
+        const auto hit=v18::ray(eye,AimController::angles(eye,{c.x+x,c.y+y,c.z+z}),[&](const BlockPos& p){
+            const auto kind=w.classify(p);return !(p==put)&&(kind==World::Class::Air||kind==World::Class::Passable);});
+        if(hit.valid&&hit.pos==target)return true;
+    }
+    return false;
+}
 // Another point of it, for when something alive stands in between: above its
 // head first, then past either side.
 std::optional<sdk::Vec2> v19AimPast(const World& w,sdk::Vec3 eye,const BlockPos& target,int attempt){
@@ -1989,6 +2000,7 @@ void Bot::beginDirectBreak(const BlockPos &pos) {
         auto species=v12::normalize(std::string(terrain14::name(World::get(),pos)));
         if(v12::woodLog(species))mMiningLogDrop=std::move(species);
     }
+    if(mMode==Mode::Mine && mV13Drop=="food_block")mMiningLogDrop=v12::miningDrop(std::string(terrain14::name(World::get(),pos)));
     mPressurePoll=0;
     mV26FloorBreak=false;
     mV14RouteDig=false;
@@ -2103,10 +2115,19 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
         }
     }
     // Nearby stations are reusable but do not count as an acquired final item.
+    if(player)if(const int fires=freeFurnaces(player);fires>1)stock["furnace"]=fires;
     if(item=="crafting_table"||item=="furnace")stock[item]=v12::quantity(mV13Inventory.stock,item);
     const int dimension=player&&player->dimension()?player->dimension()->id():-1;
     const bool existingFrame=item=="end_prep"&&reusableOverworldFrame(player,stock,mPortalBookmarks[0]);
+    if(mNoBread){stock.erase("wheat");stock.erase("hay_block");}
     auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld,existingFrame,mSupplySession.frugal,mSupplySession.endOpen);
+    if(player&&step.action=="hunt"&&step.item=="raw_food"&&dimension==0&&!mFoodPause)if(const auto at=knownFood(player,28.)){
+        const int had=v12::quantity(stock,"food_block");
+        if(had==mFoodHad)mFoodPause=2400; // The last one came to nothing.
+        else{mFoodHad=had;step={"mine","food_block",terrain14::name(World::get(),*at)=="hay_block"?std::max(1,(step.count+2)/3):std::clamp(step.count*3,3,48),""};}
+    }
+    // Nine in ten pieces of gravel hold no flint: by hand that takes for ever.
+    if(step.action=="mine"&&step.item=="gravel"&&step.count>=3&&dimension==0&&v12::availableTier(mV12Hotbar,stock,"shovel")<1)step=v12::next(stock,mV12Hotbar,"stone_shovel",1);
     if(player&&item=="end_prep"&&dimension==1&&step.action=="hunt"){
         auto& world=World::get();
         if(!world.refresh(player->dimension()->blockSource())){
@@ -2141,6 +2162,18 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             else if(v12::quantity(stock,"cobblestone")<24)step=v12::next(stock,mV12Hotbar,"cobblestone",24);
             else step={"construct","nether_portal",1,"obsidian"};
         }
+    }
+    if(player&&!mKilns.empty()){
+        std::erase_if(mKilns,[&](const Kiln& k){
+            const bool far=distSq(k.at,standingBlock(player))>48*48;
+            if(far)log("Left behind in the furnace at "+std::to_string(k.at.x)+" "+std::to_string(k.at.y)+" "+std::to_string(k.at.z)+": "+std::to_string(k.wanted)+" "+k.result);
+            return far;
+        });
+        int waiting=0;for(const auto& k:mKilns)if(k.result==mKilns.front().result)waiting+=k.wanted;
+        if(waiting)step={"smelt",mKilns.front().result,waiting,"furnace"};
+    }else if(player&&step.action=="smelt"&&step.count>=8){
+        const int have=v12::quantity(stock,"furnace"),more=std::min(v22::furnacesFor(step.count)-have,v12::quantity(stock,"cobblestone")/8);
+        if(have>0&&more>0)step=v12::next(stock,mV12Hotbar,"furnace",have+more);
     }
     // Ready-made obsidian is rare: after one look around it is made from lava and water.
     if(step.action=="mine"&&step.item=="obsidian"&&dimension==0&&(mNoObsidian||mForge)){
@@ -2220,9 +2253,12 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
             }
             queueCommand("stronghold");return {"End supplies ready; on to the stronghold"};
         }
-        if(item=="end_prep")return {"End supplies ready: 20 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use stronghold to find and open the End portal, then enterend and dragon exit; beatgame does all of it"};
+        if(item=="end_prep")return {"End supplies ready: 16 eyes, iron-or-better gear, bow, 64 arrows, 16 cooked meals and 128 building blocks", "Use stronghold to find and open the End portal, then enterend and dragon exit; beatgame does all of it"};
         if(item=="netherite_prep")return {"V28 netherite upgrade materials ready, including upgrade template", "Apply diamond gear + template + ingot at smithing table manually"};
-        if(item=="food")return {"V28 cooked food reserve ready: "+std::to_string(n)};
+        if(!mAfterFood.empty())return backToWork(player);
+        if(item=="food"){
+            return {"V28 cooked food reserve ready: "+std::to_string(n)};
+        }
         if(item=="nether_prep")return {"V28 Nether supplies ready, including a cooked meat reserve", "Build an obsidian frame; lightnether/enternether can ignite and enter an existing portal"};
         if(item=="nether_mine_prep")return {"Nether mining supplies ready, including a cooked meat reserve and obsidian; endprep can continue through portal construction"};
         return {"V20 supply complete: "+item+" x"+std::to_string(n)};
@@ -2647,7 +2683,7 @@ bool Bot::tickV21Craft(sdk::Player* player){
     auto step=*mV20Wait;auto& w=World::get();bool hud=core::attack::gameplay(),ui=core::attack::uiReady();
     // Client UI pulse is allowed to send input, but must not read player memory on a different thread.
     if(!player&&(mV21CraftPhase==0||mV21CraftPhase==15||mV21CraftPhase==17||mV21CraftPhase==20||mV21CraftPhase==21))return true;
-    auto fail=[&](const char* why){if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::attack::releaseUse();core::attack::keyUp();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
+    auto fail=[&](const char* why){if(mCraftRecipeItem=="bread"||mCraftRecipeItem=="wheat")mNoBread=true;if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::attack::releaseUse();core::attack::keyUp();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
     if(mV21CraftPhase<0)return false;
     auto phase=[&](int n){mV21CraftPhase=n;mV21CraftTicks=0;mV24LastUi="craft "+step.item+" phase "+std::to_string(n)+"; "+core::attack::uiStatus();
         if(n!=5&&n!=6)log("V24 "+mV24LastUi);};
@@ -3449,7 +3485,7 @@ bool Bot::canHeal(sdk::Player* player){
     if(!hunger)return false;
     if(*hunger>=18)return true;
     std::string error;
-    return refreshV13(player,error)&&!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,true,true).item.empty();
+    return refreshV13(player,error)&&!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,true,starving(player)).item.empty(); // As tickEating chooses.
 }
 // Where nobody is around: until the health has come back.
 bool Bot::tickRest(sdk::Player* player){
@@ -3468,6 +3504,204 @@ bool Bot::tickRest(sdk::Player* player){
     }
     if(!mRest||inDeepWater(player)||mV21Combat||mDirectBreakTarget||mV21Place||mFort||!core::attack::gameplay())return false;
     mHealTicks=std::max(mHealTicks,20);mExecutor.pause(player);return true;
+}
+// Raw meat is no loss any more.
+bool Bot::starving(sdk::Player* player){
+    const auto* dimension=player->dimension();
+    return healthLost(player)>=(dimension&&dimension->id()==0&&!mSupplySession.goal.empty()?13:8);
+}
+bool Bot::sheltered(sdk::Player* player)const{return insideFort(player)||(mBurrow&&mBurrow->stage==Burrow::Stage::Rest);}
+static bool burrowFits(const World& world,const BlockPos& feet,const v12::Hotbar& hotbar){
+    if(!combat::standable(world,feet))return false;
+    for(int d=1;d<=4;++d){
+        const BlockPos p{feet.x,feet.y-d,feet.z};
+        if(!world.canWalkOn(p)||terrain14::hazard(world,p))return false;
+        if(d==4)break;
+        if(!terrain14::diggable(world,p))return false;
+        const auto need=v12::requirement(std::string(terrain14::name(world,p)));
+        if(need.minimum>0&&v12::choose(hotbar,need)<1)return false; // By hand that takes too long.
+        for(const auto& side:bunker::kSides)if(!world.canWalkOn({p.x+side.x,p.y,p.z+side.z}))return false;
+    }
+    return true;
+}
+// To recover in the open takes half a minute without a monster. Three blocks
+// down with a lid on top nobody comes along, and it costs a few seconds.
+bool Bot::tickBurrow(sdk::Player* player){
+    using Stage=Burrow::Stage;
+    if(mNoBurrow>0)--mNoBurrow;
+    if(!mBurrow&&(mRest<=0||mNoBurrow))return false;
+    auto* dimension=player->dimension();auto& world=World::get();
+    const int lost=healthLost(player);const auto here=standingBlock(player);
+    if(!mBurrow){
+        if(mFort||lost<4||!dimension||dimension->id()!=0||!mV13Live||mV21Combat||mV21Place||mDirectBreakTarget||mTower.left>0||mLiquidTicks||inDeepWater(player)||
+           !core::attack::gameplay()||!mInventoryRequired.empty()||!Settings::get().getBool("allowBreak",true)||!Settings::get().getBool("allowPlace",true)||
+           beset(player,5.f)||!world.refresh(dimension->blockSource())||!canHeal(player))return false;
+        const auto good=[&](const BlockPos& cell){return burrowFits(world,cell,mV12Hotbar);};
+        std::optional<BlockPos> at;
+        if(good(here))at=here;else if(const auto way=combat::nearest(world,here,250,good))at=way->end;
+        if(!at){mNoBurrow=200;return false;}
+        mBurrow=Burrow{};mBurrow->top=*at;mBlazes.held=0;
+        core::attack::release();core::attack::keyUp();mExecutor.reset(player);log("Digging in to recover");
+    }
+    auto& b=*mBurrow;
+    const auto idleHands=[&]{if(b.digging){core::attack::release();b.digging=false;}};
+    const auto leave=[&](const char* why,int pause){
+        idleHands();if(mV21Place)resetV21Place();
+        for(int d=0;d<=3;++d)std::erase(mScaffold,BlockPos{b.top.x,b.top.y-d,b.top.z});
+        mBurrow.reset();mNoBurrow=pause;mRest=mRestMore=0;mRestPause=200;mTower.left=0;mBlazes.held=0;
+        mV12Selected=false;mHuntWeaponReady=false;mV12ToolDelay=0;mV7Aim.resetTarget();mRoutePlanner.clear();mExecutor.reset(player);
+        if(why)log(why);return false;
+    };
+    if(!dimension||!world.refresh(dimension->blockSource()))return leave(nullptr,200);
+    if(!core::attack::gameplay()){idleHands();return !mInventoryRequired.empty()?false:true;}
+    const auto feet=feetPosition(player->position());const auto rotation=player->rotation();const auto middle=sdk::blockCenter(b.top);
+    const BlockPos lid{b.top.x,b.top.y-1,b.top.z};
+    const auto enter=[&](Stage next){b.stage=next;b.ticks=0;};
+    const auto block=std::find_if(mV12Hotbar.begin(),mV12Hotbar.end(),[](const auto& id){return v21::buildingBlock(id)&&!v12::woodPlanks(id);});
+    // Straight up or down, with what is best for it.
+    const auto dig=[&](const BlockPos& at,float pitch){
+        const int tool=v12::choose(mV12Hotbar,v12::requirement(std::string(terrain14::name(world,at))));
+        const int slot=tool>0?tool:block!=mV12Hotbar.end()?int(block-mV12Hotbar.begin())+1:1;
+        if(mBlazes.held!=slot)idleHands();
+        if(!holdBlaze(slot))return;
+        faceAngles(player,{pitch,rotation.y});
+        const auto hit=v19Ray(world,eyePosition(player->position()),player->rotation());
+        if(!hit.valid||hit.pos!=at)idleHands();else if(!b.digging)b.digging=core::attack::press();
+    };
+    if(b.stage!=Stage::Rest&&++b.ticks>(b.stage==Stage::Open?500:b.stage==Stage::Close?320:240))return leave("No shelter here; going on",1200);
+    if((b.stage==Stage::Dig||b.stage==Stage::Close)&&(here.x!=b.top.x||here.z!=b.top.z)){ // Slipped off, or pushed.
+        idleHands();if(mV21Place)resetV21Place();
+        if(++b.slips>3)return leave(nullptr,200);
+        enter(Stage::Go);return true;
+    }
+    if((b.stage==Stage::Go||b.stage==Stage::Dig)&&feet.y>b.top.y-1.5f&&beset(player,3.f))return leave(nullptr,60); // Not with somebody at its heels.
+    switch(b.stage){
+    case Stage::Go:{
+        if(here.x!=b.top.x||here.z!=b.top.z){
+            const auto way=combat::nearest(world,here,300,[&](const BlockPos& cell){return cell==b.top;});
+            if(!way)return leave(nullptr,200);
+            mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump);return true;
+        }
+        if(std::hypot(feet.x-middle.x,feet.z-middle.z)>.15f)mExecutor.steer(player,middle,false);else enter(Stage::Dig);
+        return true;
+    }
+    case Stage::Dig:{
+        std::optional<BlockPos> next;
+        for(int d=1;d<=3&&!next;++d)if(const BlockPos p{b.top.x,b.top.y-d,b.top.z};world.canWalkOn(p))next=p;
+        mExecutor.pause(player);
+        if(next){dig(*next,89.f);return true;}
+        idleHands();if(feet.y<b.top.y-2.8f)enter(Stage::Close);
+        return true;
+    }
+    case Stage::Close:{
+        mExecutor.pause(player);
+        if(mV21Place){
+            const int placed=tickV21Place(player);if(!placed)return true;
+            mBlazes.held=0;resetV21Place();if(placed<0)++b.failures;
+            return true;
+        }
+        const bool closed=world.canWalkOn(lid);
+        if(!closed&&block==mV12Hotbar.end()&&b.ticks<60){ // What was dug out is still on its way into the bag.
+            if(b.ticks%10==0){std::string error;(void)refreshV13(player,error);}
+            return true;
+        }
+        if(closed||block==mV12Hotbar.end()||b.failures>3||b.ticks>300){
+            log(closed?"Sheltered; recovering":"No lid for the shelter; recovering in the hole");enter(Stage::Rest);return true;
+        }
+        if(!beginV21Place(player,{lid,{lid.x,lid.y-1,lid.z},1},*block,PlaceKind::Blueprint)&&b.ticks%10==0)++b.failures;
+        return true;
+    }
+    case Stage::Rest:{
+        mExecutor.pause(player);mHealTicks=std::max(mHealTicks,200);++b.rested;
+        if(b.rested%20==0){ // Too hungry to heal and nothing to eat: waiting would not help.
+            const auto food=core::hunger(player);
+            if(!food||canHeal(player))b.starved=0;else ++b.starved;
+        }
+        if(lost<=1||b.rested>4800||b.starved>=10){log(lost<=1?"Recovered; going on":"Recovered as far as possible; going on");enter(Stage::Open);}
+        return true;
+    }
+    case Stage::Open:{ // The lid away, and back up on what was dug out.
+        if(mTower.left>0){tickTower(player);mBlazes.held=0;return true;}
+        mExecutor.pause(player);
+        if(feet.y>b.top.y-.5f)return leave(nullptr,600); // What was the lid is the ground now.
+        if(world.canWalkOn(lid)){dig(lid,-89.f);return true;}
+        idleHands();
+        if(block==mV12Hotbar.end()||mTowerFailedAt){mTowerFailedAt.reset();return leave(nullptr,600);} // The route planner digs its way out.
+        if(!holdBlaze(int(block-mV12Hotbar.begin())+1))return true;
+        mTower={};mTower.cell=here;mTower.item=*block;mTower.left=b.top.y-here.y;return true;
+    }
+    }
+    return true;
+}
+
+// The closest thing to eat that only has to be broken, of all that was seen on the way.
+std::optional<BlockPos> Bot::knownFood(sdk::Player* player,double within)const{
+    if(!player||!Settings::get().getBool("allowBreak",true))return {};
+    return mOres.recall(World::get(),standingBlock(player),"food_block",within,[&](const BlockPos& p){return blacklisted(p);});
+}
+// Running takes a point of hunger every forty blocks, walking next to nothing. Whoever
+// runs without provisions eats up every animal it finds and never has any to spare.
+void Bot::watchLarder(sdk::Player* player){
+    if(mTicks%20||!mV13Live)return;
+    if(mTicks%200==0&&core::attack::gameplay()&&mInventoryRequired.empty()&&!mV20Wait){std::string error;(void)refreshV13(player,error);}
+    const auto* dimension=player->dimension();const auto hunger=core::hunger(player);
+    const bool busy=mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty();
+    const bool low=v12::quantity(mV13Inventory.stock,"cooked_food")<(mWalking?4:3);
+    const bool walk=hunger&&low&&busy&&dimension&&dimension->id()==0&&Settings::get().getBool("saveFood",true)&&threats(player).empty();
+    if(walk&&!mWalking&&mTicks-mWalkSaid>6000){mWalkSaid=mTicks;log("Hardly any food left; walking instead of running to save it");}
+    mWalking=walk;mExecutor.walk(walk);
+}
+bool Bot::betterMeal(sdk::Player* player){
+    if(!mV20Wait||mV20Wait->action!="hunt"||mV20Wait->item!="raw_food"||mSupplySession.goal.empty()||mHunt.hits>0||!player->dimension()||player->dimension()->id()!=0)return false;
+    const auto& stock=mV13Inventory.stock;const auto hunger=core::hunger(player);const auto me=feetPosition(player->position());
+    std::string why;
+    if(const int raw=v12::quantity(stock,"raw_food");hunger&&!v12::quantity(stock,"cooked_food")&&raw>0&&!huntDrop(player)&&
+       (*hunger<=6||(raw>1&&(*hunger<=10||healthLost(player)>=6))))why="Hungry; cooking what there is before hunting on";
+    else if(!mFoodPause)if(const auto at=knownFood(player,28.)){
+        const auto prey=findPrey(player,huntProfile(player));
+        if(!prey||prey->flat>std::hypot(at->x+.5f-me.x,at->z+.5f-me.z))why="Something to eat grows here: "+std::string(terrain14::name(World::get(),*at));
+    }
+    if(why.empty())return false;
+    const int steps=mV19SupplyBatches;stop();mSupplySession.progress(steps);log(why);return true;
+}
+// The way back to it can be long: animals are where they are.
+std::vector<std::string> Bot::backToWork(sdk::Player* player){
+    if(player&&mWorkedAt&&distSq(*mWorkedAt,standingBlock(player))>24*24){
+        const auto place=*mWorkedAt;const auto task=mAfterFood;
+        mV13CommandPlayer=player;auto said=executeCommand("goto "+std::to_string(place.x)+" "+std::to_string(place.y)+" "+std::to_string(place.z));
+        mAfterFood=task;mBackToWork=mMode==Mode::Goto;
+        if(mBackToWork){said.insert(said.begin(),"Back to where the work is, then on with "+task);return said;}
+    }
+    const auto task=std::exchange(mAfterFood,{});mWorkedAt.reset();mBackToWork=false;
+    queueCommand(task);return {"Got it; on with "+task};
+}
+std::string Bot::currentTask()const{
+    if(mMode==Mode::Mine)return "mine "+mMineTarget+(mMineRemaining>0?" "+std::to_string(mMineRemaining):std::string{});
+    return mMode==Mode::Farm?"farm":mMode==Mode::Explore?"explore":std::string{};
+}
+// The pickaxe wore out in the middle of a plain task: another one, then on with it.
+bool Bot::fetchTool(sdk::Player* player,int tier){
+    const auto task=std::exchange(mErrandTask,{});
+    if(task.empty()||tier<1||tier>3||!mAfterFood.empty()||!player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("carryOn",true))return false;
+    const char* tool=tier==1?"wooden_pickaxe":tier==2?"stone_pickaxe":"iron_pickaxe";const auto place=standingBlock(player);
+    log("The tool is worn out; making a "+std::string(tool)+", then on with "+task);
+    mV13CommandPlayer=player;for(auto& message:executeCommand("supply "+std::string(tool)+" 1"))log(message);mV13CommandPlayer=nullptr;
+    if(mSupplySession.goal.empty())return false;
+    mAfterFood=task;mWorkedAt=place;return true;
+}
+bool Bot::tickLarder(sdk::Player* player){
+    if(mBackToWork&&mMode==Mode::Idle&&core::attack::gameplay()){mWorkedAt.reset();for(const auto& message:backToWork(player))log(message);return true;}
+    if(mTicks%40||mLarderPause||!mV13Live||!mSupplySession.goal.empty()||mV20Wait||mBeat||!mAfterFood.empty()||(mMode!=Mode::Mine&&mMode!=Mode::Farm&&mMode!=Mode::Explore)||
+       mPickup||mDirectBreakTarget||mV21Combat||mV21Place||mV12Slot||!mInventoryRequired.empty()||mFort||mBurrow||mFlight||inDeepWater(player)||!core::attack::gameplay()||
+       !player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("saveFood",true))return false;
+    const auto hunger=core::hunger(player);if(!hunger||*hunger>8)return false;
+    std::string error;if(!refreshV13(player,error)||v12::quantity(mV13Inventory.stock,"cooked_food")>0||
+       !v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,true).item.empty())return false;
+    const auto task=currentTask();const auto place=standingBlock(player);
+    stop();log("Hungry and nothing left to eat; food first, then on with "+task);
+    mV13CommandPlayer=player;for(auto& message:executeCommand("supply food 6"))log(message);mV13CommandPlayer=nullptr;
+    if(mSupplySession.goal.empty()){mLarderPause=12000;queueCommand(task);}else{mAfterFood=task;mWorkedAt=place;}
+    return true;
 }
 // They take three seconds to aim: out of their range before that, stopping for nothing.
 // Crouched behind the shield, turned towards the nearest of those that shoot.
@@ -3925,6 +4159,15 @@ void Bot::resetV22Smelt(){
     mV22Input=mV22Fuel=mV22Wanted=mV22Baseline=0;mV22FurnacePlaced=false;
     mV22Raw.clear();mV22Transfer.clear();mV22Source={};mV22Furnace.reset();mV22Aim.resetTarget();
 }
+int Bot::freeFurnaces(sdk::Player* player){
+    int free=v12::quantity(mV13Inventory.stock,"furnace");const auto feet=standingBlock(player);
+    for(int dx=-3;dx<=3;++dx)for(int dz=-3;dz<=3;++dz)for(int dy=-1;dy<=2;++dy){
+        const BlockPos p{feet.x+dx,feet.y+dy,feet.z+dz};
+        if(terrain14::name(World::get(),p)=="furnace"&&directBreakInReach(player,p)&&std::find(mUselessStations.begin(),mUselessStations.end(),p)==mUselessStations.end()&&
+           std::none_of(mKilns.begin(),mKilns.end(),[&](const Kiln& k){return k.at==p;}))++free;
+    }
+    return free;
+}
 bool Bot::tickV22Smelt(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="smelt")return false;
     if(!player&&(mV22Phase==0||mV22Phase==1||mV22Phase==2||mV22Phase==30||mV22Phase==54))return true;
@@ -3957,21 +4200,45 @@ bool Bot::tickV22Smelt(sdk::Player* player){
             if(!directBreakInReach(player,*mV22Furnace)&&returnToStation(player,*mV22Furnace))return true;
             mV22Aim.resetTarget();phase(2);return true;
         }
-        mV22Baseline=count(step.item);mV22Wanted=std::clamp(mV20Expected-mV22Baseline,0,64);
-        if(!mV22Wanted)return false;
-        mV22Raw=v22::ingredient(step.item);if(mV22Raw.empty())return fail("unknown recipe");
-        if(count(mV22Raw)<mV22Wanted||count("coal")<v22::fuelFor(mV22Wanted))return fail("missing raw material or coal");
         if(!w.refresh(player->dimension()?player->dimension()->blockSource():nullptr))return fail("world unavailable");
+        std::erase_if(mKilns,[&](const Kiln& k){return OreMap::sent(w,k.at)&&!furnaceName(k.at);}); // Broken: what was in it lies around.
+        int burning=0;for(const auto& k:mKilns)if(k.result==step.item)burning+=k.wanted;
+        const int open=mV20Expected-count(step.item)-burning,spare=freeFurnaces(player);
+        mV22Result=step.item;mV22Wanted=std::max(0,open);mV22Leave=false;mV22WaitTicks=mV36DrainTicks=mV22Fuel=0;mV22Transfer.clear();mV22Source={};
+        mFurnaceContextRetries=0;mBatchCut=false;
+        if(open>0){
+            const int share=std::clamp(std::min(v22::furnacesFor(open),v22::kFurnaces-int(mKilns.size())),1,std::max(1,spare));
+            mV22Wanted=std::min(64,(open+share-1)/share);mV22Leave=mV22Wanted<open||!mKilns.empty(); // The first one is done first, so that is where to wait.
+        }else if(!mKilns.empty()&&spare>0&&int(mKilns.size())<v22::kFurnaces){ // Meat for the same stop.
+            for(const char* meal:{"cooked_beef","cooked_porkchop","cooked_mutton","cooked_chicken"}){
+                const int raw=count(v22::ingredient(meal));
+                if(raw<1||count("coal")<v22::fuelFor(raw)||std::any_of(mKilns.begin(),mKilns.end(),[&](const Kiln& k){return k.result==meal;}))continue;
+                mV22Result=meal;mV22Wanted=std::min(64,raw);mV22Leave=true;break;
+            }
+        }
+        // All of them burn, or there is no place for another one: empty the first.
+        const auto collect=[&]{
+            const auto k=mKilns.front();mV22Leave=false;mV22Furnace=k.at;mV22Raw=k.raw;mV22Result=k.result;mV22Wanted=mV22Input=k.wanted;
+            mV22Fuel=v22::fuelFor(k.wanted);mV22FurnacePlaced=k.placed;mV22Baseline=count(k.result);mV22Aim.resetTarget();
+            if(directBreakInReach(player,k.at)||!returnToStation(player,k.at))phase(2);
+            return true;
+        };
+        if(!mV22Wanted){if(mKilns.empty())return false;return collect();}
+        mV22Baseline=count(mV22Result);
+        mV22Raw=v22::ingredient(mV22Result);if(mV22Raw.empty())return fail("unknown recipe");
+        if(count(mV22Raw)<mV22Wanted||count("coal")<v22::fuelFor(mV22Wanted)){if(!mKilns.empty())return collect();return fail("missing raw material or coal");}
         auto feet=standingBlock(player);mV22Furnace.reset();mV22FurnacePlaced=false;
         std::optional<BlockPos> hidden;
         for(int dx=-3;dx<=3&&!mV22Furnace;++dx)for(int dz=-3;dz<=3&&!mV22Furnace;++dz)for(int dy=-1;dy<=2;++dy){
             const BlockPos p{feet.x+dx,feet.y+dy,feet.z+dz};
-            if(!furnaceName(p)||std::find(mUselessStations.begin(),mUselessStations.end(),p)!=mUselessStations.end())continue;
+            if(!furnaceName(p)||std::find(mUselessStations.begin(),mUselessStations.end(),p)!=mUselessStations.end()||
+               std::any_of(mKilns.begin(),mKilns.end(),[&](const Kiln& k){return k.at==p;}))continue;
             if(directBreakInReach(player,p)){mV22Furnace=p;break;}
             hidden=p;
         }
         if(!mV22Furnace){
             if(count("furnace")<1){
+                if(!mKilns.empty())return collect();
                 if(hidden&&returnToStation(player,*hidden))return true;
                 if(hidden&&mUselessStations.size()<32){ // Make another one.
                     log("The furnace cannot be reached; doing without it");
@@ -3982,7 +4249,11 @@ bool Bot::tickV22Smelt(sdk::Player* player){
             if(std::find(mV12Hotbar.begin(),mV12Hotbar.end(),"furnace")==mV12Hotbar.end()){
                 mInventoryRequired="furnace";mEquippingArmor=false;mV37HotbarPhase=0;return true;
             }
-            for(const auto& candidate:station::placements(w,feet,mRejectedStationSites)){if(beginV21Place(player,candidate,"furnace")){mV22Furnace=candidate.target;phase(1);return true;}}
+            const auto hides=[&](const BlockPos& p){ // Those that burn have to be emptied later.
+                return std::any_of(mKilns.begin(),mKilns.end(),[&](const Kiln& k){return !seenPast(w,eyePosition(player->position()),k.at,p);});
+            };
+            for(const auto& candidate:station::placements(w,feet,mRejectedStationSites)){if(!hides(candidate.target)&&beginV21Place(player,candidate,"furnace")){mV22Furnace=candidate.target;phase(1);return true;}}
+            if(!mKilns.empty())return mStationMoves<6&&digStationNiche(player)?true:collect();
             if(approachStation(player)>=0)return true;
             return fail("no reachable safe support for furnace");
         }
@@ -4004,6 +4275,14 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         const int turning=turnToStation(player,*mV22Furnace,mV22Aim);
         if(turning>0){if(!core::attack::pressUse())return fail("open furnace failed");phase(3);return true;}
         if(turning<0&&returnToStation(player,*mV22Furnace)){phase(0);return true;}
+        if(turning<0&&mV22Input>0&&!mKilns.empty()){ // Covered up since: what was in there is replaced.
+            log("The furnace at "+std::to_string(mV22Furnace->x)+" "+std::to_string(mV22Furnace->y)+" "+std::to_string(mV22Furnace->z)+" is out of sight; leaving "+std::to_string(mV22Wanted)+" "+mV22Result+" behind");
+            std::erase_if(mKilns,[&](const Kiln& k){return k.at==*mV22Furnace;});
+            if(mUselessStations.size()<32)mUselessStations.push_back(*mV22Furnace);
+            mStationLost=0;mV22Input=0;mV22Furnace.reset();
+            if(!mKilns.empty()){phase(0);return true;}
+            replanSupply(player);return true;
+        }
         return turning<0?fail("furnace out of view"):true;
     }
     if(mV22Phase==3){core::attack::releaseUse();phase(4);return true;}
@@ -4055,14 +4334,24 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         log(std::string("Smelting stopped early: ")+why+"; taking back what is left");
         mBatchCut=true;phase(12);return true;
     };
+    if(mV22Phase==60){if(mV22Ticks<6)return true;if(!core::attack::keyDown(27,true))return fail("close furnace key failed");phase(61);return true;}
+    if(mV22Phase==61){core::attack::keyUp();phase(62);return true;}
+    if(mV22Phase==62){ // Left to itself; on to the next one.
+        if(mV22Ticks>100)return fail("close screen timeout");
+        if(!hud||mV22Ticks<8)return true;
+        mV22Furnace.reset();mV22Input=0;phase(0);return true;
+    }
     if(mV22Phase==30){ // wait for return to gameplay; never claim a batch from UI clicks alone
         if(mV22Ticks>100)return fail("close screen timeout");if(!hud||mV22Ticks<8)return true;
-        if(!read())return fail("final inventory unavailable");int gained=count(step.item)-mV22Baseline;
+        if(!read())return fail("final inventory unavailable");int gained=count(mV22Result)-mV22Baseline;
+        const auto done=std::find_if(mKilns.begin(),mKilns.end(),[&](const Kiln& k){return mV22Furnace&&k.at==*mV22Furnace;});
+        if(done!=mKilns.end())mKilns.erase(done);
         if(gained<=0&&(!mBatchCut||++mStationRetries>2))return fail("no cooked/smelted items received; inspect native slots");
-        log("V22 smelt verified: "+step.item+" +"+std::to_string(gained));
+        log("V22 smelt verified: "+mV22Result+" +"+std::to_string(gained));
         if(gained>0)mStationRetries=0;
-        if(count(step.item)<mV20Expected){replanSupply(player);return true;}
         if(mV22FurnacePlaced&&mV22Furnace)rememberV36Station(*mV22Furnace,"furnace");
+        if(!mKilns.empty()){mV22Furnace.reset();mV22Input=0;phase(0);return true;}
+        if(count(step.item)<mV20Expected){replanSupply(player);return true;}
         resetV22Smelt();return false;
     }
     if(mV22Phase==15){core::attack::keyUp();phase(30);return true;}
@@ -4076,7 +4365,12 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         if(mV22Ticks<8)return true;
         if(mV22Phase==5&&mV22Input>=mV22Wanted){phase(7);return true;}
         const int fuel=v22::fuelRequest(mV22Wanted,mV22Fuel);
-        if(mV22Phase==7&&!fuel){log("V22 furnace transfers issued; waiting for "+std::to_string(mV22Wanted)+" "+step.item);phase(10);return true;}
+        if(mV22Phase==7&&!fuel){
+            if(mV22Leave&&mV22Furnace){
+                log("Furnace "+std::to_string(mKilns.size()+1)+" burns: "+std::to_string(mV22Wanted)+" "+mV22Result);
+                mKilns.push_back({*mV22Furnace,mV22Raw,mV22Result,mV22Wanted,mV22FurnacePlaced});phase(60);return true;
+            }
+            log("V22 furnace transfers issued; waiting for "+std::to_string(mV22Wanted)+" "+mV22Result);phase(10);return true;}
         const bool ore=mV22Phase==5;
         const auto state=sourceClick(ore?mV22Raw:"coal",ore?6:8,ore?mV22Wanted-mV22Input:fuel);
         if(state<0)return fail(ore?"native ingredient source empty or rejected":"native fuel source empty or rejected");
@@ -4100,14 +4394,14 @@ bool Bot::tickV22Smelt(sdk::Player* player){
     if(mV22Phase==10){
         if(++mV22WaitTicks>=v22::kNoOutput)return cutShort("nothing came out for a while");
         if(mV22Ticks<20)return true;
-        int output=0;auto action=core::v23::inspect("furnace_output_items",step.item,output);
+        int output=0;auto action=core::v23::inspect("furnace_output_items",mV22Result,output);
         if(action==core::v23::Move::Unavailable)return true;
         if(action==core::v23::Move::Rejected)return fail("native output query rejected");
         phase(action==core::v23::Move::Sent?18:17);return true;
     }
     if(mV22Phase==18){
         if(++mV22WaitTicks>=v22::kNoOutput)return fail("output transfer timeout; check inventory space");
-        auto action=core::v23::quickMove("furnace_output_items",step.item,64);
+        auto action=core::v23::quickMove("furnace_output_items",mV22Result,64);
         if(action==core::v23::Move::Sent){mV22WaitTicks=0;phase(11);return true;}
         if(action==core::v23::Move::Rejected)return fail("native furnace output changed");
         if(action==core::v23::Move::NoMatch)phase(10);
@@ -4127,7 +4421,7 @@ bool Bot::tickV22Smelt(sdk::Player* player){
         if(++mV36DrainTicks>200)return fail("furnace recovery timeout; free inventory space before retrying");
         if(mV22Ticks<8)return true;
         const int index=mV22Phase==12?0:mV22Phase==13?1:2;
-        const auto expected=v22::expectedLeftovers(mV22Raw,step.item);
+        const auto expected=v22::expectedLeftovers(mV22Raw,mV22Result);
         auto action=core::v23::quickMove(v22::furnaceSlots[index],expected[index],64);
         if(action==core::v23::Move::Sent){mV22Ticks=0;return true;}
         if(action==core::v23::Move::NoMatch){phase(mV22Phase==12?13:mV22Phase==13?16:14);return true;}
@@ -4586,6 +4880,7 @@ std::optional<inventorypressure::Candidate> Bot::pickDiscard(const std::string& 
 bool Bot::tickTidy(sdk::Player* player){
     using namespace inventorypressure;
     if(mTidyPoll>0){--mTidyPoll;return false;}
+    if(mBurrow)return false;
     if(player->dimension()&&player->dimension()->id()==2)return false; // The dragon does not wait, and there blocks are worth having.
     if(mDiscard.phase!=Discard::Phase::Idle||!mInventoryRequired.empty())return false;
     const bool waiting=mMode==Mode::Idle&&roaming()&&!mSeek.thrown&&!mSeek.settle;
@@ -4653,7 +4948,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         return mDiscard.phase!=Phase::Idle;
     }
     if(mDiscard.phase==Phase::Held){
-        if(core::attack::keyUp()){mDiscard.phase=Phase::Verify;mDiscard.ticks=0;}
+        if(core::attack::keyUp()){mDiscard.phase=mDiscard.sent<mDiscard.burst?Phase::Again:Phase::Verify;mDiscard.ticks=0;}
         else if(++mDiscard.ticks==5)log("Waiting to release the drop key; no further drop requested");
         return true;
     }
@@ -4681,6 +4976,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
                 }
                 if(found)break;
             }
+            if(mDiscard.tidy&&mThrowCramped&&freeSlots(mV13Inventory)>1){mDiscard.reset();mTidyPoll=100;return false;} // It would only come back; there is time.
             mDiscardHeading=mDiscard.heading;
         }
         ++mDiscard.turning;
@@ -4693,6 +4989,13 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
     }
     if(mDiscard.phase==Phase::Verify&&++mDiscard.ticks<4)return true;
     std::string error;
+    if(mDiscard.phase==Phase::Again){ // Still the same slot with the same thing in it.
+        const auto& slots=mV13Inventory.slots;
+        if(refreshV13(player,error)&&mV13Inventory.selectedSlot==mDiscard.candidate.slot&&slots[mDiscard.candidate.slot].item==mDiscard.candidate.item&&
+           slots[mDiscard.candidate.slot].count>0&&core::attack::keyDown('Q')){++mDiscard.sent;++mDiscard.attempts;mDiscard.phase=Phase::Held;}
+        else{mDiscard.phase=Phase::Verify;mDiscard.ticks=0;}
+        return true;
+    }
     if(!refreshV13(player,error)){
         if(mDiscard.phase==Phase::Manual){mDiscard.ticks=19;return true;}
         return manual("inventory read unavailable");
@@ -4705,6 +5008,8 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
             return again("Q did not drop the selected stone"); // Or another one was picked up in the same moment.
         }
         if(outcome==Discard::Outcome::Changed)return again("inventory changed while dropping stone");
+        if(mDiscard.gone(bag)<mDiscard.sent&&mDiscard.ticks<10)return true;
+        mDiscard.proven=mDiscard.gone(bag)>=mDiscard.sent; // Otherwise one at a time again.
         mDiscardPlace=standingBlock(player);
         if(comesBack())return true;
         mDiscard.candidate.count=bag.slots[mDiscard.candidate.slot].count;
@@ -4760,6 +5065,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
     beginDebrisWatch(player);
     if(!core::attack::keyDown('Q'))return manual("drop key unavailable");
     ++mDiscard.attempts;mDiscard.phase=Phase::Held;
+    mDiscard.sent=1;mDiscard.burst=mDiscard.proven?std::clamp(mDiscard.candidate.count,1,12):1;
     return true;
 }
 
@@ -4771,14 +5077,14 @@ bool Bot::tickEating(sdk::Player* player){
     if(mEatItem.empty()){
         if(mEatCooldown>0){--mEatCooldown;return false;}
         mEatCooldown=20;
-        if(!insideFort(player)&&beset(player,6.f))return false; // First things first.
+        if(!sheltered(player)&&beset(player,6.f))return false; // First things first.
         const auto foodLevel=core::hunger(player);
         const bool healing=mHealTicks>0;
         if(!foodLevel || *foodLevel>(healing?17:14))return false;
         std::string error;if(!refreshV13(player,error))return false;
         // A meal is optional: only what is of no use on the hotbar gives way to it.
         const bool place=v13::hotbarRoom(mV13Inventory)||(v13::inventoryRoom(mV13Inventory)&&!v13::mealSpare(mV13Inventory).empty());
-        const auto meal=v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*foodLevel,place,healing,healthLost(player)>=8);
+        const auto meal=v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*foodLevel,place,healing,starving(player));
         if(meal.item.empty())return false;
         if(!meal.slot){
             mEatTransfer=mInventoryRequired=meal.item;mEquippingArmor=false;mV37HotbarPhase=0;mEatCooldown=20;
@@ -4793,7 +5099,7 @@ bool Bot::tickEating(sdk::Player* player){
         return true;
     }
     mExecutor.pause(player);
-    if(++mEatTicks%5==0&&!insideFort(player)&&beset(player,3.5f)){
+    if(++mEatTicks%5==0&&!sheltered(player)&&beset(player,3.5f)){
         core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mV12Selected=false;mHuntWeaponReady=false;mEatCooldown=20;return false;
     }
     if(!mEatHeld){
@@ -4823,7 +5129,7 @@ bool Bot::tickEating(sdk::Player* player){
         }
         const auto current=core::hunger(player);
         std::string error;
-        if(!current || !(v12::usableCookedFood(mEatItem,*current,mHealTicks>0)||v12::rawMeal(mEatItem,*current,healthLost(player)>=8)) || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
+        if(!current || !(v12::usableCookedFood(mEatItem,*current,mHealTicks>0)||v12::rawMeal(mEatItem,*current,starving(player))||v12::foulMeal(mEatItem,*current,mHealTicks>0)) || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
             mEatItem.clear();
             mV12Selected=false;
             mHuntWeaponReady=false;
@@ -4834,7 +5140,11 @@ bool Bot::tickEating(sdk::Player* player){
     }
     if(mEatTicks<35)return true;
     core::attack::releaseUse();std::string error;
-    if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mEatItem)<mEatBefore)log(v12::cookedMeat(mEatItem)?"Cooked food consumption verified":"Raw meat eaten; nothing better left");
+    if(refreshV13(player,error)&&v12::quantity(mV13Inventory.stock,mEatItem)<mEatBefore){
+        const bool raw=v12::rawMeat(mEatItem);
+        log(v12::cookedMeat(mEatItem)?"Cooked food consumption verified":raw?"Raw meat eaten; nothing better left":"Eaten: "+mEatItem);
+        if(!raw)mEatCooldown=5; // One is seldom enough.
+    }
     mEatItem.clear();mEatTicks=0;mEatHeld=false;mV12Selected=false;mHuntWeaponReady=false;return true;
 }
 // Whatever brought a preparation to a halt: the player would walk a little and use
@@ -4894,7 +5204,7 @@ bool Bot::tickFall(sdk::Player* player){
         if(next=="beatgame")mSupplySession.clear();
         const bool on=!next.empty()||!mSupplySession.goal.empty();
         log(on?what:what.substr(0,what.find("; going on")));
-        run(next.empty()&&!mSupplySession.goal.empty()?"resume":next.empty()?"stop":next);
+        run(!next.empty()?next:!mSupplySession.goal.empty()?"resume":mBeat?"beatgame":"stop"); // A stop would end the whole game, too.
         if(mBeat&&idle())run("beatgame"); // The eyes are gone, say: get them again.
         return true;
     };
@@ -4939,7 +5249,7 @@ bool Bot::tickStandstill(sdk::Player* player){
     if(!busy||waits||!core::attack::gameplay()||!Settings::get().getBool("carryOn",true)||!mStillAt||distSq(here,*mStillAt)>36||mLogged!=mStillLogged){
         mStillAt=here;mStillLogged=mLogged;mStillTicks=0;return false;
     }
-    if(++mStillTicks<(mFort?9600:2400))return false; // The shelter near the blazes has its own patience.
+    if(++mStillTicks<(mFort||mBurrow?9600:2400))return false; // The shelter near the blazes has its own patience.
     mStillTicks=0;std::string next;
     if(mV20Wait&&mV20Wait->action=="seek")next="stronghold";
     else if(mV20Wait&&mV20Wait->action=="portal"&&mPortalWantedDimension==2)next=mEndEnter||mEndOpenAt?"enterend":"stronghold";
@@ -5436,6 +5746,15 @@ void Bot::enterPortalRoom(sdk::Player* player){
 
 namespace { constexpr int kHuntPatience=12000; } // ticks without a gain; monsters may first have to wait for night
 
+int Bot::huntPatience(const HuntTarget& profile)const{
+    if(profile.hostile)return kHuntPatience*2;
+    if(mV20Wait&&mV20Wait->item=="raw_food"&&!mSupplySession.goal.empty()){ // Where animals are rare, some food has to do.
+        const int food=v12::quantity(mV13Inventory.stock,"cooked_food")+v12::quantity(mV13Inventory.stock,"raw_food");
+        if(!mAfterFood.empty()&&food>0)return 600;
+        if(!mSupplySession.frugal&&food>=4)return 3000;
+    }
+    return kHuntPatience;
+}
 HuntTarget Bot::huntProfile(sdk::Player* player)const{
     const auto& drop=mV20Wait->item;
     const int dimension=player&&player->dimension()?player->dimension()->id():-1;
@@ -5446,6 +5765,13 @@ HuntTarget Bot::huntProfile(sdk::Player* player)const{
 }
 bool Bot::pauseHunt(sdk::Player* player,const std::string& why,bool searched){
     if(searched&&fallBackEndPearls(player))return true;
+    if(searched&&!mAfterFood.empty()&&mV20Wait&&mV20Wait->item=="raw_food"){
+        const bool some=v12::quantity(mV13Inventory.stock,"cooked_food")>0;const auto task=mAfterFood;const auto place=mWorkedAt;
+        stop();mSupplySession.clear();mAfterFood=task;mWorkedAt=place;mLarderPause=some?2400:12000;
+        log(some?"That has to do":"No food to be found around here; going on without");
+        for(const auto& message:backToWork(player))log(message);
+        return true;
+    }
     if(searched&&mV20Wait&&mV20Wait->item=="raw_food"&&!mSupplySession.goal.empty()&&!mSupplySession.frugal&&
        v12::quantity(mV13Inventory.stock,"cooked_food")+v12::quantity(mV13Inventory.stock,"raw_food")>=4){
         const int steps=mV19SupplyBatches;
@@ -5462,7 +5788,9 @@ std::optional<Bot::Prey> Bot::findPrey(sdk::Player* player,const HuntTarget& pro
     std::erase_if(mHunt.shunned,[&](const auto& old){return old.until<mHunt.clock;});
     const auto near=nests(player);
     for(const int type:profile.types){
-        const sdk::NearbyActors actors(player,{32.f,12.f,32.f},type);
+        const bool afar=!profile.hostile||(mV20Wait&&mV20Wait->item=="ender_pearl"); // They leave whoever comes alone.
+        const float far=afar?64.f:32.f;
+        const sdk::NearbyActors actors(player,{far,afar?24.f:12.f,far},type);
         if(!actors.begin||actors.end<actors.begin||actors.end-actors.begin>256)continue;
         for(auto it=actors.begin;it!=actors.end;++it){
             if(!it->mActor||it->mActor==player)continue;
@@ -5471,7 +5799,7 @@ std::optional<Bot::Prey> Bot::findPrey(sdk::Player* player,const HuntTarget& pro
             const auto at=static_cast<sdk::Actor*>(it->mActor)->position();
             if(!usablePlayerPosition(at))continue;
             const float flat=std::hypot(at.x-me.x,at.z-me.z),score=flat+2*std::abs(at.y-me.y)-(same?8.f:0.f);
-            if(flat>32.f||score>=bestScore)continue;
+            if(flat>far||score>=bestScore)continue;
             const auto cell=feetBlock(at);
             if(terrain14::hazard(world,cell)||(profile.surface&&!openToSky(world,cell))||(profile.hostile&&combat::lavaBeside(world,cell))||
                std::any_of(near.begin(),near.end(),[&](const auto& nest){return distSq(nest.at,cell)<=24*24;})||
@@ -5596,11 +5924,12 @@ bool Bot::tickHuntLeg(sdk::Player* player){
     auto& hunt=mHunt;
     if(!mV20Wait||mV20Wait->action!="hunt"||!mGoal){endHuntLeg(player);return true;}
     const auto profile=huntProfile(player);
-    if(++hunt.idle>kHuntPatience*(profile.hostile?2:1))
+    if(++hunt.idle>huntPatience(profile))
         return pauseHunt(player,"nothing gained for a long time; move near what is wanted and use resume",true);
     ++hunt.clock;lookForFortress(player);
     if(!mHuntTravelling)return true;
     if(++hunt.legTicks%10||mDirectBreakTarget||mV21Place||mV21Combat||mV26LandingWait>0)return false;
+    if(hunt.legTicks%20==0&&hunt.leg==Hunt::Leg::Search&&betterMeal(player))return true;
     const double left=mGoal->heuristic(standingBlock(player));
     if(hunt.legTicks==10||left<hunt.nearest-1){hunt.nearest=left;hunt.stall=0;}
     else if(++hunt.stall>30||(hunt.leg==Hunt::Leg::Prey&&hunt.legTicks>1200))
@@ -5718,17 +6047,19 @@ bool Bot::tickV28Hunt(sdk::Player* player){
             hunt.idle=hunt.failures=0;mRescue.tries=0;
         }
         hunt.owned=owned;
-        if(gearUpForNether(player))return true;
+        if(gearUpForNether(player)||betterMeal(player))return true;
     }
     if(v12::quantity(mV13Inventory.stock,wanted)>=mV20Expected){core::attack::release();mExecutor.reset(player);return false;}
-    if(++hunt.idle>kHuntPatience*(profile.hostile?2:1))
+    if(++hunt.idle>huntPatience(profile))
         return pauseHunt(player,"nothing gained for a long time; move near what is wanted and use resume",true);
-    if(const auto here=standingBlock(player);profile.surface&&!hunt.hits&&!openToSky(world,here))
+    auto prey=findPrey(player,profile);
+    // One that stands next to the bot in a pit is not left behind to look for others up there.
+    const bool beside=prey&&prey->flat<14.f&&std::abs(prey->at.y-feetPosition(player->position()).y)<5.f;
+    if(const auto here=standingBlock(player);profile.surface&&!hunt.hits&&!beside&&!openToSky(world,here))
         if(const auto roof=openGround(world,here.x,here.z);roof&&roof->y>here.y+5)if(const auto out=wayUp(world,here,hunt.visited)){
             beginHuntLeg(player,Goal{Goal::Type::Near,out->x,out->y,out->z,2,{}},Hunt::Leg::Search);hunt.climbing=true;
             log("Hunt: up to the surface first, at "+std::to_string(out->x)+" "+std::to_string(out->y)+" "+std::to_string(out->z));return true;
         }
-    auto prey=findPrey(player,profile);
     if(prey&&hunt.clock<hunt.apart&&!preyInReach(player,*prey))prey.reset();
     if(hunt.actor&&hunt.hits>0&&!hunt.alive){hunt.actor=nullptr;hunt.hits=0;hunt.settle=20;} // Killed.
     const auto me=feetPosition(player->position());const auto here=standingBlock(player);
@@ -5780,6 +6111,12 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         beginHuntLeg(player,goal,Hunt::Leg::Prey);return true;
     }
     hunt.actor=nullptr;
+    if(wanted=="raw_food"&&!mFoodPause&&!mSupplySession.goal.empty()&&player->dimension()->id()==0)if(const auto at=knownFood(player,120.)){
+        log("Hunt: no animals in sight; back to the food seen at "+std::to_string(at->x)+" "+std::to_string(at->y)+" "+std::to_string(at->z));
+        beginHuntLeg(player,Goal{Goal::Type::Near,at->x,at->y,at->z,8,{}},Hunt::Leg::Search);
+        if(++mFoodTrips>4){mFoodTrips=0;mFoodPause=6000;}
+        return true;
+    }
     if(hunt.heading<0)hunt.heading=int(std::lround(player->rotation().y/45.f))&7; // The way the player faces.
     if(hunt.visited.size()>=64)hunt.visited.erase(hunt.visited.begin());
     if(camp!=hunt.fortress.end()&&++hunt.camp<900){
@@ -6704,9 +7041,11 @@ bool Bot::tickDragon(sdk::Player* player){
     }
     const int lost=healthLost(player);
     if(lost)mHealTicks=std::max(mHealTicks,200);
-    if(lost>=(d.still>=8||(d.body&&dragon::apart(*d.body,.5f,.5f)<16.f)?10:7)&&!d.resting){d.resting=true;log("Dragon: hurt; keeping away until healed");}
+    if(d.clock%40==0)d.starving=canHeal(player)?0:d.starving+1; // Without food waiting does not help.
+    const bool hopeless=d.starving>=5;
+    if(lost>=(d.still>=8||(d.body&&dragon::apart(*d.body,.5f,.5f)<16.f)?10:7)&&!d.resting&&!hopeless){d.resting=true;log("Dragon: hurt; keeping away until healed");}
 
-    if(lost<=3&&std::exchange(d.resting,false)){d.hole.reset();log("Dragon: healed; going on");}
+    if((lost<=3||hopeless)&&std::exchange(d.resting,false)){d.hole.reset();log(lost<=3?"Dragon: healed; going on":"Dragon: nothing left to eat; finishing the fight as it is");}
     if(d.resting&&(d.hole||middle>14.f)&&healInHole(player))return true;
     const bool low=d.body&&dragon::apart(*d.body,.5f,.5f)<4.f&&std::abs(d.body->y-float(*d.top+1))<6.f;
     const bool sitting=low&&d.still>=8;
@@ -6915,9 +7254,10 @@ void Bot::tickDirectBreak(sdk::Player* player){
                     }
                 }
                 const auto stations=mV36Stations;const int steps=mSupplySession.steps;
+                mErrandTask=currentTask();
                 stop();mV36Stations=stations;
                 if(!mSupplySession.goal.empty()){mSupplySession.progress(steps);log("Tool missing or broken; replanning parent supply goal to replace it");}
-                else log("Mining paused: no suitable owned tool");
+                else if(!fetchTool(player,req.minimum))log("Mining paused: no suitable owned tool");
                 return;
             }
             if(slot>0&&mV13Live&&mV13Inventory.selectedSlot==slot-1){mActiveToolSlot=slot;} // Already in hand.
@@ -7030,7 +7370,7 @@ void Bot::tickImpl(sdk::Player *player) {
         if(netherportal::hasDimensionChanged(mLastDimensionId,dimension)){
             mExecutor.reset(player); // Never replay an old-world path in the new dimension.
             mLastTickPosition.reset();mDebris.clear();mDebrisWatch=0;mDiscardPlace.reset();
-            mV36Stations.clear();mOres.clear();mBerth.clear();
+            mV36Stations.clear();mOres.clear();mBerth.clear();mKilns.clear();
             core::attack::release();
             if(!mV20Wait||mV20Wait->action!="portal"||!mEndEntering){
                 const bool resumeSupply=!mSupplySession.goal.empty()&&!mSupplySession.paused;
@@ -7052,6 +7392,7 @@ void Bot::tickImpl(sdk::Player *player) {
             catch (const std::exception &e) { stop(); log(std::string("V11 command error: ")+e.what()); }
             catch (...) { stop(); log("V11 command failed"); }
         }
+        if(!commands.empty()&&mBackToWork){mAfterFood.clear();mBackToWork=false;}
         if(!commands.empty()&&!mRescue.walking&&(mMode!=Mode::Idle||mV20Wait)){mRescue.next.clear();mRescue.off=mSupplySession.paused;if(!mFall.dead)mFall={};}
         mV13CommandPlayer=nullptr;
         tickEyeSurvey(player,dimension);
@@ -7065,6 +7406,9 @@ void Bot::tickImpl(sdk::Player *player) {
     if(mDigAheadPause>0)--mDigAheadPause;
     if(mNoFort>0)--mNoFort;
     if(mCrowded>0)--mCrowded;
+    if(mFoodPause>0)--mFoodPause;
+    if(mLarderPause>0)--mLarderPause;
+    if(player){watchLarder(player);if(tickLarder(player))return;}
     trackWounds(player);
     if(player&&tickBuried(player))return;
     if(mCoverTicks>0)--mCoverTicks;
@@ -7078,7 +7422,7 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         const bool hunt=mV20Wait&&(mV20Wait->action=="hunt"||mV20Wait->action=="cast");
         const bool crafting=mV20Wait&&mV20Wait->action=="craft"&&!mCraftRecipeItem.empty();
-        const bool genericLog=mV13Drop=="wood_log";
+        const bool genericLog=mV13Drop=="wood_log"||mV13Drop=="food_block";
         const bool mining=mMode==Mode::Mine&&!mV13Drop.empty()&&!mRecoveringPortableStation &&
                           (!genericLog || !mMiningLogDrop.empty());
         const bool transfer=!mInventoryRequired.empty()&&mV37HotbarPhase==0&&!mEquippingArmor&&mEatTransfer.empty();
@@ -7102,6 +7446,7 @@ void Bot::tickImpl(sdk::Player *player) {
     if(!canEat && !mEatItem.empty()){
         core::attack::releaseUse();mEatItem.clear();mEatHeld=false;mEatTicks=0;mEatCooldown=20;
     }
+    if(player&&tickBurrow(player))return;
     if(player&&tickRefuge(player))return;
     if(player&&tickRest(player))return;
     if(player&&mStationTerrainTravelling&&mV20Wait&&core::attack::gameplay()){

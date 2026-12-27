@@ -211,6 +211,7 @@ bool World::nameMatches(const std::string &fullName, std::string_view query) {
     std::string_view wanted(query);
     if (wanted.starts_with("minecraft:")) wanted.remove_prefix(10);
     if (wanted=="wood_log") return v12::woodLog(view);
+    if (wanted=="food_block") return v12::foodBlock(view);
     if (wanted!="log" && wanted!="log2" && v12::woodLog(wanted)) return view==wanted;
     if(wanted=="furnace")return view=="furnace"||view=="lit_furnace";
     if (wanted=="stone" || wanted=="cobblestone" || wanted=="oak_log" || wanted=="deepslate" ||

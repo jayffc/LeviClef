@@ -49,7 +49,8 @@ inline Requirement requirement(std::string block){
     if(block=="granite"||block=="diorite"||block=="andesite"||block=="tuff"||block=="calcite"||block=="blackstone"||block=="basalt"||block=="smooth_basalt"||block=="end_stone"||
        block=="sandstone"||block=="red_sandstone"||block=="hardened_clay"||block.ends_with("_terracotta")||block=="dripstone_block"||block.ends_with("_nylium"))return {"pickaxe",1};
     if(block=="furnace"||block=="lit_furnace"||block.starts_with("nether_brick")||block.find("stone_brick")!=block.npos||block=="stonebrick"||block=="mob_spawner"||block=="iron_bars")return {"pickaxe",1};
-    if(block=="crafting_table")return {"axe",0};
+    if(block=="crafting_table"||block=="melon_block")return {"axe",0};
+    if(block=="hay_block")return {"hoe",0};
     if(block=="coal_ore"||block=="stone"||block=="cobblestone"||block=="deepslate"||block=="cobbled_deepslate"||block=="netherrack"||block=="quartz_ore"||block=="nether_quartz_ore"||block=="nether_gold_ore")return {"pickaxe",1};
     if(block=="wood_log"||woodLog(block)||woodPlanks(block))return {"axe",0};
     if(block=="dirt"||block=="coarse_dirt"||block=="sand"||block=="gravel"||block=="grass_block"||
@@ -65,23 +66,37 @@ inline int choose(const Hotbar& slots,Requirement r) {
     for(int i=0;i<9;++i){int t=tier(slots[i],r.kind); if(t>0&&t>=r.minimum&&t>score){best=i+1;score=t;}}
     return best;
 }
-// Filling and ready to eat.
-inline bool cookedMeat(std::string_view id){
-    return id=="cooked_beef"||id=="cooked_porkchop"||id=="cooked_mutton"||id=="cooked_chicken"||id=="cooked_rabbit"||
-           id=="cooked_cod"||id=="cooked_salmon"||id=="bread"||id=="baked_potato"||id=="golden_carrot";
+// Hunger points of what can be eaten as it is, without harm. Golden apples are left to the player.
+inline int foodValue(std::string_view id){
+    static constexpr std::pair<std::string_view,int> foods[]{
+        {"rabbit_stew",10},{"cooked_beef",8},{"cooked_porkchop",8},{"pumpkin_pie",8},{"cooked_mutton",6},{"cooked_chicken",6},{"cooked_salmon",6},
+        {"golden_carrot",6},{"mushroom_stew",6},{"beetroot_soup",6},{"cooked_rabbit",5},{"cooked_cod",5},{"bread",5},{"baked_potato",5},
+        {"apple",4},{"carrot",3},{"melon_slice",2},{"sweet_berries",2},{"glow_berries",2},{"cookie",2},{"beetroot",1},{"dried_kelp",1}};
+    for(const auto& [name,points]:foods)if(id==name)return points;
+    return 0;
 }
+// Filling and ready to eat.
+inline bool cookedMeat(std::string_view id){return foodValue(id)>=5;}
+// Eaten by the handful.
+inline bool snack(std::string_view id){const int points=foodValue(id);return points>0&&points<5;}
+// Stands around and only has to be broken: slices of melon, or straw for bread.
+inline bool foodBlock(std::string_view id){return id=="melon_block"||id=="hay_block";}
 inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
 }
 using Stock=std::map<std::string,int>;
 // Without wasting any of it, or to heal: health only returns with 18 of 20 or more.
 inline bool usableCookedFood(std::string_view id,int hunger,bool healing=false){
-    return cookedMeat(id)&&hunger>=0&&hunger<=(healing?17:id=="cooked_beef"||id=="cooked_porkchop"?12:14);
+    const int points=foodValue(id);
+    return points>0&&hunger>=0&&hunger<=(healing?17:std::min(14,20-points));
 }
-// Better than starving, or than a bad wound that does not heal. Raw chicken makes ill.
+// Better than starving, or than a bad wound that does not heal. Cooked it fills
+// three times as much, so it is not touched before. Raw chicken makes ill.
 inline bool rawMeal(std::string_view id,int hunger,bool hurt){
-    return (id=="beef"||id=="porkchop"||id=="mutton")&&hunger>=0&&hunger<=(hurt?17:6);
+    return (id=="beef"||id=="porkchop"||id=="mutton")&&hunger>=0&&hunger<=(hurt?17:3);
 }
+// Zombies leave enough of it, and the hunger it brings costs less than one of its four points.
+inline bool foulMeal(std::string_view id,int hunger,bool healing=false){return id=="rotten_flesh"&&hunger>=0&&hunger<=(healing?17:14);}
 inline int quantity(const Stock& s,const std::string& item);
 struct MealChoice { std::string item; int slot=0; };
 inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer,bool healing=false,bool hurt=false){
@@ -91,8 +106,18 @@ inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,
         if(mayTransfer)for(const auto& [id,count]:stock)if(count>0&&fits(id))return {id,0};
         return {};
     };
-    const auto meal=find([&](const std::string& id){return usableCookedFood(id,hunger,healing);});
-    if(!meal.item.empty()||quantity(stock,"cooked_food")>0)return meal;
+    const int meals=quantity(stock,"cooked_food");
+    // What is no loss goes first, except where every moment counts.
+    const auto small=[&]()->MealChoice{
+        const auto worthIt=[&](const std::string& id){return !meals||std::find(hotbar.begin(),hotbar.end(),id)!=hotbar.end()||stock.at(id)>=4;}; // To be fetched from the bag.
+        if(meals<8)if(const auto m=find([&](const std::string& id){return foulMeal(id,hunger,healing)&&worthIt(id);});!m.item.empty())return m;
+        return find([&](const std::string& id){return snack(id)&&usableCookedFood(id,hunger,healing)&&worthIt(id);});
+    };
+    if(!healing)if(const auto m=small();!m.item.empty())return m;
+    const auto meal=find([&](const std::string& id){return cookedMeat(id)&&usableCookedFood(id,hunger,healing);});
+    if(!meal.item.empty())return meal;
+    if(healing)if(const auto m=small();!m.item.empty())return m;
+    if(meals>0)return {};
     return find([&](const std::string& id){return rawMeal(id,hunger,hurt);});
 }
 
@@ -129,6 +154,8 @@ inline const std::map<std::string,Recipe>& recipes(){
         {"cooked_porkchop",{1,"furnace",{{"porkchop",1}}}},
         {"cooked_mutton",{1,"furnace",{{"mutton",1}}}},
         {"cooked_chicken",{1,"furnace",{{"chicken",1}}}},
+        {"wheat",{9,"inventory",{{"hay_block",1}}}},
+        {"bread",{1,"crafting_table",{{"wheat",3}}}},
         {"iron_ingot",{1,"furnace",{{"raw_iron",1}}}},
         {"gold_ingot",{1,"furnace",{{"raw_gold",1}}}},
         {"copper_ingot",{1,"furnace",{{"raw_copper",1}}}},
@@ -138,6 +165,7 @@ inline const std::map<std::string,Recipe>& recipes(){
         {"diamond_pickaxe",{1,"crafting_table",{{"diamond",3},{"stick",2}}}},
         {"wooden_sword",{1,"crafting_table",{{"wood_planks",2},{"stick",1}}}},
         {"stone_sword",{1,"crafting_table",{{"cobblestone",2},{"stick",1}}}},
+        {"stone_shovel",{1,"crafting_table",{{"cobblestone",1},{"stick",2}}}},
         {"iron_sword",{1,"crafting_table",{{"iron_ingot",2},{"stick",1}}}},
         {"iron_helmet",{1,"crafting_table",{{"iron_ingot",5}}}},
         {"iron_chestplate",{1,"crafting_table",{{"iron_ingot",8}}}},
@@ -176,6 +204,8 @@ inline std::string miningDrop(std::string block){
     if(block=="quartz_ore")return "quartz";
     if(block=="deepslate")return "cobbled_deepslate";
     if(block=="gravel")return "flint";
+    if(block=="melon_block")return "melon_slice";
+    if(block=="hay_block"||block=="food_block")return block;
     if(block=="stone")return "cobblestone";
     if(block=="ancient_debris" || block=="obsidian" || block=="crafting_table" ||
        block=="cobblestone" || block=="cobbled_deepslate" || block=="netherrack" || block=="dirt" || block=="sand" ||
@@ -186,9 +216,11 @@ inline int quantity(const Stock& s,const std::string& item){
     auto it=s.find(item);if(it!=s.end())return it->second;
     int n=0;
     if(item=="cooked_food"||item=="raw_food"){
-        for(const auto& [id,q]:s)if(item=="cooked_food"?cookedMeat(id):rawMeat(id))n+=q;
-        return n;
+        int points=0; // Six of them make a meal.
+        for(const auto& [id,q]:s)if(item=="cooked_food"?cookedMeat(id):rawMeat(id))n+=q;else if(item=="cooked_food")points+=foodValue(id)*q;
+        return n+points/6;
     }
+    if(item=="food_block")for(const auto& [id,q]:s)if(id=="melon_slice"||id=="hay_block")n+=q;
     if(item=="wood_log"||item=="wood_planks")for(auto& [id,q]:s)
         if(item=="wood_log"?woodLog(id):woodPlanks(id))n+=q;
     return n;
@@ -201,6 +233,9 @@ inline bool equipped(const Hotbar& hotbar,const std::string& item){
  }
  return false;
 }
+// One item takes ten seconds: a big batch goes into several furnaces at once.
+inline constexpr int kFurnaces=4;
+inline int furnacesFor(int n){return std::clamp((n+3)/5,1,kFurnaces);}
 // Return one actionable dependency, using a scratch copy to avoid double-counting inputs.
 inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need& out,int depth=0){
     if(depth>24){out={"unsupported",item,n,""};return false;}

@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.39-dev**.
+This guide describes the experimental development branch through **1.6.40-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -115,6 +115,14 @@ It requests a batch of 16 logs when wood drops below eight plank equivalents,
 and does not request a torch reserve. Automatic torch placement is disabled,
 including when an older configuration enabled it.
 
+**Iron since 1.6.40-dev.** The bot gathers all the iron it still needs, and the coal for it,
+with the stone pickaxe in one go: 36 iron from an empty inventory, two of it for a second
+sword. Then it stops in one place, puts up to four furnaces there, fills them all, empties
+the first one as soon as it is done, and makes the pickaxe, sword, shield, armor, bucket and
+lighter there. Meat in the bag cooks along. It mines about 24 stone for the extra furnaces,
+and takes them with it afterwards. When a tool wears out it makes another one and goes on,
+also during `!mine`.
+
 `netherprep` prepares supplies; `nethermineprep` also requests obsidian.
 `endprep` starts with the same supplies and then builds or reuses a Nether portal
 and travels between dimensions. This does not include locating a fortress.
@@ -133,11 +141,26 @@ remembered until you leave the world. Ten obsidian in your inventory still save 
 !food 16;
 ```
 
-The supported route obtains an iron sword, searches for farm animals, hunts for
-raw meat and uses a furnace with coal. Existing raw meat can be cooked before
-more hunting is requested. Animals and terrain must be available in loaded
+The bot makes a sword of wood, searches for farm animals up to 64 blocks away, hunts for
+raw meat and cooks it in a furnace with coal. Raw meat it has is cooked before it hunts
+on when it is hungry or hurt. Animals and terrain must be available in loaded
 regions; the bot cannot create them. Peaceful difficulty removes hostile mobs,
 not farm animals. Easy difficulty can still spawn hostile mobs.
+
+**Since 1.6.40-dev:**
+
+- It uses **melons** and **hay bales**: it breaks melons for their slices and bakes bread
+  from hay. It remembers those it has passed and goes back to them, up to 120 blocks,
+  before it looks for animals farther away.
+- It eats what is no loss first: rotten flesh while there are fewer than eight meals, then
+  slices, apples, carrots and berries, then cooked food. Badly hurt it eats the best first.
+  It does not touch golden apples.
+- It **walks instead of running** in the Overworld while it has fewer than three meals.
+  Running costs a point of hunger every 40 blocks, walking next to nothing. It still runs
+  from monsters. `!set saveFood false;` turns this off.
+- During `!mine`, `!explore` and `!farm` it gets food first when it is hungry (8 of 20 or
+  less) with nothing to eat, walks back to where it was, and goes on. The same setting
+  turns this off.
 
 The hunt walks, digs and climbs like `goto`, so it also finds its way out of a cave;
 see [Hunting since 1.6.33-dev](#hunting-since-1633-dev).
@@ -150,7 +173,7 @@ quantity. Owned raw meat can be cooked before acquiring a hunting sword.
 `!endprep;` checks existing eyes, blaze powder and rods before planning a Nether
 trip. It prepares Nether equipment only when more rods are needed. If only pearls
 are missing and you are in the Overworld, it can search there without opening a
-portal. The finished kit is 20 eyes, iron-or-better sword and armor, shield, bow,
+portal. The finished kit is 16 eyes, iron-or-better sword and armor, shield, bow,
 64 arrows, 16 cooked meat portions and 128 suitable blocks (mixed stacks count).
 A diamond sword and gold boots are not required when all Nether ingredients are
 already covered. Hostile mobs must be enabled for relevant drops. What the bot does
@@ -222,7 +245,10 @@ says "Cannot get on without help", put right what the last messages say and use 
 **Food.** It eats more kinds of food, raw meat when there is nothing else, and collects 28
 cooked meals before the Nether. It looks once at what you wear before it makes armor.
 
-**Rest.** Badly hurt it also rests in the Overworld, walled in if monsters are near.
+**Rest.** Badly hurt it also rests in the Overworld. Since 1.6.40-dev it digs three blocks
+straight down for that, puts a block above its head, eats and heals in there, and comes up
+again on what it dug out. It takes a few steps to a place where the ground is firm. Where it
+cannot dig in, it builds walls if it has 16 equal blocks.
 
 `!netheriteprep;` requests upgrade materials including the smithing upgrade
 template. It distinguishes Nether debris collection from Overworld preparation;
@@ -291,9 +317,10 @@ and stripped logs. A specific `spruce_log` request searches for that exact log.
 The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
 Since 1.6.35-dev it also cleans up in good time: with three or fewer free slots it
 throws junk away until seven are free, and brings junk from the rest of the bag to the
-hotbar for that. It throws away, in this order:
+hotbar for that. Since 1.6.40-dev it drops a stack in quick bursts of twelve and checks
+after each one. It throws away, in this order:
 
-1. rotten flesh, spider eyes, poisonous potatoes, andesite, diorite, granite, tuff,
+1. spider eyes, poisonous potatoes, rotten flesh once there are eight meals, andesite, diorite, granite, tuff,
    calcite, dripstone and basalt, also when you had them before;
 2. flowers, seeds, saplings, leaves, wool, leather, bones, gunpowder, raw copper, sand,
    gravel and the like, and wooden or stone tools next to a better one;

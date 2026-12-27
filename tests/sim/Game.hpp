@@ -23,7 +23,7 @@ using levibatone::sdk::Vec3;
 
 struct V { double x = 0, y = 0, z = 0; };
 struct Box { double x0, y0, z0, x1, y1, z1; };
-struct Stack { std::string item; int count = 0; };
+struct Stack { std::string item; int count = 0; int worn = 0; };
 
 struct Body {
     V at, speed;            // at: middle of the feet
@@ -125,6 +125,7 @@ public:
     // Death ends the run, or the player wakes up at the start again and everything lies where it happened.
     bool respawns = false;
     int deaths = 0;
+    int toolsBroken = 0;
     std::optional<V> start;                       // where the player wakes up, by default the first place
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
@@ -188,6 +189,7 @@ private:
     int hurtAt = -100; double hurtBy = 0;
     bool guarded(V from);                         // by a shield held up towards it
     int crouched = 0;
+    void wear(int uses);          // of the tool in the hand
     void breakBlock(BlockPos p);
     bool useOn(const Hit& hit);
     bool light(BlockPos p);

@@ -269,7 +269,7 @@ bool Executor::stride(sdk::Player *player, const World &world, const sdk::Vec3 &
     input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
     input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
     if (mJumpHoldTicks > 0) { input.jump = true; --mJumpHoldTicks; }
-    input.sprint = input.analogY > .8f && (!halt || horizontal > 2.1f) && Settings::get().getBool("allowSprint");
+    input.sprint = !mWalk && input.analogY > .8f && (!halt || horizontal > 2.1f) && Settings::get().getBool("allowSprint");
     // Something the map does not show is in the way.
     if (speed < .03f && horizontal > .5f) { if (++mSlow > 12) { mSlow = 0; mCareful = 60; } }
     else mSlow = 0;
@@ -400,7 +400,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
         input.analogY = f;
         input.forward = f > .10f; input.back = f < -.10f;
         input.left = l > .10f; input.right = l < -.10f;
-        input.sprint = (gapJump || (!centering && straightAhead(world, origin))) && f > .8f && Settings::get().getBool("allowSprint");
+        input.sprint = (gapJump || (!mWalk && !centering && straightAhead(world, origin))) && f > .8f && Settings::get().getBool("allowSprint");
     }
     return applyInput(player, input);
 }

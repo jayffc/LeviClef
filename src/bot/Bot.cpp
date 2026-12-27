@@ -1664,7 +1664,7 @@ bool Bot::beginTower(sdk::Player* player,int blocks) {
     std::string error;
     const auto here=standingBlock(player);
     if (mTowerFailedAt==here||!core::attack::gameplay()||!refreshV13(player,error)) return false;
-    const auto item=blueprint::scaffoldItem(mV13Inventory.stock,blocks);
+    const auto item=blueprint::scaffoldItem(mV13Inventory.stock,blocks,mV20Wait&&mV20Wait->action=="portal"); // At a portal it does not matter if they stay.
     if (item.empty()) {
         if (mBuildCleaning) return false;
         mBuildPasses.deferScaffold(mBuildCells[mBuildCursor],blocks);nextBuildCell();return true;
@@ -4547,7 +4547,7 @@ bool Bot::approachEndFrame(sdk::Player* player,const BlockPos& frame){
         mV36RouteGoal.reset();mV36BlockedEdges.clear();mRouteFailures=0;mV16PathDelay=0;mEndRaise=0;return true;
     }
     // The frames of a stronghold are above eye level: up on a few blocks beside them.
-    if(blueprint::scaffoldItem(mV13Inventory.stock,3).empty()){log("End portal: a few building blocks are needed to reach the frames");return false;}
+    if(blueprint::scaffoldItem(mV13Inventory.stock,3,true).empty()){log("End portal: a few building blocks are needed to reach the frames");return false;}
     std::vector<std::pair<BlockPos,int>> spots;
     for(auto p:station::nearby(frame,2,-3,0)){
         if(endportal::apart(p,*mEndCenter)<3||!combat::standable(world,p)||combat::ledge(world,p))continue;
@@ -4806,7 +4806,7 @@ bool Bot::tickEndExit(sdk::Player* player){
 // Up beside the frames, on blocks of its own.
 void Bot::raiseAtPortal(sdk::Player* player){
     if(mTower.left>0){tickTower(player);if(mTower.left<=0){mEndRaise=0;mEndPhase=1;mEndTicks=0;}return;}
-    if(++mEndTicks>100||standingBlock(player)!=mEndTower||blueprint::scaffoldItem(mV13Inventory.stock,mEndRaise).empty()||!beginTower(player,mEndRaise)){
+    if(++mEndTicks>100||standingBlock(player)!=mEndTower||blueprint::scaffoldItem(mV13Inventory.stock,mEndRaise,true).empty()||!beginTower(player,mEndRaise)){
         mEndRaise=0;mEndPhase=1;mEndTicks=0;
     }
 }
@@ -5366,7 +5366,10 @@ bool Bot::tickRescue(sdk::Player* player){
         if(mBeat&&!next.empty()&&mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())run("beatgame"); // Something is missing for it now.
     };
     if(r.walking){
-        if(mMode!=Mode::Idle&&++r.still<1200)return false;
+        if(mMode!=Mode::Idle){
+            if(++r.still<1200||mV21Combat||mV12Fight||mV12Slot)return false;
+            core::attack::release();resetV21Place();endHuntLeg(player); // Far enough. No task begins while another walk is under way.
+        }
         r.walking=false;r.still=0;
         const auto next=std::exchange(r.next,{});go(next);return true;
     }

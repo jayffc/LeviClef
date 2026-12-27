@@ -630,6 +630,8 @@ public descriptions of the game, not from its code.
 | Avoided its own tracks and so walked in circles, up to two minutes in open ground | On the way to a place only what failed on this way is avoided | `nether_search_does_not_circle` |
 | Gave up at about 560 blocks | Goes on up to 1600 blocks | `nether_far_fortress` |
 | Forgot the fortress after a death | Kept until the world is left | unit tests |
+| `!beatgame;` stood still for ever when the way to "another place" took over a minute: the task was refused while that walk still ran | The walk ends first | `goes_on_when_the_other_place_is_far` |
+| Without a pickaxe only dirt counted for climbing up to the frames of the End portal | Any building block, it can stay there | `stronghold_filled_without_a_pickaxe` |
 
 From the portal to the first sight of a fortress, in 24 simulated worlds with real distances:
 

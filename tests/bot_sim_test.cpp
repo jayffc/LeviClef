@@ -597,6 +597,24 @@ SCENARIO(stronghold_found_and_opened) { // Two eyes from afar, down through the 
     g.command("enterend");
     CHECK(g.run(60, [&] { return g.dimension == 2; }));
 }
+SCENARIO(stronghold_filled_without_a_pickaxe) { // Worn out on the way down. Stone will do to climb on, it can stay there.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    endKit(g); g.command("stronghold");
+    CHECK(g.run(500, [&] { return g.said("filling the frames"); }));
+    for (auto& slot : g.slots) if (slot.item.ends_with("_pickaxe") || slot.item == "dirt") slot = {};
+    CHECK(g.run(200, [&] { return g.said("The End portal is open") || g.said("paused"); })); CHECK(g.said("The End portal is open"));
+}
+SCENARIO(goes_on_when_the_other_place_is_far) { // The way to try again elsewhere takes over a minute by hand: the task must not get lost over it.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    for (int x = 87; x <= 93; ++x) for (int z = 37; z <= 43; ++z) if (g.at({x, 40, z}).starts_with("end_portal_frame")) g.put({x, 41, z}, "bedrock");
+    endKit(g); g.command("beatgame");
+    CHECK(g.run(500, [&] { return g.said("End portal paused"); }));
+    for (auto& slot : g.slots) if (slot.item.ends_with("_pickaxe")) slot = {};
+    CHECK(g.run(200, [&] { return g.said("in another place"); }));
+    const auto taken = [&] { return std::count_if(g.log.begin(), g.log.end(), [](const auto& line) { return line.text.find("Looking for the stronghold") != std::string::npos; }); };
+    const auto before = taken();
+    CHECK(g.run(150, [&] { return taken() > before; })); CHECK(!g.said("stop the active task first"));
+}
 SCENARIO(stronghold_keeps_twelve_eyes) { // Eyes that break must not leave the portal short.
     endKit(g, 11);
     g.command("stronghold"); g.run(3, [] { return false; });

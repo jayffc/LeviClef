@@ -95,11 +95,11 @@ inline std::vector<BlockPos> spots(const World& world, const BlockPos& target, b
     return result;
 }
 
-// Something to climb on that comes back when it is dug up again.
-inline std::string scaffoldItem(const v12::Stock& stock, int blocks) {
+// Something to climb on that comes back when it is dug up again, or that may stay there.
+inline std::string scaffoldItem(const v12::Stock& stock, int blocks, bool leave = false) {
     const bool pickaxe = std::any_of(stock.begin(), stock.end(), [](const auto& s) { return s.second > 0 && v12::tier(s.first, "pickaxe") > 0; });
     for (const char* id : {"dirt", "netherrack", "cobblestone", "cobbled_deepslate", "blackstone", "andesite", "diorite", "granite", "tuff"})
-        if (v12::quantity(stock, id) >= blocks && (pickaxe || std::string_view(id) == "dirt")) return id;
+        if (v12::quantity(stock, id) >= blocks && (pickaxe || leave || std::string_view(id) == "dirt")) return id;
     for (const auto& [id, count] : stock) if (count >= blocks && v12::woodPlanks(id)) return id;
     return {};
 }

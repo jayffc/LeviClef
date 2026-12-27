@@ -617,6 +617,15 @@ SCENARIO(beatgame_goes_on_to_the_stronghold) {
     CHECK(g.run(1500, [&] { return g.won; }));
     CHECK(g.run(30, [&] { return g.dimension == 0 && g.said("End exit: Overworld transition verified"); }));
 }
+SCENARIO(goes_back_down_to_the_open_portal) { // From right above the room, where only its bricks are in the way.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    endKit(g); g.give("diamond_sword"); g.give("cobblestone", 64);
+    g.command("beatgame"); CHECK(g.run(60, [&] { return g.said("on to the stronghold"); }));
+    for (auto& slot : g.slots) if (slot.item == "arrow") slot = {};
+    CHECK(g.run(500, [&] { return g.said("Before the dragon you still need 24 arrows"); }));
+    g.give("arrow", 64); g.place(90.5, 64, 40.5); g.endSeed = 32;
+    CHECK(g.run(240, [&] { return g.dimension == 2; }));
+}
 static void intoEnd(Game& g, int seed) {
     g.endSeed = seed; g.dimension = 2; g.monsters = false; g.buildEnd(); g.place(100.5, 49, .5); endKit(g, 0);
 }
@@ -1196,6 +1205,22 @@ SCENARIO(dresses_first_when_its_hands_are_full) { // Naked after a death, the ar
     for (const char* item : {"iron_helmet", "iron_chestplate", "iron_leggings", "shield", "bucket", "compass", "clock", "bow", "blaze_rod"}) g.give(item);
     g.command("supply oak_log 1"); g.step(); fillBag(g); g.slots[20] = {"diamond_pickaxe", 1}; g.slots[21] = {"iron_sword", 1};
     CHECK(g.run(90, [&] { return g.count("oak_log") >= 1; })); CHECK(g.armor[0].item == "iron_helmet"); CHECK(g.armor[2].item == "iron_leggings"); unharmed(g);
+}
+SCENARIO(gives_up_a_shovel_to_empty_the_bag) { // Heaps of gravel further down, but only good things at hand.
+    const std::pair<const char*, int> bag[] = {{"shield", 1}, {"arrow", 64}, {"diamond_pickaxe", 1}, {"stone_shovel", 1}, {"iron_sword", 1}, {"bow", 1}, {"furnace", 1},
+        {"cooked_chicken", 4}, {"bucket", 1}, {"gravel", 64}, {"gravel", 64}, {"crafting_table", 1}, {"stick", 2}, {"string", 9}, {"cobblestone", 3}, {"dirt", 21}, {"beef", 10},
+        {"birch_log", 2}, {"leather", 4}, {"flint_and_steel", 1}, {"blaze_rod", 2}, {"feather", 1}, {"iron_pickaxe", 1}, {"chicken", 1}, {"nether_brick", 3}, {"oak_log", 3},
+        {"cobbled_deepslate", 64}, {"netherrack", 64}, {"netherrack", 64}, {"cobblestone", 64}, {"cobblestone", 64}, {"cobblestone", 64}, {"golden_boots", 1}, {"ender_eye", 16}, {"gravel", 17}, {"coal", 2}};
+    for (std::size_t i = 0; i < std::size(bag); ++i) g.slots[i] = {bag[i].first, bag[i].second};
+    const char* worn[] = {"iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots"};
+    for (int i = 0; i < 4; ++i) g.armor[i] = {worn[i], 1}; // Nothing leaves the bag by itself.
+    g.command("supply furnace 2"); CHECK(g.run(120, [&] { return g.count("furnace") >= 2; })); CHECK(g.said("making room with excess stone_shovel")); unharmed(g);
+}
+SCENARIO(goes_on_when_the_old_boots_have_no_place) { // The last slot is taken while the screen is open.
+    g.fill({14, 64, 0}, {14, 68, 0}, "oak_log"); g.armor[3] = {"golden_boots", 1}; g.give("iron_boots"); g.give("iron_sword");
+    g.command("supply oak_log 2"); CHECK(g.run(30, [&] { return g.said("Equipping armor before continuing: iron_boots") && g.screen != Screen::None; }));
+    for (auto& slot : g.slots) if (!slot.count) slot = {"cobblestone", 64};
+    CHECK(g.run(150, [&] { return g.count("oak_log") >= 2; })); CHECK(g.screen == Screen::None); unharmed(g);
 }
 SCENARIO(eats_melons) { // No animal far and wide.
     for (const BlockPos p : {BlockPos{18, 64, 3}, {20, 64, 4}, {19, 64, 6}, {22, 64, 2}}) g.put(p, "melon_block");

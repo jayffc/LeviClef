@@ -2343,7 +2343,11 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
     const std::string item=required;
     mV24LastUi="V39 hotbar "+item+" phase "+std::to_string(mV37HotbarPhase);
     if(!player&&(mV37HotbarPhase==0||mV37HotbarPhase==4||mV37HotbarPhase==9))return 0;
-    auto fail=[&](const char* why){core::attack::keyUp();core::v23::watch(false);mTransferTries=0;mV37HotbarItem=item;mV37HotbarPhase=-1;
+    auto fail=[&](const char* why){
+        if(player&&mV37HotbarPhase>0&&mV37HotbarPhase!=9&&!core::attack::gameplay()&&core::attack::keyDown(27,true)){ // Everything else would wait for the open screen.
+            mTransferFault=why;mV37HotbarPhase=9;mV37HotbarTicks=0;return 0;
+        }
+        core::attack::keyUp();core::v23::watch(false);mTransferTries=0;mTransferFault=nullptr;mV37HotbarItem=item;mV37HotbarPhase=-1;
         mV30LastUiFailure=std::string("V39 hotbar ")+item+": "+why;log(mV30LastUiFailure);return -1;};
     if(mV37HotbarPhase<0)return -1;
     if(item==kWorn)return tickWornLook();
@@ -2357,9 +2361,11 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         core::attack::keyUp();
         if(++mV37HotbarTicks>180)return fail("inventory did not close");
         if(!core::attack::gameplay()||mV37HotbarTicks<8)return 0;
+        if(mTransferFault)return fail(mTransferFault);
         mV39EvictItem.clear();mV39Evicting=false;mV37HotbarPhase=mV37HotbarTicks=0;return 0;
     }
     if(mV37HotbarPhase==0){
+        mTransferFault=nullptr;
         if(mEquippingArmor&&mVerifiedArmor.contains(item))return 1;
         std::string error;if(!refreshV13(player,error))return fail("inventory unavailable");
         if(mPreparingPickupRoom){
@@ -2420,7 +2426,7 @@ int Bot::tickV37Hotbar(sdk::Player* player,const std::string& required){
         if(!core::attack::uiReady()||mV37HotbarTicks<10)return 0;
         const auto action=core::v23::quickMove("armor_items",mArmorToStore,1);
         if(action==core::v23::Move::Unavailable)return 0;
-        if(action!=core::v23::Move::Sent)return fail("equipped armor storage not sent");
+        if(action!=core::v23::Move::Sent)return again("equipped armor storage not sent"); // Its place was taken meanwhile.
         mV37HotbarPhase=8;return 0;
     }
     if(mV37HotbarPhase==8){
@@ -7388,7 +7394,9 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         terrain14::throughFortress=dimension==1;
         mExecutor.look(dimension==2?35.f:0.f);
-        terrain14::throughStronghold=dimension==0&&mV20Wait&&mV20Wait->action=="seek";
+        // Through its walls while looking for the portal, and on the way back to the open one.
+        const bool backToPortal=mEndOpenAt&&player&&distSq(*mEndOpenAt,standingBlock(player))<48*48&&(mFall.errand||(mV20Wait&&mV20Wait->action=="portal"&&mPortalWantedDimension==2));
+        terrain14::throughStronghold=dimension==0&&((mV20Wait&&mV20Wait->action=="seek")||backToPortal);
         trackTrail(player);sampleLiquids(player);
         if(dimension>=0)mLastDimensionId=dimension;
         std::vector<std::string> commands;

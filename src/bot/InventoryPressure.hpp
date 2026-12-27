@@ -65,6 +65,12 @@ inline bool twice(const v12::Stock& stock,const std::string& item){
  for(const std::string_view end:{"_sword","_pickaxe","_axe","_shovel","_hoe","_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(end))return true;
  return item=="shield"||item=="bow"||item=="flint_and_steel";
 }
+// Made again within seconds from stone and wood.
+inline bool simple(const std::string& item){
+ if(item=="furnace"||item=="crafting_table")return true;
+ for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})if(const int t=v12::tier(item,kind);t==1||t==2)return true;
+ return false;
+}
 // `kept` is what the player owned before the task: none of that goes, except for rubbish.
 inline bool spare(const v12::Stock& stock,const std::string& item,int count,int buildingReserve,int cobbleReserve,const v12::Stock* kept,Last last=Last::No){
  const int owned=v12::quantity(stock,item),before=kept?v12::quantity(*kept,item):0;
@@ -77,6 +83,7 @@ inline bool spare(const v12::Stock& stock,const std::string& item,int count,int 
  if(last>=Last::Blocks&&v21::buildingBlock(item))return true;
  if(last==Last::Cheap&&v12::cookedMeat(item)&&v12::quantity(stock,"cooked_food")-count>=4)return true; // One slot is enough: the rest comes from the bag.
  if(last==Last::Cheap&&count<=16&&(item=="torch"||item=="coal"||item=="stick"||item=="feather"||v12::woodLog(item)||v12::woodPlanks(item)))return true;
+ if(last==Last::Cheap&&simple(item))return true;
  if(!expendable(item)||(item=="cobblestone"&&owned-count<cobbleReserve))return false;
  // Budget for the entire selected stack even if the mapping only drops one item.
  return v21::buildingStock(stock,buildingReserve+count)>=buildingReserve+count;

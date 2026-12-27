@@ -512,6 +512,7 @@ private:
     AimController mV21PlaceAim;
     int tickV37Hotbar(sdk::Player*,const std::string&);
     int mV37HotbarPhase=0,mV37HotbarTicks=0,mTransferTries=0;
+    const char* mTransferFault=nullptr;             // why it failed, while the screen closes
     std::string mV37HotbarItem,mV39EvictItem;
     bool mV39Evicting=false;
     v12::Stock mV39HotbarBefore;

@@ -1044,8 +1044,16 @@ void Bot::adoptPendingPath() {
 bool Bot::goToSeen(sdk::Player* player){
     if(!player||mMode!=Mode::Mine||mBackToWork||!OreMap::keeps(mMineTarget)||!Settings::get().getBool("exploreForBlocks",true))return false;
     const auto feet=standingBlock(player);const double near=oreRadius();
-    const auto seen=mOres.recall(World::get(),feet,mMineTarget,64.,[&](const BlockPos& p){
-        return distSq(p,feet)<near*near||blacklisted(p)||std::any_of(mV16Visited.begin(),mV16Visited.end(),[&](const BlockPos& v){return distSq(v,p)<100;});});
+    const auto done=[&](const BlockPos& p){
+        return distSq(p,feet)<near*near||std::any_of(mV16Visited.begin(),mV16Visited.end(),[&](const BlockPos& v){return distSq(v,p)<100;});};
+    auto seen=mOres.recall(World::get(),feet,mMineTarget,64.,[&](const BlockPos& p){return done(p)||blacklisted(p);});
+    if(!seen&&!mDangers.empty()){ // Better back to where an archer was a while ago than on and on into the unknown.
+        const auto near12=[](const Danger& d,const BlockPos& p){return distSq(d.at,p)<=144;};
+        seen=mOres.recall(World::get(),feet,mMineTarget,128.,[&](const BlockPos& p){
+            return distSq(p,feet)<near*near||std::find(mBlacklist.begin(),mBlacklist.end(),p)!=mBlacklist.end()||std::find(mV18FailedOres.begin(),mV18FailedOres.end(),p)!=mV18FailedOres.end()||
+                std::any_of(mDangers.begin(),mDangers.end(),[&](const Danger& d){return d.ticks>3300&&near12(d,p);});});
+        if(seen){std::erase_if(mDangers,[&](const Danger& d){return near12(d,*seen);});log("The archer there should be gone by now");}
+    }
     if(!seen)return false;
     mV16Visited.push_back(*seen);
     mV16Explore=true;mGoal=Goal{Goal::Type::Near,seen->x,seen->y,seen->z,4,{}};mRouteFailures=0;mV14RouteBlocks=0;mV16PathDelay=0;mV16AvoidStart.reset();mV16AvoidDest.reset();
@@ -3502,7 +3510,7 @@ bool Bot::tickRefuge(sdk::Player* player){
     if(++fort.leaving>6000)return leave("Recovered as far as possible; going on");
     if(fort.ready&&lost>2&&fort.leaving%20==0){ // Too hungry to heal and nothing to eat: waiting would not help.
         const auto food=core::hunger(player);
-        if(!food||*food>=18||!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*food,true,true,lost>=8).item.empty())fort.starved=0;
+        if(!food||*food>=18||!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*food,true,healing(player),lost>=8).item.empty())fort.starved=0;
         else if(++fort.starved>=10){
             const bool hunting=mV20Wait&&mV20Wait->action=="hunt"&&!mSupplySession.goal.empty();
             leave("Nothing left to eat; going on without healing");
@@ -3548,12 +3556,16 @@ bool Bot::tickBuried(sdk::Player* player){
     if(mBuried>4&&mBuried%40==7)core::attack::press();
     return true;
 }
+int Bot::healing(sdk::Player* player)const{
+    const int lost=healthLost(player);const auto* dimension=player->dimension();
+    return lost>=(dimension&&dimension->id()==0?8:5)?v12::Badly:lost>=3?v12::Hurt:v12::Unhurt;
+}
 bool Bot::canHeal(sdk::Player* player){
     const auto hunger=core::hunger(player);
     if(!hunger)return false;
     if(*hunger>=18)return true;
     std::string error;
-    return refreshV13(player,error)&&!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,true,starving(player)).item.empty(); // As tickEating chooses.
+    return refreshV13(player,error)&&!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*hunger,true,healing(player),starving(player)).item.empty(); // As tickEating chooses.
 }
 // Where nobody is around: until the health has come back.
 bool Bot::tickRest(sdk::Player* player){
@@ -3812,7 +3824,7 @@ bool Bot::tickLarder(sdk::Player* player){
             if(mMode!=Mode::Mine){queueCommand(task);return true;}
             mAfterFood=task;mBackToWork=mMelons=true;mWorkedAt.reset();if(!passing)mWorkedAt=place;return true;
         }
-    if(!starving||!refreshV13(player,error)||v12::quantity(stock,"cooked_food")>0||!v12::chooseMeal(stock,mV12Hotbar,*hunger,true,true).item.empty()||task.empty())return false;
+    if(!starving||!refreshV13(player,error)||v12::quantity(stock,"cooked_food")>0||!v12::chooseMeal(stock,mV12Hotbar,*hunger,true,v12::Badly).item.empty()||task.empty())return false;
     stop();log("Hungry and nothing left to eat; food first, then on with "+task);
     mV13CommandPlayer=player;for(auto& message:executeCommand("supply food 6"))log(message);mV13CommandPlayer=nullptr;
     if(mSupplySession.goal.empty()){mLarderPause=12000;queueCommand(task);}else{mAfterFood=task;mWorkedAt=place;}
@@ -4016,7 +4028,7 @@ bool Bot::tickBlazes(sdk::Player* player){
     if(!b.resting)b.hungry=0;
     else if(++b.hungry%20==0){ // Too hungry to heal and nothing to eat: waiting would not help.
         const auto food=core::hunger(player);
-        if(!food||*food>=18||!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*food,true,true,lost>=8).item.empty())b.hungry=0;
+        if(!food||*food>=18||!v12::chooseMeal(mV13Inventory.stock,mV12Hotbar,*food,true,healing(player),lost>=8).item.empty())b.hungry=0;
         else if(b.hungry>=600){
             if(mSupplySession.goal.empty())return pauseHunt(player,"hurt, hungry and nothing left to eat; add cooked food and use resume");
             const int steps=mV19SupplyBatches;
@@ -4222,7 +4234,8 @@ bool Bot::tickV21Combat(sdk::Player* player){
     }
     // Several of them at once win sooner.
     const auto close=std::count_if(seen.begin(),seen.end(),[](const auto& t){return !t.shoots&&!t.tiny&&t.flat<5.f;});
-    const bool bare=mFight.sword==1&&weaponSlot()<1&&seen.size()>1&&std::any_of(seen.begin(),seen.end(),[](const auto& t){return t.shoots;});
+    // With bare hands: not against several with an archer among them, nor for long after one that steps back.
+    const bool bare=mFight.sword==1&&weaponSlot()<1&&(seen.size()>1||mFight.apart>40)&&std::any_of(seen.begin(),seen.end(),[](const auto& t){return t.shoots;});
     if(healthLost(player)>=(bare?6:close>=3?9:close==2?11:13)&&!seen.empty()&&!seen.front().creeper&&mFlightPause<=0){
         beginFlight(player,feetBlock(seen.front().at),true);log("Too hurt to fight; running");return true;
     }
@@ -5284,7 +5297,7 @@ bool Bot::tickEating(sdk::Player* player){
         mEatCooldown=20;
         if(!sheltered(player)&&beset(player,6.f))return false; // First things first.
         const auto foodLevel=core::hunger(player);
-        const bool healing=mHealTicks>0;
+        const int healing=mHealTicks>0?this->healing(player):v12::Unhurt; // After a fight without a scratch there is nothing to heal.
         if(!foodLevel || *foodLevel>(healing?17:14))return false;
         std::string error;if(!refreshV13(player,error))return false;
         // A meal is optional: only what is of no use on the hotbar gives way to it.
@@ -5333,8 +5346,9 @@ bool Bot::tickEating(sdk::Player* player){
             return true;
         }
         const auto current=core::hunger(player);
+        const int healing=mHealTicks>0?this->healing(player):v12::Unhurt;
         std::string error;
-        if(!current || !(v12::usableCookedFood(mEatItem,*current,mHealTicks>0)||v12::rawMeal(mEatItem,*current,starving(player))||v12::foulMeal(mEatItem,*current,mHealTicks>0)) || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
+        if(!current || !(v12::usableCookedFood(mEatItem,*current,healing)||v12::rawMeal(mEatItem,*current,starving(player))||v12::foulMeal(mEatItem,*current,healing)) || !refreshV13(player,error) || !v13::holding(mV13Inventory,mEatItem)){
             mEatItem.clear();
             mV12Selected=false;
             mHuntWeaponReady=false;

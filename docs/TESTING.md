@@ -635,6 +635,8 @@ The simulated water had no current, which hid the first one. It now pushes like 
 | An archer that steps back was followed at a crouch behind the shield, for ever | After a short while at a run | `fights_before_it_tidies_up` |
 | After one flight that found no way, the bot never ran again above ground: the pause before the next one did not pass. It stood there and was hit until it died | The pause passes everywhere, and whoever is hit three times on one spot without hitting back leaves | `runs_again_after_a_flight_that_failed` |
 | With bare hands after a death it went for several archers | It runs from them | `runs_from_archers_unarmed` |
+| For a minute after every fight it ate a steak at 17 of 20 hunger, hurt or not | A meal has to fit, unless a bad wound needs it; the best fitting one first | `no_steak_for_a_small_hunger`, `progression` |
+| After leaving an archer it walked away from the trees it knew, on and on | Back to them once it was away for 15 seconds | `wakes_up_after_a_death_in_the_hole` |
 | It went into the Nether with 16 meals, or 4 where animals are rare, and came back for food in the middle of the hunt for rods | 36, at least 28, or 14 where animals are rare; with rods in the bag it stays to the last meal but one | `progression` |
 | The sword broke on an enderman, and the hunt waited for another one | On with the next best weapon | `sword_breaks_on_an_enderman` |
 | Through the open portal while still gathering: `beatgame` looked for supplies in the End and walked into the void | On to the dragon | `falls_into_the_end_unprepared` |

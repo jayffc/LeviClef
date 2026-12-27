@@ -573,6 +573,7 @@ private:
     bool holdInFight(int slot);
     int weaponSlot()const;               // the best there is on the hotbar, or none
     bool underAttack(sdk::Player*);      // just hit, and whoever did it is about
+    int healing(sdk::Player*)const;      // v12::Healing: what a meal may cost now
     bool leavesFire(sdk::Player*);       // hit again and again on one spot with nothing to show for it
     int mPinned=0,mPinnedAge=0;          // how often, and how long that still counts
     sdk::Vec3 mPinnedAt{};

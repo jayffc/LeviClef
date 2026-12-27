@@ -666,6 +666,14 @@ SCENARIO(hunt_unreachable_first) { // The nearest one is walled in; the others a
 
 // ----- Nether portals -----
 
+SCENARIO(no_steak_for_a_small_hunger) { // After a fight without a scratch, or with a small one.
+    g.give("iron_sword"); g.give("cooked_beef", 8); g.give("stone_pickaxe"); g.hunger = 17; g.saturation = 0;
+    g.spawn(Zombie, {6.5, 64, .5}, 20); g.command("goto 40 64 0");
+    CHECK(g.run(60, [&] { return atXZ(g, 40, 0); })); CHECK(g.near(64, Zombie).size() <= 1);
+    g.health = 16; g.command("mine stone 6"); g.run(30, [] { return false; });
+    CHECK(g.count("cooked_beef") == 8);
+    g.health = 9; g.command("goto 0 64 0"); g.run(60, [&] { return g.count("cooked_beef") < 8; }); // This one is worth it.
+}
 static void netherKit(Game& g) {
     for (const char* item : {"diamond_pickaxe", "iron_sword", "flint_and_steel", "shield", "iron_helmet", "iron_chestplate",
                              "iron_leggings", "iron_boots", "golden_boots", "bucket", "crafting_table", "furnace"}) g.give(item);

@@ -102,10 +102,12 @@ inline bool rawMeat(std::string_view id){
     return id=="beef"||id=="porkchop"||id=="mutton"||id=="chicken";
 }
 using Stock=std::map<std::string,int>;
-// Without wasting any of it, or to heal: health only returns with 18 of 20 or more.
-inline bool usableCookedFood(std::string_view id,int hunger,bool healing=false){
+// How much a wound is worth: health only returns with 18 of 20 hunger or more.
+enum Healing{Unhurt=0,Hurt=1,Badly=2};
+// Without wasting any of it; next to nothing for a small wound; whatever it takes for a bad one.
+inline bool usableCookedFood(std::string_view id,int hunger,int healing=Unhurt){
     const int points=foodValue(id);
-    return points>0&&hunger>=0&&hunger<=(healing?17:std::min(14,20-points));
+    return points>0&&hunger>=0&&hunger<=(healing>=Badly?17:healing==Hurt?std::min(17,22-points):std::min(14,20-points));
 }
 // Better than starving, or than a bad wound that does not heal. Cooked it fills
 // three times as much, so it is not touched before. Raw chicken makes ill.
@@ -113,10 +115,10 @@ inline bool rawMeal(std::string_view id,int hunger,bool hurt){
     return (id=="beef"||id=="porkchop"||id=="mutton")&&hunger>=0&&hunger<=(hurt?17:3);
 }
 // Zombies leave enough of it, and the hunger it brings costs less than one of its four points.
-inline bool foulMeal(std::string_view id,int hunger,bool healing=false){return id=="rotten_flesh"&&hunger>=0&&hunger<=(healing?17:14);}
+inline bool foulMeal(std::string_view id,int hunger,int healing=Unhurt){return id=="rotten_flesh"&&hunger>=0&&hunger<=(healing?17:14);}
 inline int quantity(const Stock& s,const std::string& item);
 struct MealChoice { std::string item; int slot=0; };
-inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer,bool healing=false,bool hurt=false){
+inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,bool mayTransfer,int healing=Unhurt,bool hurt=false){
     const auto find=[&](const auto& fits)->MealChoice{
         for(int i=0;i<static_cast<int>(hotbar.size());++i)
             if(const auto it=stock.find(hotbar[i]);it!=stock.end()&&it->second>0&&fits(it->first))return {it->first,i+1};
@@ -130,8 +132,11 @@ inline MealChoice chooseMeal(const Stock& stock,const Hotbar& hotbar,int hunger,
         if(meals<8)if(const auto m=find([&](const std::string& id){return foulMeal(id,hunger,healing)&&worthIt(id);});!m.item.empty())return m;
         return find([&](const std::string& id){return snack(id)&&usableCookedFood(id,hunger,healing)&&worthIt(id);});
     };
-    if(!healing)if(const auto m=small();!m.item.empty())return m;
-    const auto meal=find([&](const std::string& id){return cookedMeat(id)&&usableCookedFood(id,hunger,healing);});
+    if(healing<Badly||hunger>=16)if(const auto m=small();!m.item.empty()&&(healing<Badly||m.slot))return m;
+    // Badly hurt the first at hand, else the one that fits best: no steak where a chicken fills up.
+    auto meal=find([&](const std::string& id){return cookedMeat(id)&&usableCookedFood(id,hunger,healing);});
+    if(healing<Badly&&!meal.item.empty())for(int waste=std::max(0,hunger+foodValue(meal.item)-20);waste>0;--waste)
+        if(const auto better=find([&](const std::string& id){return cookedMeat(id)&&usableCookedFood(id,hunger,healing)&&hunger+foodValue(id)-20<waste;});!better.item.empty())meal=better;else break;
     if(!meal.item.empty())return meal;
     if(healing)if(const auto m=small();!m.item.empty())return m;
     if(meals>0)return {};

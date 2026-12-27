@@ -93,19 +93,24 @@ int main(){
   const auto backup=v12::chooseMeal(stocked,hotbar,14,true);
   assert(backup.item=="cooked_chicken"&&backup.slot==0);
   assert(v12::chooseMeal(stocked,hotbar,15,true).item.empty());
-  // After a fight food is worth more: health only returns on a full stomach.
-  assert(v12::chooseMeal(stocked,hotbar,17,true,true).item=="cooked_porkchop");
-  assert(v12::chooseMeal(stocked,hotbar,18,true,true).item.empty());
+  // A bad wound is worth a meal: health only returns on a full stomach.
+  assert(v12::chooseMeal(stocked,hotbar,17,true,v12::Badly).item=="cooked_porkchop");
+  assert(v12::chooseMeal(stocked,hotbar,18,true,v12::Badly).item.empty());
+  // A small one is not worth a steak that hardly fits, and the one that fits best comes first.
+  assert(v12::chooseMeal(stocked,hotbar,17,true,v12::Hurt).item.empty());
+  assert(v12::chooseMeal(stocked,hotbar,16,true,v12::Hurt).item=="cooked_chicken");
+  assert(v12::chooseMeal(stocked,hotbar,14,true,v12::Hurt).item=="cooked_chicken");
+  assert(v12::chooseMeal(stocked,hotbar,13,true).item=="cooked_chicken");
  }
  { // What is no loss goes first, the best where every moment counts, raw meat only when nothing else is left.
   v12::Hotbar hotbar{};hotbar[0]="melon_slice";hotbar[1]="cooked_beef";hotbar[2]="rotten_flesh";hotbar[3]="beef";
   v12::Stock s{{"melon_slice",6},{"cooked_beef",3},{"rotten_flesh",2},{"beef",4}};
   assert(v12::chooseMeal(s,hotbar,12,true).item=="rotten_flesh");
-  assert(v12::chooseMeal(s,hotbar,12,true,true).item=="cooked_beef");
+  assert(v12::chooseMeal(s,hotbar,12,true,v12::Badly).item=="cooked_beef");
   s.erase("rotten_flesh");assert(v12::chooseMeal(s,hotbar,12,true).item=="melon_slice");
   s.erase("melon_slice");s.erase("cooked_beef");
   assert(v12::chooseMeal(s,hotbar,8,true).item.empty());                // Cooked it fills three times as much.
-  assert(v12::chooseMeal(s,hotbar,8,true,true,true).item=="beef");      // Badly hurt.
+  assert(v12::chooseMeal(s,hotbar,8,true,v12::Badly,true).item=="beef");      // Badly hurt.
   assert(v12::quantity({{"melon_slice",9},{"cooked_beef",2}},"cooked_food")==5&&v12::foodValue("golden_apple")==0);
  }
  { // All of iron in one go: mined with the stone pickaxe, melted together in several furnaces.

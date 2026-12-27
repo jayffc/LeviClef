@@ -157,6 +157,11 @@ not farm animals. Easy difficulty can still spawn hostile mobs.
   before it looks for animals farther away.
 - It eats what is no loss first: rotten flesh while there are fewer than eight meals, then
   slices, apples, carrots and berries, then cooked food. Badly hurt it eats the best first.
+- Since 1.6.44-dev it does not waste a meal on a small hunger: unhurt it eats only what fits
+  the bar as a whole, a steak from 12 of 20 on, and of several meals the one that fits best. With a
+  small wound two points may go to waste; only with 8 of 20 health lost, 5 in the Nether and
+  the End, it eats whatever closes the wound soonest. After every fight it used to eat a
+  steak at 17 of 20, hurt or not.
   It does not touch golden apples.
 - Since 1.6.42-dev it takes **melons along before it is hungry**: with fewer than three meals in
   the bag it turns aside for melons within 24 blocks, takes about four of them and goes on.
@@ -539,7 +544,7 @@ Since 1.6.44-dev it fights in more ways:
   thrusts in a row move nothing, it goes back to the sword and says so.
   `!set useSpear false;` turns the spear off.
 - **It leaves sooner.** Against two monsters at once it runs at 9 of 20 health, against three at 11.
-- **Archers.** If it is shot at again after hiding, it leaves the area instead of coming out
+- **Archers.** Unarmed it runs from them. If it is shot at again after hiding, it leaves the area instead of coming out
   and hiding again. When its blows do not get through, it leaves as well.
 - **Resting.** Where it can neither dig in nor wall itself in, it goes to a place with
   walls on two or three sides instead of waiting in the open.

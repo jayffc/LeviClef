@@ -1047,7 +1047,7 @@ bool Bot::goToSeen(sdk::Player* player){
     const auto done=[&](const BlockPos& p){
         return distSq(p,feet)<near*near||std::any_of(mV16Visited.begin(),mV16Visited.end(),[&](const BlockPos& v){return distSq(v,p)<100;});};
     auto seen=mOres.recall(World::get(),feet,mMineTarget,64.,[&](const BlockPos& p){return done(p)||blacklisted(p);});
-    if(!seen&&!mDangers.empty()){ // Better back to where an archer was a while ago than on and on into the unknown.
+    if(!seen&&!mDangers.empty()&&healthLost(player)<7){ // Better back to where an archer was a while ago than on and on into the unknown.
         const auto near12=[](const Danger& d,const BlockPos& p){return distSq(d.at,p)<=144;};
         seen=mOres.recall(World::get(),feet,mMineTarget,128.,[&](const BlockPos& p){
             return distSq(p,feet)<near*near||std::find(mBlacklist.begin(),mBlacklist.end(),p)!=mBlacklist.end()||std::find(mV18FailedOres.begin(),mV18FailedOres.end(),p)!=mV18FailedOres.end()||

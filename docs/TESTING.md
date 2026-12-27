@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.42-dev**.
+This document describes the experimental development branch through **1.6.43-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,34 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.43-dev the way to a fortress
+
+Report from a phone: the bot does not find the fortress in the Nether and wanders about.
+
+The simulated Nether had its fortress 60 to 140 blocks from the portal, which hid the trouble. It
+now follows Bedrock Edition: one structure in every square of 30 by 30 chunks, starting in one of
+the first 26 by 26, a fortress in one of three and a bastion in the others. This rule comes from
+public descriptions of the game, not from its code.
+
+| Fault | Correction | Test |
+|---|---|---|
+| Walked widening squares, over ground where no fortress can be | A map of the chunks seen, and the place with the best chance for the way (`NetherMap.hpp`) | `nether_finds_fortress`, `nether_far_fortress`, unit tests |
+| Bastions told it nothing | One rules out its whole square | `nether_finds_fortress`, unit tests |
+| Avoided its own tracks and so walked in circles, up to two minutes in open ground | On the way to a place only what failed on this way is avoided | `nether_search_does_not_circle` |
+| Gave up at about 560 blocks | Goes on up to 1600 blocks | `nether_far_fortress` |
+| Forgot the fortress after a death | Kept until the world is left | unit tests |
+
+From the portal to the first sight of a fortress, in 24 simulated worlds with real distances:
+
+| | 1.6.42-dev | 1.6.43-dev |
+|---|---|---|
+| Found within two and a half hours | 20 of 24 | 24 of 24 |
+| Mean time where found | 1380 s | 583 s |
+| Longest | 4767 s | 1551 s |
+
+Device check: `!endprep;` or `!hunt blaze_rod 6;` in the Nether. The bot reports how many chunks it
+has seen and where it goes next. At a bastion it must say so and turn away from that part.
 
 ## 1.6.42-dev health out of the player's own list, and melons on the way
 

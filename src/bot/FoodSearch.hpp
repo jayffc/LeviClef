@@ -78,14 +78,6 @@ inline int netherLoaded(const World& world,const BlockPos& at,int most=160){
   if(terrain14::name(world,{at.x+kHeadings[h][0]*far,0,at.z+kHeadings[h][1]*far})!="bedrock")return far-16;
  return most;
 }
-// How far out the square with the n-th place is, for someone who sees `view` blocks around.
-inline int ringAway(int n,int view){return view+16+n/8*(2*view-32);}
-// The n-th place to pass on widening squares around where a search began: as
-// much ground as straight on, and never far from the way back.
-inline BlockPos ringPlace(const BlockPos& center,int first,int n,int view=80){
- const int away=ringAway(n,view),h=(first+n)&7;
- return {center.x+kHeadings[h][0]*away,center.y,center.z+kHeadings[h][1]*away};
-}
 // The block that carries whoever walks in the open there, or nothing where that is unknown.
 inline std::optional<BlockPos> openGround(const World& world,int x,int z){
  for(int y=319;y>=-64;--y){

@@ -46,6 +46,13 @@ void fortressTests() {
     CHECK(spots[0].spawner == BlockPos{9, 65, 9} && spots[0].feet.y == 65);
     CHECK(std::max(std::abs(spots[0].feet.x - 9), std::abs(spots[0].feet.z - 9)) == 3);
 
+    // What it notes on the way: nothing where the ground has not arrived, the walls of a bastion where they stand.
+    testworld::reset(); NetherMap map; fill({0, 0, 0}, {47, 0, 15}, "bedrock"); fill({0, 127, 0}, {31, 127, 15}, "bedrock");
+    fill({16, 46, 0}, {31, 80, 15}, "polished_blackstone_bricks"); spots.clear();
+    FortressScan notes({8, 64, 8}, 2, &map);
+    CHECK(notes.run(world, 1 << 24, 60000, found) && spots.empty() && map.known() == 2 && map.seen(0, 0) && map.seen(1, 0) && !map.seen(2, 0));
+    const auto wall = notes.newBastion(); CHECK(wall && wall->x == 24 && !notes.newBastion());
+
     // Its bricks may be dug there, and nowhere else.
     CHECK(!terrain14::natural("nether_brick"));
     terrain14::throughFortress = true; CHECK(terrain14::natural("nether_brick_fence") && !terrain14::natural("oak_planks"));
@@ -176,15 +183,36 @@ void trailTests() {
     trail.mark({5000, 64, 0}); CHECK(trail.size() == 1 && trail.origin() == BlockPos{5000, 64, 0});
 }
 
+// Where to look for a fortress, by how the game lays them out.
+void mapTests() {
+    constexpr int view = 160;
+    NetherMap map; const BlockPos home{8, 64, 8};
+    const auto look = [&](const BlockPos& at) { for (int x = -10; x <= 10; ++x) for (int z = -10; z <= 10; ++z) map.mark((at.x >> 4) + x, (at.z >> 4) + z); };
+    CHECK(map.worth(home, view) > 0); look(home); CHECK(map.worth(home, view) == 0 && map.known() == 441 && map.seen(-10, 10) && !map.seen(11, 0));
+    // A seam between two squares has nothing to find; the walls that reach into it rule nothing out.
+    CHECK(!map.bastion(-2, 5) && !map.bastion(5, 27));
+    // A bastion rules out its whole square, and is news once.
+    const BlockPos east{20 * 16, 64, 20 * 16}; CHECK(map.worth(east, 32) > 0);
+    CHECK(map.bastion(25, 3) && !map.bastion(4, 25) && map.worth(east, 32) == 0);
+    // Every place is new ground, not far from the last one, and most of the surroundings are seen.
+    BlockPos here = home; std::vector<BlockPos> refused; double way = 0;
+    for (int n = 0; n < 40; ++n) {
+        const auto to = map.next(here, home, view, refused);
+        CHECK(to && map.worth(*to, view) > 0 && (*to == here || map.next(here, home, view, {*to}) != to));
+        way += std::hypot(double(to->x - here.x), double(to->z - here.z)); here = *to; look(here);
+    }
+    int open = 0, all = 0;
+    for (int x = -30; x < 30; ++x) for (int z = -30; z < 30; ++z) if (((x + 30) % 30) < 26 && ((z + 30) % 30) < 26) { ++all; open += !map.seen(x, z); }
+    CHECK(open * 2 < all);
+    CHECK(way / 40 < 400);
+    // One that was found before is gone back to, and what cannot be seen there does not hold for ever.
+    map.clear(); CHECK(!map.known()); map.fortress({400, 64, 0}); map.fortress({430, 66, 40}); CHECK(map.fortresses().size() == 1);
+    const auto back = map.next(home, home, view, {}); CHECK(back && back->x > 150 && std::abs(back->z) < 160);
+    CHECK(map.next(home, home, view, {*back}) != back);
+}
+
 void searchTests() {
     for (int h = 0; h < 8; ++h) CHECK(headingTo({5, 0, 5}, {5 + 10 * kHeadings[h][0], 0, 5 + 10 * kHeadings[h][1]}) == h);
-    for (int n = 0; n < 24; ++n) {
-        const auto p = ringPlace({10, 64, -10}, 3, n);
-        CHECK(std::max(std::abs(p.x - 10), std::abs(p.z + 10)) == 96 + n / 8 * 128);
-        CHECK(headingTo({10, 64, -10}, p) == ((3 + n) & 7));
-    }
-    // The more is loaded, the wider the squares: each sees a little of the ground of the one before.
-    for (const int view : {64, 80, 128, 160}) for (int n = 8; n < 32; n += 8) CHECK(ringAway(n, view) - view == ringAway(n - 8, view) + view - 32);
     testworld::reset(); const auto& world = World::get();
     CHECK(netherLoaded(world, {0, 60, 0}) == 0);
     fill({-32, 0, -32}, {32, 0, 32}, "bedrock"); // As far as the test world goes.
@@ -263,7 +291,7 @@ void mealTests() {
 
 int main() {
     try {
-        fortressTests(); fireTests(); edgeTests(); bunkerTests(); trailTests(); searchTests(); portalTests(); routeTests(); mealTests();
+        fortressTests(); fireTests(); edgeTests(); bunkerTests(); trailTests(); searchTests(); mapTests(); portalTests(); routeTests(); mealTests();
         std::cout << "fortress, shelter, edges and the way back: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -4,7 +4,9 @@
 #include <cstdlib>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
+#include "NetherMap.hpp"
 #include "Terrain14.hpp"
 #include "World.hpp"
 
@@ -12,16 +14,19 @@ namespace levibatone::bot {
 
 // Looks for a Nether fortress in what is loaded around the player, nearest
 // first and spread over game ticks: at every fourth block, and closely wherever
-// there is brickwork. Gives one place to walk to for each chunk that has any.
+// there is brickwork. Gives one place to walk to for each chunk that has any, and
+// notes in the map which chunks have none and where a bastion stands.
 class FortressScan {
 public:
     struct Spot { BlockPos feet; std::optional<BlockPos> spawner; };
 
-    explicit FortressScan(const BlockPos& from, int chunks = 10) : start(from), limit(chunks) {}
+    explicit FortressScan(const BlockPos& from, int chunks = 10, NetherMap* notes = nullptr) : start(from), limit(chunks), map(notes) {}
     const BlockPos& origin() const { return start; }
     bool done() const { return ring > limit; }
 
     static bool brick(std::string_view name) { return name.starts_with("nether_brick"); }
+    // Only bastions are built of that much of it; a ruined portal has a few.
+    static bool bastion(std::string_view name) { return name.find("polished_blackstone") != std::string_view::npos || name == "gilded_blackstone"; }
 
     // True once everything around has been looked at; `found(spot)` for each place.
     template <class Found>
@@ -29,11 +34,25 @@ public:
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
         for (int n = 0; ring <= limit; ++n) {
             if (n >= cells || (n && n % 64 == 0 && std::chrono::steady_clock::now() >= deadline)) return false;
-            const int bx = ((start.x >> 4) + cx) * 16, bz = ((start.z >> 4) + cz) * 16;
+            const int chunkX = (start.x >> 4) + cx, chunkZ = (start.z >> 4) + cz, bx = chunkX * 16, bz = chunkZ * 16;
             if (!close) {
+                if (!index && map) {
+                    if (n == 0 && !cx && !cz) real = name(world, {start.x, 0, start.z}) == "bedrock" && name(world, {start.x, 127, start.z}) == "bedrock";
+                    if (map->seen(chunkX, chunkZ)) { nextChunk(); continue; }
+                    // Its lowest and its highest layer are bedrock everywhere: with both there it is loaded.
+                    loaded = !real || (name(world, {bx + 8, 0, bz + 8}) == "bedrock" && name(world, {bx + 8, 127, bz + 8}) == "bedrock");
+                    if (!loaded) { nextChunk(); continue; }
+                    solid = walls = 0;
+                }
                 const BlockPos p{bx + 1 + index % 4 * 4, kLow + index / 16 * 4, bz + 1 + index / 4 % 4 * 4};
-                if (brick(name(world, p))) { close = true; index = 0; spawner.reset(); floors.clear(); continue; }
-                if (++index >= 16 * ((kHigh - kLow) / 4)) nextChunk();
+                const auto here = name(world, p);
+                if (brick(here)) { close = true; index = 0; spawner.reset(); floors.clear(); continue; }
+                solid += !here.empty() && here != "air"; walls += bastion(here);
+                if (++index >= 16 * ((kHigh - kLow) / 4)) {
+                    // Nothing but air far away may be ground that has not arrived yet.
+                    if (map && (solid >= 8 || (real && ring <= 4))) { map->mark(chunkX, chunkZ); if (walls >= 4 && map->bastion(chunkX, chunkZ)) wall = BlockPos{bx + 8, 64, bz + 8}; }
+                    nextChunk();
+                }
                 continue;
             }
             const BlockPos p{bx + index % 16, kLow - 6 + index / 256, bz + index / 16 % 16};
@@ -46,6 +65,7 @@ public:
         }
         return true;
     }
+    std::optional<BlockPos> newBastion() { return std::exchange(wall, std::nullopt); }
 
 private:
     static constexpr int kLow = 46, kHigh = 90; // where fortresses are built
@@ -82,8 +102,10 @@ private:
 
     BlockPos start;
     int limit, ring = 0, cx = 0, cz = 0, index = 0;
-    bool close = false;
-    std::optional<BlockPos> spawner;
+    bool close = false, real = false, loaded = false;
+    int solid = 0, walls = 0;
+    NetherMap* map;
+    std::optional<BlockPos> spawner, wall;
     std::vector<BlockPos> floors;
 };
 

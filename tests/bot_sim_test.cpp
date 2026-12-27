@@ -726,14 +726,28 @@ static const char* fortress(int x, int y, int z, int from) {
     if (x < from || x > from + 24 || std::abs(z) > 8) return nullptr;
     return y >= 58 && y < 64 ? "nether_brick" : x == from + 12 && y == 64 && !z ? "mob_spawner" : nullptr;
 }
-SCENARIO(nether_finds_fortress) { // Out of sight at first, and not where it looks first.
-    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, -170); });
-    CHECK(g.run(300, [&] { return g.said("fortress in sight"); }));
-    CHECK(g.run(60, [&] { return g.feet().x < -140; })); unharmed(g);
+SCENARIO(nether_finds_fortress) { // Out of sight at first. A bastion in the parts around it, as the game builds them, so the fortress is in the last one.
+    intoNether(g, [](int x, int y, int z) -> const char* {
+        for (const auto& [bx, bz] : {std::pair{100, 100}, {200, -300}, {-260, -280}})
+            if (x >= bx && x <= bx + 40 && z >= bz && z <= bz + 40 && y >= 60 && y < 79) return "polished_blackstone_bricks";
+        return fortress(x, y, z, -170);
+    });
+    CHECK(g.run(600, [&] { return g.said("fortress in sight"); }));
+    CHECK(g.said("Hunt: a bastion at")); CHECK(g.run(60, [&] { return g.feet().x < -140; })); unharmed(g);
+}
+SCENARIO(nether_search_does_not_circle) { // Back across its own tracks, where that is the way to new ground.
+    intoNether(g, [](int, int, int) -> const char* { return nullptr; });
+    double most = 0, since = 0; std::size_t known = 0;
+    g.run(900, [&] {
+        const auto n = std::size_t(std::count_if(g.log.begin(), g.log.end(), [](const auto& line) { return line.text.find("fortress not seen in") != std::string::npos; }));
+        if (n != known) { known = n; since = g.seconds(); }
+        most = std::max(most, g.seconds() - since); return false;
+    });
+    CHECK(known > 12 && most < 100); unharmed(g);
 }
 SCENARIO(nether_far_fortress) { // Farther than twenty minutes of searching: on, as long as there is new ground.
-    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 520); });
-    CHECK(g.run(3600, [&] { return g.said("fortress in sight") || g.said("paused"); }));
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 1000); });
+    CHECK(g.run(5400, [&] { return g.said("fortress in sight") || g.said("paused"); }));
     CHECK(g.said("fortress in sight") && g.seconds() > 1260); unharmed(g);
 }
 SCENARIO(nether_bridge) { // No way around a chasm above lava, and the same way back.

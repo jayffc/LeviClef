@@ -1,5 +1,5 @@
 #pragma once
-// Caverns above a lava sea and a fortress with a blaze spawner, the same for the same seed.
+// Caverns above a lava sea, fortresses with a blaze spawner and bastions, the same for the same seed.
 #include "Nature.hpp"
 
 namespace sim::nether {
@@ -9,13 +9,15 @@ using nature::chance;
 
 constexpr int Lava = 31, Deck = 64; // y of the top lava block and of the floor of the fortress
 constexpr int Arm = 48;             // from its middle to the end of a bridge
-struct Fortress { int x = 0, z = 0; };
+constexpr int Region = 480;         // Bedrock Edition: one of the two in every square of 30 by 30 chunks,
+struct Complex { bool fortress = false; int x = 0, z = 0; };
 
-// 60 to 140 blocks from where the portal of a world near the origin comes out.
-inline Fortress fortress(std::uint32_t seed) {
-    const double angle = chance(seed + 50, 0, 0, 0) * 6.2832, away = 60 + 80 * chance(seed + 51, 0, 0, 0);
-    return {int(std::cos(angle) * away), int(std::sin(angle) * away)};
+// in one of its first 26 by 26 chunks; one in three is a fortress, the others are bastions.
+inline Complex complex(std::uint32_t seed, int rx, int rz) {
+    const auto roll = [&](int salt, int n) { return std::min(n - 1, int(chance(seed + salt, rx, 0, rz) * n)); };
+    return {roll(50, 3) == 0, rx * Region + roll(51, 26) * 16 + 8, rz * Region + roll(52, 26) * 16 + 8};
 }
+inline int regionOf(int x) { return (x - (x < 0 ? Region - 1 : 0)) / Region; }
 inline int ground(std::uint32_t seed, int x, int z) {
     const double wide = noise(seed + 40, x / 44., 0, z / 44.), fine = noise(seed + 41, x / 11., 0, z / 11.);
     return int(std::lround(14 + 54 * wide + 6 * fine + (noise(seed + 42, x / 26., 0, z / 26.) > .6 ? 9 : 0)));
@@ -24,11 +26,14 @@ inline int roof(std::uint32_t seed, int x, int z) { return int(std::lround(90 + 
 inline bool warped(std::uint32_t seed, int x, int z) { return noise(seed + 47, x / 60., 0, z / 60.) > .62; }
 
 inline Game::Generator world(std::uint32_t seed) {
-    return [seed, f = fortress(seed)](Game::Chunk& chunk, int chunkX, int chunkZ) {
+    return [seed](Game::Chunk& chunk, int chunkX, int chunkZ) {
         static const auto air = Game::id("air"), rock = Game::id("netherrack"), lava = Game::id("lava"), bedrock = Game::id("bedrock"),
                           sand = Game::id("soul_sand"), quartz = Game::id("quartz_ore"), gravel = Game::id("gravel"), magma = Game::id("magma"),
                           fire = Game::id("fire"), nylium = Game::id("warped_nylium"), stem = Game::id("warped_stem"), cap = Game::id("warped_wart_block"),
-                          brick = Game::id("nether_brick"), fence = Game::id("nether_brick_fence"), spawner = Game::id("mob_spawner");
+                          brick = Game::id("nether_brick"), fence = Game::id("nether_brick_fence"), spawner = Game::id("mob_spawner"),
+                          wall = Game::id("polished_blackstone_bricks"), dark = Game::id("blackstone");
+        std::vector<Complex> near;
+        for (int rx = regionOf(chunkX * 16 - 64); rx <= regionOf(chunkX * 16 + 80); ++rx) for (int rz = regionOf(chunkZ * 16 - 64); rz <= regionOf(chunkZ * 16 + 80); ++rz) near.push_back(complex(seed, rx, rz));
         for (int z = 0; z < 16; ++z) for (int x = 0; x < 16; ++x) {
             const int wx = chunkX * 16 + x, wz = chunkZ * 16 + z, top = ground(seed, wx, wz), above = roof(seed, wx, wz);
             const bool pillar = noise(seed + 44, wx / 13., 0, wz / 13.) > .82, forest = warped(seed, wx, wz);
@@ -45,7 +50,13 @@ inline Game::Generator world(std::uint32_t seed) {
                 if (!forest && !soft && roll < .003) set(top + 1, fire);
                 if (forest && roll < .012) { for (int y = 1; y < 7; ++y) set(top + y, stem); set(top + 7, cap); }
             }
+            for (const auto& f : near) {
             const int dx = wx - f.x, dz = wz - f.z;
+            if (!f.fortress) { // Four storeys around a yard.
+                const int out = std::max(std::abs(dx), std::abs(dz));
+                if (out <= 22 && out >= 10) for (int y = Lava + 2; y <= Lava + 44; ++y) set(y, out >= 20 || out <= 12 ? wall : (y - Lava) % 11 == 2 ? dark : air);
+                continue;
+            }
             const bool alongX = std::abs(dz) <= 2 && std::abs(dx) <= Arm, alongZ = std::abs(dx) <= 2 && std::abs(dz) <= Arm;
             if (alongX || alongZ) {
                 const int along = alongX ? dx : dz, side = std::abs(alongX ? dz : dx);
@@ -65,15 +76,15 @@ inline Game::Generator world(std::uint32_t seed) {
                 for (int y = Deck; y <= Deck + dx - Arm; ++y) set(y, brick);
                 for (int y = Deck + dx - Arm + 1; y <= Deck + 9; ++y) set(y, air);
             }
+            }
         }
     };
 }
 
 // What lies on the other side of the portal.
 inline void beyond(Game& g, std::uint32_t seed) {
-    const auto f = fortress(seed);
     g.elsewhere = world(seed);
-    g.spawners.push_back({{f.x + Arm + 8, Deck + 4, f.z}});
+    for (int rx = -6; rx < 6; ++rx) for (int rz = -6; rz < 6; ++rz) if (const auto f = complex(seed, rx, rz); f.fortress) g.spawners.push_back({{f.x + Arm + 8, Deck + 4, f.z}});
 }
 
 }

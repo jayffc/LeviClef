@@ -275,7 +275,8 @@ private:
         bool alive=false,pressed=false,detour=false;
         int hits=0,chase=0,wait=0,settle=0,stuck=0;
         int heading=-1;
-        std::optional<BlockPos> center;int ring=0,ringFirst=0,ringLegs=0,ringNear=0,view=80; // a search in widening squares; legs that led no nearer to its next place
+        std::optional<BlockPos> center,aim;int view=0,look=0,aimLegs=0,aimNear=0;double aimWorth=0; // a search for a fortress: where it began, where it goes, legs that led no nearer to that
+        std::vector<BlockPos> refused,track; // no use going there (again); where it has been on the way to `aim`
         std::optional<BlockPos> drop;int dropTicks=0;
         std::vector<BlockPos> visited;
         struct Shunned { void* actor; BlockPos at; int until; }; // cannot be got at
@@ -296,6 +297,7 @@ private:
     bool chasePrey(sdk::Player*,const Prey&,const HuntTarget&);
     void lookForFortress(sdk::Player*);
     const FortressScan::Spot* nextFortressSpot(const BlockPos& here);
+    NetherMap mNether;                       // what has been seen of it, as long as the world is open
     void beginHuntLeg(sdk::Player*,const Goal&,Hunt::Leg);
     void endHuntLeg(sdk::Player*);
     bool tickHuntLeg(sdk::Player*);

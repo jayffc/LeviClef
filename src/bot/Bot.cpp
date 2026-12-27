@@ -254,7 +254,7 @@ void Bot::onWorldLeft() {
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
     resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
-    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mSprings.clear();mLookedAt.clear();mOnward=mBeat=false;mFall={};mRescue={};mEndOpenAt.reset();
+    mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mSprings.clear();mNether.clear();mLookedAt.clear();mOnward=mBeat=false;mFall={};mRescue={};mEndOpenAt.reset();
     mPortalBookmarks={};mLastDimensionId=-1;mTrail.clear();mTrailDimension=-1;mPortalLook=0;
     core::attack::releaseUse();
     mHuntTravelling=false;
@@ -5980,7 +5980,7 @@ void Bot::lookForFortress(sdk::Player* player){
     if(hunt.center&&hunt.fortress.empty())hunt.idle=0; // This search takes as long as there is new ground to see.
     const auto here=standingBlock(player);
     // Every few steps anew: what lies ahead was not loaded the last time.
-    if(!hunt.scan||std::max(std::abs(hunt.scan->origin().x-here.x),std::abs(hunt.scan->origin().z-here.z))>=(hunt.scan->done()?16:48))hunt.scan.emplace(here);
+    if(!hunt.scan||std::max(std::abs(hunt.scan->origin().x-here.x),std::abs(hunt.scan->origin().z-here.z))>=(hunt.scan->done()?16:48))hunt.scan.emplace(here,10,&mNether);
     hunt.scan->run(World::get(),4096,2,[&](const FortressScan::Spot& spot){
         if(spot.spawner){
             std::erase_if(mNests,[&](const Danger& nest){return nest.at==*spot.spawner;});
@@ -5993,8 +5993,9 @@ void Bot::lookForFortress(sdk::Player* player){
             log("Hunt: fortress in sight at "+std::to_string(spot.feet.x)+" "+std::to_string(spot.feet.y)+" "+std::to_string(spot.feet.z));
             if(mHuntTravelling&&hunt.leg==Hunt::Leg::Search)endHuntLeg(player);
         }
-        hunt.fortress.push_back(spot);
+        hunt.fortress.push_back(spot);mNether.fortress(spot.feet);
     });
+    if(const auto at=hunt.scan->newBastion())log("Hunt: a bastion at "+std::to_string(at->x)+" "+std::to_string(at->z)+", so no fortress in this part");
 }
 // Where to look next: at a spawner, otherwise at the nearest part not yet seen.
 const FortressScan::Spot* Bot::nextFortressSpot(const BlockPos& here){
@@ -6009,7 +6010,7 @@ const FortressScan::Spot* Bot::nextFortressSpot(const BlockPos& here){
         if(!best&&nest)std::erase_if(hunt.visited,[&](const BlockPos& old){return distSq(old,here)>64;}); // Blazes come back.
     }
     if(!best&&!hunt.fortress.empty()&&!hunt.combed){ // No spawner in what has been seen of it: the rest lies farther on.
-        hunt.combed=true;hunt.center.reset();log("Hunt: no spawner in this part of the fortress; looking around it");
+        hunt.combed=true;hunt.aim.reset();log("Hunt: no spawner in this part of the fortress; looking around it");
     }
     return best;
 }
@@ -6033,7 +6034,7 @@ bool Bot::recoverHuntRoute(sdk::Player* player,const std::string& reason){
     const auto remember=[](std::vector<BlockPos>& list,const BlockPos& p){if(list.size()>=64)list.erase(list.begin());list.push_back(p);};
     const auto leg=mHunt.leg;const BlockPos at=mGoal?BlockPos{mGoal->x,mGoal->y,mGoal->z}:standingBlock(player);
     core::attack::release();resetV21Place();endHuntLeg(player);
-    if(leg==Hunt::Leg::Search)remember(mHunt.visited,at);
+    if(leg==Hunt::Leg::Search){remember(mHunt.visited,at);remember(mHunt.track,at);}
     else if(leg==Hunt::Leg::Prey)shunPrey(mHunt.actor,at);
     else if(mHunt.drop)remember(mLostDrops,*mHunt.drop);
     log("Hunt: trying something else, "+reason);return true;
@@ -6260,22 +6261,27 @@ bool Bot::tickV28Hunt(sdk::Player* player){
         ++hunt.failures;beginHuntLeg(player,Goal{Goal::Type::Near,back->x,back->y,back->z,3,{}},Hunt::Leg::Search);
         log("Hunt: going back a little to look elsewhere");return true;
     }
-    if(wanted=="blaze_rod"&&player->dimension()&&player->dimension()->id()==1){ // A fortress is hard to miss from 80 blocks away: around in widening squares.
-        if(!hunt.center){
-            hunt.center=here;hunt.ringFirst=nextSearchStep(world,here,hunt.heading,hunt.visited,false,nests(player)).heading;hunt.ring=hunt.ringLegs=0;hunt.ringNear=1<<20;
-            hunt.view=std::max(64,netherLoaded(world,here));
+    if(wanted=="blaze_rod"&&player->dimension()&&player->dimension()->id()==1){ // To where a fortress is most likely to come into sight.
+        if(!hunt.center)hunt.center=here;
+        if(hunt.look<100&&(!hunt.scan||!hunt.scan->done())){if(!hunt.look++)log("Hunt: looking around for a fortress");mExecutor.pause(player);return true;}
+        hunt.view=std::max(hunt.view,netherLoaded(world,here));const int view=std::max(64,hunt.view);
+        if(hunt.aim){
+            const int left=std::max(std::abs(hunt.aim->x-here.x),std::abs(hunt.aim->z-here.z));
+            if(left<hunt.aimNear-8){hunt.aimNear=left;hunt.aimLegs=0;}else ++hunt.aimLegs;
+            if(hunt.aimLegs>6||left<=24)hunt.refused.push_back(*hunt.aim); // Not there again, whatever could not be seen from it.
+            if(hunt.aimLegs>6||left<=24||mNether.worth(*hunt.aim,view)<hunt.aimWorth*.4)hunt.aim.reset();
         }
-        auto to=ringPlace(*hunt.center,hunt.ringFirst,hunt.ring,hunt.view);
-        const int left=std::max(std::abs(to.x-here.x),std::abs(to.z-here.z));
-        if(left<hunt.ringNear-8){hunt.ringNear=left;hunt.ringLegs=0;}else ++hunt.ringLegs;
-        if(left<=32||hunt.ringLegs>8){
-            ++hunt.ring;hunt.ringLegs=0;hunt.ringNear=1<<20;to=ringPlace(*hunt.center,hunt.ringFirst,hunt.ring,hunt.view);
-            if(ringAway(hunt.ring,hunt.view)>600&&hunt.fortress.empty())
-                return pauseHunt(player,"no fortress within "+std::to_string(ringAway(hunt.ring-1,hunt.view)+hunt.view)+" blocks; go farther and use resume",true);
+        if(!hunt.aim){
+            hunt.aim=mNether.next(here,*hunt.center,view,hunt.refused);
+            if(!hunt.aim||std::hypot(double(hunt.aim->x-hunt.center->x),double(hunt.aim->z-hunt.center->z))>1600)
+                return pauseHunt(player,"no fortress within 1600 blocks; go farther and use resume",true);
+            hunt.track.clear();hunt.aimWorth=mNether.worth(*hunt.aim,view);hunt.aimLegs=0;hunt.aimNear=std::max(std::abs(hunt.aim->x-here.x),std::abs(hunt.aim->z-here.z));
+            log("Hunt: fortress not seen in "+std::to_string(mNether.known())+" chunks; on to "+std::to_string(hunt.aim->x)+" "+std::to_string(hunt.aim->z));
         }
-        hunt.heading=headingTo(here,to);
+        hunt.heading=headingTo(here,*hunt.aim);hunt.track.push_back(here);
     }
-    const auto next=nextSearchStep(world,here,hunt.heading,hunt.visited,profile.surface,nests(player));
+    // On the way to a place only what was tried on this way counts, or its own old tracks would lead it in circles.
+    const auto next=nextSearchStep(world,here,hunt.heading,hunt.aim?hunt.track:hunt.visited,profile.surface,nests(player));
     hunt.heading=next.heading;
     beginHuntLeg(player,next.goal,Hunt::Leg::Search);
     log("Hunt: none in sight, looking around "+std::to_string(next.goal.x)+" "+std::to_string(next.goal.z));
@@ -6637,7 +6643,7 @@ void Bot::onPathFinished(sdk::Player *player) {
         log("station: support approach reached; resuming workstation task");return;
     }
     if(mHuntTravelling&&mMode==Mode::Goto){
-        if(mHunt.leg==Hunt::Leg::Search&&mGoal){mHunt.visited.push_back({mGoal->x,mGoal->y,mGoal->z});mHunt.failures=0;}
+        if(mHunt.leg==Hunt::Leg::Search&&mGoal){mHunt.visited.push_back({mGoal->x,mGoal->y,mGoal->z});mHunt.track.push_back(mHunt.visited.back());mHunt.failures=0;}
         endHuntLeg(player);
         // Right there, also if that is in the middle of a lake: the way to its shore must not begin it anew.
         if(auto& s=mSeek;mV20Wait&&mV20Wait->action=="seek"&&s.leg==Seek::Leg::Go&&s.place&&!mSurveyEndCenter&&!s.scan&&endportal::apart(*s.place,standingBlock(player))<=16){

@@ -46,6 +46,10 @@ const std::vector<Task> tasks{
     {"obsidian", {{"diamond_pickaxe",1},{"iron_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
                   {"iron_leggings",1},{"iron_boots",1},{"golden_boots",1},{"bucket",1},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",32},{"oak_log",24},{"torch",32}},
                  "endprep", "", 0, 3600, "Nether portal transition verified"},
+    // From ready to go to the first sight of a fortress, and to all rods.
+    {"fortress", {{"diamond_pickaxe",1},{"iron_sword",1},{"flint_and_steel",1},{"shield",1},{"bow",1},{"arrow",64},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
+                  {"iron_boots",1},{"golden_boots",1},{"bucket",1},{"obsidian",10},{"cobblestone",64},{"cobblestone",64},{"cooked_beef",40},{"oak_log",24},{"torch",32},{"iron_pickaxe",1}},
+                 "endprep", "", 0, 9000, "Hunt: fortress in sight"},
     // Provisions from an empty inventory, also where there is hardly an animal.
     {"food", {}, "supply food 12", "", 0, 3600, "food reserve ready"},
     {"food_scarce", {}, "supply food 12", "", 0, 3600, "food reserve ready"},
@@ -127,6 +131,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     }
     const bool whole = !std::strcmp(task.name, "zero"), hall = whole || !std::strcmp(task.name, "stronghold");
     if (whole) { nether::beyond(g, seed); g.endSeed = seed; g.respawns = true; }
+    if (!std::strcmp(task.name, "fortress")) nether::beyond(g, seed);
     if (dragon) {g.endSeed=seed;g.monsters=false;g.buildEnd();g.place(100.5,49,.5);}
     if (hall || dragon) {
         for (auto& slot : g.slots) for (const auto& [end, n] : {std::pair{"_helmet", 0}, {"_chestplate", 1}, {"_leggings", 2}, {"_boots", 3}})

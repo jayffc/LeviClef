@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.42-dev**.
+This guide describes the experimental development branch through **1.6.43-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -401,8 +401,13 @@ After a long time without any gain the hunt pauses.
 
 ### The Nether since 1.6.34-dev
 
-In the Nether, `!endprep;` and `!hunt blaze_rod 6;` look for a fortress in wider and
-wider rings around the place where the search began. The bot recognizes the dark bricks and
+In the Nether, `!endprep;` and `!hunt blaze_rod 6;` look for a fortress. Since
+1.6.43-dev the bot goes by the way the game lays out the Nether: every square of 480 by 480
+blocks has either a fortress or a bastion. It remembers which ground it has seen, walks to
+where a fortress is most likely to come into sight, and leaves out the rest of a square as
+soon as it sees a bastion there ("a bastion at X Z, so no fortress in this part"). It goes on
+up to 1600 blocks from where the search began; the nearest fortress can well be 400 to 800
+blocks away. What it has seen is remembered until you leave the world. The bot recognizes the dark bricks and
 spawners in the loaded blocks, walks there, digs its way in and bridges chasms with
 its own blocks. For blaze rods it builds a small shelter of blocks within sight of the
 spawner, strikes through the opening and fetches the rods in between. In the open it

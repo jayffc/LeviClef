@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.38-dev**.
+This document describes the experimental development branch through **1.6.39-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,46 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.39-dev the whole game in one go
+
+`build/host-tests/natural_worlds zero 16` plays `!beatgame;` from an empty inventory to the
+credits: a natural Overworld with a stronghold, a Nether with a fortress, the End. The
+simulated player wakes up at the start again after a death, and what it carried lies where
+it died. In Minecraft someone has to press Respawn.
+
+| The same 16 worlds, `beatgame` from nothing | Credits reached |
+|---|---|
+| 1.6.38 | 0 |
+| More food, stops tried again, rest and shelter in the Overworld | 9 |
+| 1.6.39, which also goes back for its things after a death | 16 |
+
+Eight more worlds that were never used before: 8 of 8. Over all 24 it took 108 to 280 minutes
+of game time, 148 on average. In 16 of them the bot never died, in the others one to four
+times, 15 deaths in all. Of the games played with the builds just before, 5 of 20, 2 of 16 and
+1 of 17 stopped, each time for a new reason that is fixed now. Expect more such reasons.
+
+| Fault found on the way | Correction | Test |
+|---|---|---|
+| Any pause ended the game, though the next attempt a few blocks away often works | A halted step is tried again after ten seconds, then in other places, seven at most | `craft_in_a_narrow_hole` |
+| A death ended it too | Back to the place, by way of the portal if need be, with stone tools if it is far or deep | `comes_back_for_its_things`, `makes_tools_before_the_long_way_back`, `starts_over_when_nothing_is_left` |
+| With a stack of the same thing on the hotbar and in the bag, tidying brought it over and over and nothing else ran | What the hotbar has already is not brought | `progression_test` |
+| A full bag with nothing but good things on the hotbar waited for the player | A second sword, a little coal or five meals make the first slot free | `food_makes_room_when_all_else_is_precious`, `makes_room_from_the_bag_to_craft` |
+| A recipe that failed three times left the inventory screen open, and everything waited for it | It closes the screen and goes on | `makes_room_from_the_bag_to_craft` |
+| A monster in a hole beside the way was walked around for hours | After the fourth time on the same spot it goes past | `zero` bench, world 23 |
+| Looking for wood deep below, it tunnelled away from every tree | It climbs to the surface first | `climbs_out_to_look_for_wood` |
+| Too hungry to heal in the Nether | 28 cooked meals first, and more kinds of food | `zero` bench |
+| New armor was made although it wore some already | It looks once at what is worn | `sees_the_armor_worn` |
+| After a death it stood on more things than it can carry, and whatever it threw away was replaced at once | Armor goes on first, which frees the hotbar; otherwise it walks back the way it came | `dresses_first_when_its_hands_are_full`, `leaves_a_heap_it_cannot_carry` |
+| The stone pickaxe was thrown away while the better one was still in the bag | A tool stays until its better is on the hotbar | `leaves_a_heap_it_cannot_carry` |
+| Whatever else stands still in silence | Taken up anew after two minutes without a step or a message | `zero` bench |
+
+What still kills it most often: blazes and their fire while it builds or leaves the shelter,
+and skeletons at night before it has armor. The simulated game has no ghasts.
+
+Device check in a test world: `!supply iron_pickaxe 1;`, let a monster kill you on the way and
+press Respawn. The bot should say where you died, walk back, pick everything up and go on. Then
+`!beatgame;` from an empty inventory, and report the last messages where it stops.
 
 ## 1.6.38-dev walking, searching and monsters
 

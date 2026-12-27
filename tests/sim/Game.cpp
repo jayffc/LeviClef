@@ -918,7 +918,7 @@ void Game::step() {
         slowest=spent;
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
     }
-    if (tick==1) start=body.at;
+    if (!start) start=body.at;
     if (down) {if (!--down) respawn();return;}
     stepScreen();stepHands();stepPlayer();stepSpawns();stepEntities();stepEnd();stepWorld();
     if (loading&&!--loading) screen=Screen::None;

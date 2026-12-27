@@ -149,7 +149,7 @@ Bot &Bot::get() {
 }
 
 void Bot::log(std::string text, int ticks) {
-    core::diagnosticEvent("bot",text);
+    core::diagnosticEvent("bot",text);++mLogged;
     std::lock_guard lock(mMessageMutex);
     mMessages.push_back({std::move(text), ticks});
     if (mMessages.size() > 6) mMessages.erase(mMessages.begin());
@@ -1040,6 +1040,14 @@ bool Bot::beginV16Explore(sdk::Player* player){
         g.type=Goal::Type::Near;g.radius=2;g.y=std::max(*depth,feet.y-24);
         g.x=feet.x+dir[0]*12;g.z=feet.z+dir[1]*12;
     }
+    // Trees do not grow in caves: up first, by a staircase as well.
+    if(const auto drop=v12::normalize(mMineTarget);!depth&&(drop=="wood_log"||v12::woodLog(drop))&&player->dimension()&&player->dimension()->id()==0)
+        if(const auto roof=openGround(World::get(),feet.x,feet.z);roof&&roof->y>feet.y+8){
+            const auto out=wayUp(World::get(),feet,mV16Visited);
+            const int top=(out?out->y:roof->y+1),up=std::min(top,feet.y+24);
+            g.type=Goal::Type::Near;g.radius=2;g.y=up;
+            if(out&&up==top){g.x=out->x;g.z=out->z;}else{g.x=feet.x+dir[0]*12;g.z=feet.z+dir[1]*12;}
+        }
     if(g.x < -30000000 || g.x > 30000000 || g.z < -30000000 || g.z > 30000000)return false;
     mV16Visited.push_back({g.x,g.type==Goal::Type::XZ?feet.y:g.y,g.z});
     mV16Explore=true;mGoal=g;mRouteFailures=0;mV14RouteBlocks=0;mV16PathDelay=0;mV16AvoidStart.reset();mV16AvoidDest.reset();
@@ -2140,6 +2148,30 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
         if(v12::quantity(stock,"bucket")+v12::quantity(stock,"water_bucket")<1&&!pouring)step=v12::next(stock,mV12Hotbar,"bucket",1);
         else step={"cast","obsidian",step.count,""};
     }
+    // The armor to put on next; `handy`: only what lies on the hotbar and has its place free.
+    const auto dress=[&](bool handy)->std::string{
+        const bool preferGold=v21::preferGoldBoots(item,dimension,stock);
+        for(auto kind:{"helmet","chestplate","leggings","boots"}){
+            std::string current;
+            for(const auto& [worn,q]:mVerifiedArmor)if(q>0&&v13::armorKind(worn)==kind){current=worn;break;}
+            if(handy&&!current.empty())continue;
+            auto best=current;
+            for(const auto& [id,count]:mV13Inventory.stock)
+                if(count>0&&v13::armorKind(id)==kind&&v13::preferArmorForRoute(id,best,preferGold)&&
+                   (!handy||std::find(mV12Hotbar.begin(),mV12Hotbar.end(),id)!=mV12Hotbar.end()))best=id;
+            if(best==current)continue;
+            if(!current.empty()&&!v13::inventoryRoom(mV13Inventory)){mTidying=true;mTidyPoll=0;continue;} // No place for the old piece yet.
+            return best;
+        }
+        return {};
+    };
+    const auto wear=[&](const std::string& piece)->std::vector<std::string>{
+        mInventoryRequired=piece;mEquippingArmor=true;mV37HotbarPhase=0;
+        mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
+        return {"Equipping armor before continuing: "+piece};
+    };
+    // Put on, it leaves its slot to the tools.
+    if(!v13::hotbarRoom(mV13Inventory))if(const auto piece=dress(true);!piece.empty())return wear(piece);
     // Promote useful owned tools immediately, including a newly crafted upgrade.
     for(const auto& [id,count]:mV13Inventory.stock)if(count>0){
         for(auto kind:{"pickaxe","sword","axe","shovel","hoe"}){
@@ -2157,22 +2189,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     // owned upgrade in map order. Do not delay a planned Nether exit to regear.
     const bool returningFromNether=item=="end_prep"&&dimension==1&&
                                     step.action=="portal"&&step.item=="overworld";
-    if(!returningFromNether){
-        const bool preferGold=v21::preferGoldBoots(item,dimension,stock);
-        for(auto kind:{"helmet","chestplate","leggings","boots"}){
-            std::string current;
-            for(const auto& [worn,q]:mVerifiedArmor)if(q>0&&v13::armorKind(worn)==kind){current=worn;break;}
-            auto best=current;
-            for(const auto& [id,count]:mV13Inventory.stock)
-                if(count>0&&v13::armorKind(id)==kind&&v13::preferArmorForRoute(id,best,preferGold))best=id;
-            if(best!=current){
-                if(!current.empty()&&!v13::inventoryRoom(mV13Inventory)){mTidying=true;mTidyPoll=0;continue;} // No place for the old piece yet.
-                mInventoryRequired=best;mEquippingArmor=true;mV37HotbarPhase=0;
-                mV19Supply=item;mV19SupplyCount=n;mV19SupplyBatches=batches;
-                return {"Equipping armor before continuing: "+best};
-            }
-        }
-    }
+    if(!returningFromNether)if(const auto piece=dress(false);!piece.empty())return wear(piece);
     if(player&&batches>0&&(step.action=="mine"||step.action=="hunt"||step.action=="have"||step.action=="portal"||step.action=="construct")){
         // Portable recovery must not consume the parent goal's retry budget,
         // stop it on a missed drop, or route back across the map to an old base.
@@ -2896,9 +2913,13 @@ std::vector<Pathfinder::Shun> Bot::wideBerth(sdk::Player* player)const{
 // Plans anew once one of them comes near the way ahead.
 void Bot::keepAway(sdk::Player* player){
     if(mBerthTicks>0&&!--mBerthTicks)mBerth.clear();
+    if(mBerthPause>0){--mBerthPause;return;}
     if(mTicks%5||mBerthTicks>540||!mExecutor.hasPath()||mPickup||mExecutor.swimming())return;
     auto around=wideBerth(player);
     if(std::none_of(around.begin(),around.end(),[&](const auto& s){return mExecutor.passes(s.at,s.radius-1.5f,14);}))return;
+    // There may be no way around it, or it sits in a hole beside the way and never leaves.
+    if(const auto here=standingBlock(player);!mBerthAt||distSq(here,*mBerthAt)>64){mBerthAt=here;mBerthHere=0;}
+    else if(++mBerthHere>=4){mBerthHere=0;mBerthPause=1200;mBerthTicks=0;mBerth.clear();mRoutePlanner.clear();mExecutor.reset();log("No way around that monster; going on past it");return;}
     mBerth=std::move(around);mBerthTicks=600;
     mRoutePlanner.clear();mExecutor.reset();mV14EdgeDest.reset();
     log("Monster on the way; walking around it");
@@ -4400,7 +4421,9 @@ void Bot::raiseAtPortal(sdk::Player* player){
 }
 bool Bot::tickEndPortal(sdk::Player* player){
     if(!mV20Wait||mV20Wait->action!="portal"||!player)return false;
-    auto fail=[&](const std::string& why){stop();log("End portal paused: "+why);if(mBeat)mRescue.next=mEndEnter?"enterend":"stronghold";return true;};
+    auto fail=[&](const std::string& why){
+        const bool enter=mEndEnter||mEndOpenAt;stop();log("End portal paused: "+why);if(mBeat)mRescue.next=enter?"enterend":"stronghold";return true;
+    };
     auto* dimension=player->dimension();
     if(mEndEntering&&dimension){
         const auto transition=netherportal::transition(mPortalDeparture,dimension->id(),2);
@@ -4429,7 +4452,7 @@ bool Bot::tickEndPortal(sdk::Player* player){
     if(!endportal::ring(world,*mEndCenter))return fail("frame ring changed");
     if(endportal::active(world,*mEndCenter)){
         core::attack::releaseUse();
-        mEndOpenAt=mEndCenter;
+        mEndOpenAt=standingBlock(player); // From here it can be reached.
         if(!mEndEnter){stop();log("End portal activation verified: all nine portal blocks observed");log("The End portal is open. Get ready for the dragon; enterend goes through");
             if(mBeat){
                 std::string error,missing;
@@ -4555,7 +4578,7 @@ std::optional<inventorypressure::Candidate> Bot::pickDiscard(const std::string& 
     last=Last::Junk;
     if(auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last))return c;
     // One slot of the hotbar given up lets all the junk further down out.
-    if(!stored(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last))return {};
+    if(!stored(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,Last::Blocks))return {};
     last=Last::Blocks;
     if(auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last))return c;
     last=Last::Cheap;return choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last);
@@ -4613,11 +4636,12 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
     const auto comesBack=[&]{
         if(const auto here=standingBlock(player);!mThrownAt||distSq(*mThrownAt,here)>36){mThrownAt=here;mThrownHere=0;}
         if(mDiscard.tidy||(mThrownHere+=mThrowCramped?10:1)<=200)return false;
-        mThrownHere=0;const bool own=!mSupplySession.goal.empty();
+        mThrownHere=0;mCrowded=1200;const bool own=!mSupplySession.goal.empty();
         stop();log("What is thrown away comes back here; "+std::string(own?"going where there is more room":"go where there is more room"));
         mSupplySession.waitingItem.clear();mRescue.tries=std::max(mRescue.tries,1);mRescue.still=180;return true;
     };
     const auto again=[&](const char* reason){
+        mThrownHere+=8; // A sign of it.
         if(comesBack())return true;
         const bool tired=++mDiscardSurprises>8;
         if(tired){log(std::string("Making room can wait: ")+reason);mDiscardSurprises=0;}
@@ -4862,6 +4886,7 @@ bool Bot::tickFall(sdk::Player* player){
         try{for(const auto& line:executeCommand(command))log(line);}catch(const std::exception& e){stop();log(std::string("V11 command error: ")+e.what());}
         mV13CommandPlayer=nullptr;
     };
+    const auto idle=[&]{return mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty();};
     const auto done=[&](const std::string& what){
         auto next=f.next;const bool bare=!f.errand&&mV13Inventory.stock.size()<=2;f={};mRescue={};
         // With empty hands neither the stronghold nor the dragon makes sense: from the start, less what is done already.
@@ -4869,10 +4894,12 @@ bool Bot::tickFall(sdk::Player* player){
         if(next=="beatgame")mSupplySession.clear();
         const bool on=!next.empty()||!mSupplySession.goal.empty();
         log(on?what:what.substr(0,what.find("; going on")));
-        run(next.empty()&&!mSupplySession.goal.empty()?"resume":next.empty()?"stop":next);return true;
+        run(next.empty()&&!mSupplySession.goal.empty()?"resume":next.empty()?"stop":next);
+        if(mBeat&&idle())run("beatgame"); // The eyes are gone, say: get them again.
+        return true;
     };
     std::string error;if(!refreshV13(player,error))return true;
-    if(!f.errand&&!f.last&&f.tries==0&&mV13Inventory.stock.size()>2)return done("Your things are still with you; going on"); // keepInventory
+    if(!f.errand&&!f.last&&!f.armed&&f.tries==0&&mV13Inventory.stock.size()>2)return done("Your things are still with you; going on"); // keepInventory
     if(!f.place)return done("Nothing to go back for; going on from what there is");
     const int dimension=player->dimension()->id();
     const auto feet=standingBlock(player);const auto spot=restingCell(*f.place);
@@ -4889,7 +4916,7 @@ bool Bot::tickFall(sdk::Player* player){
         if(f.dimension!=1||dimension!=0||!mPortalBookmarks[0]||++f.walks>4)return done("No way back to your things; going on without them");
         log("Going back through the portal for your things");f.last=*f.place;run("enternether");return true;
     }
-    if(std::max({std::abs(feet.x-spot.x),std::abs(feet.y-spot.y),std::abs(feet.z-spot.z)})>6){
+    if(std::max({std::abs(feet.x-spot.x),std::abs(feet.y-spot.y),std::abs(feet.z-spot.z)})>(f.errand?2:6)){
         if(++f.walks>4)return done("Cannot get back to your things; going on without them");
         log((f.errand?"On the way to ":"Going back for your things at ")+std::to_string(spot.x)+" "+std::to_string(spot.y)+" "+std::to_string(spot.z));
         f.last=spot;run("goto "+std::to_string(spot.x)+" "+std::to_string(spot.y)+" "+std::to_string(spot.z));return true;
@@ -4904,6 +4931,21 @@ bool Bot::tickFall(sdk::Player* player){
     }
     return done(v12::quantity(mV13Inventory.stock,"cobblestone")||mV13Inventory.stock.size()>1?"Your things are back; going on":"Nothing left there; going on from what there is");
 }
+// Whatever the reason: a task that neither moves nor says anything for two minutes is taken up anew.
+bool Bot::tickStandstill(sdk::Player* player){
+    const bool busy=(!mSupplySession.goal.empty()&&!mSupplySession.paused)||(mBeat&&mV20Wait);
+    const bool waits=mV20Wait&&(mV20Wait->action=="smelt"||mV20Wait->action=="obtain"||mV20Wait->action=="dragon");
+    const auto here=standingBlock(player);
+    if(!busy||waits||!core::attack::gameplay()||!Settings::get().getBool("carryOn",true)||!mStillAt||distSq(here,*mStillAt)>36||mLogged!=mStillLogged){
+        mStillAt=here;mStillLogged=mLogged;mStillTicks=0;return false;
+    }
+    if(++mStillTicks<(mFort?9600:2400))return false; // The shelter near the blazes has its own patience.
+    mStillTicks=0;std::string next;
+    if(mV20Wait&&mV20Wait->action=="seek")next="stronghold";
+    else if(mV20Wait&&mV20Wait->action=="portal"&&mPortalWantedDimension==2)next=mEndEnter||mEndOpenAt?"enterend":"stronghold";
+    const auto rescue=mRescue;stop();mRescue=rescue;mRescue.next=next;mRescue.walking=false;mRescue.still=180;
+    mSupplySession.waitingItem.clear();log("Nothing has happened here for two minutes");return true;
+}
 bool Bot::tickRescue(sdk::Player* player){
     auto& r=mRescue;
     if(!mV13Live||!core::attack::gameplay()||!Settings::get().getBool("carryOn",true))return false;
@@ -4912,19 +4954,28 @@ bool Bot::tickRescue(sdk::Player* player){
         try{for(const auto& line:executeCommand(command))log(line);}catch(const std::exception& e){stop();log(std::string("V11 command error: ")+e.what());}
         mV13CommandPlayer=nullptr;
     };
+    const auto go=[&](const std::string& next){
+        run(next.empty()?"resume":next);
+        if(mBeat&&!next.empty()&&mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())run("beatgame"); // Something is missing for it now.
+    };
     if(r.walking){
         if(mMode!=Mode::Idle&&++r.still<1200)return false;
         r.walking=false;r.still=0;
-        const auto next=std::exchange(r.next,{});run(next.empty()?"resume":next);return true;
+        const auto next=std::exchange(r.next,{});go(next);return true;
     }
     if(r.off||mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||(r.next.empty()&&(mSupplySession.goal.empty()||!mSupplySession.paused))){r.still=0;return false;}
     if(r.tries>=8||++r.still<200)return false;
     r.still=0;
     if(++r.tries==8){log("Cannot get on without help; put right what the last messages say and use resume");return false;}
-    if(r.tries==1){log("Trying that again");const auto next=std::exchange(r.next,{});run(next.empty()?"resume":next);return true;}
+    if(r.tries==1){log("Trying that again");const auto next=std::exchange(r.next,{});go(next);return true;}
     r.heading=(r.heading+3)&7;const auto here=standingBlock(player);const int far=kHeadings[r.heading][0]&&kHeadings[r.heading][1]?16:22;
     log("Trying that again in another place, "+std::to_string(r.tries)+" of 7");
-    const auto next=r.next;run("goto "+std::to_string(here.x+kHeadings[r.heading][0]*far)+" "+std::to_string(here.z+kHeadings[r.heading][1]*far));
+    const auto next=r.next;
+    // Where things lie about, whatever is thrown away is replaced at once, so no tool can be got out: back the way it came, which takes none.
+    std::optional<BlockPos> back;
+    if(mCrowded>0&&!mTrail.empty()){back=mTrail.back(2);if(!back)back=mTrail.origin();if(distSq(*back,here)<64)back.reset();}
+    if(back)run("goto "+std::to_string(back->x)+" "+std::to_string(back->y)+" "+std::to_string(back->z));
+    else run("goto "+std::to_string(here.x+kHeadings[r.heading][0]*far)+" "+std::to_string(here.z+kHeadings[r.heading][1]*far));
     r.next=next;r.walking=true;return true;
 }
 bool Bot::fallBackEndPearls(sdk::Player* player){
@@ -7008,10 +7059,12 @@ void Bot::tickImpl(sdk::Player *player) {
         tickEndRingSurvey(player,dimension);
         if(tickCrystalAim(player,dimension))return;
     }
+    if(player&&tickStandstill(player))return;
     tickDebrisWatch(player);
     if(mHealTicks>0)--mHealTicks;
     if(mDigAheadPause>0)--mDigAheadPause;
     if(mNoFort>0)--mNoFort;
+    if(mCrowded>0)--mCrowded;
     trackWounds(player);
     if(player&&tickBuried(player))return;
     if(mCoverTicks>0)--mCoverTicks;

@@ -125,6 +125,7 @@ public:
     // Death ends the run, or the player wakes up at the start again and everything lies where it happened.
     bool respawns = false;
     int deaths = 0;
+    std::optional<V> start;                       // where the player wakes up, by default the first place
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
@@ -204,7 +205,7 @@ private:
 
     std::unordered_map<std::uint64_t, std::unique_ptr<Chunk>> chunks, chunksElsewhere;
     std::optional<V> portalElsewhere;             // where the portal used last leads back to
-    std::optional<V> arrival, start;              // in the dimension the player is in; of the game
+    std::optional<V> arrival;                     // in the dimension the player is in
     std::array<std::vector<std::unique_ptr<Entity>>, 2> lying;
     struct { decltype(chunks) ground; Generator generate; std::function<void(Game&, int, int)> populate; std::vector<Spawner> spawners; } home; // while in the End
     int inPortal = 0, loading = 0, down = 0;      // ticks

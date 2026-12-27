@@ -209,8 +209,8 @@ game. `!beatgame;` always does that. Close the credits yourself if they stay ope
 died, through the Nether portal if need be, picks up what lies there, puts the armor on
 and goes on with the task. If the place is far off or deep down it makes a pickaxe and a
 sword of stone first. It gives the things up after two more deaths on the way back, when
-they fell into lava or the void, or when they lie in the End, and starts over with what is
-done already: the portals stay known. It needs to read your health for this; `!status;`
+they fell into lava or the void, or when they lie in the End, and starts over. The portals
+stay known, and an End portal that is open needs no more eyes. It needs to read your health for this; `!status;`
 shows whether it can.
 
 **After a pause.** When a preparation stops, the bot tries the same step again after ten

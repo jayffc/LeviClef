@@ -1065,6 +1065,48 @@ SCENARIO(comes_back_for_its_things) { // It dies on the way: back there, everyth
     CHECK(g.count("iron_sword") == 1); CHECK(g.count("cooked_beef") == 9); CHECK(g.count("oak_log") >= had);
     CHECK(g.run(120, [&] { return g.count("oak_log") >= 12; })); CHECK(g.deaths == 1);
 }
+SCENARIO(makes_tools_before_the_long_way_back) { // It lies deep down: with bare hands that takes for ever.
+    g.respawns = true;
+    g.fill({-40, 20, -40}, {40, 62, 40}, "stone"); g.fill({-1, 30, 29}, {1, 32, 31}, "air"); g.put({0, 30, 32}, "diamond_ore");
+    for (int x = 0; x < 3; ++x) g.fill({8 + x * 3, 64, 0}, {8 + x * 3, 68, 0}, "oak_log");
+    g.start = V{.5, 64, .5}; g.place(.5, 30, 30.5);
+    g.give("iron_pickaxe"); g.give("cooked_beef", 9); g.give("bow"); g.give("iron_ingot", 5);
+    g.command("supply diamond 1"); g.step(); g.step(); g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(60, [&] { return g.said("A few tools first"); }));
+    CHECK(g.run(400, [&] { return g.count("bow") == 1; })); CHECK(g.said("Your things are back") || g.run(20, [&] { return g.said("Your things are back"); }));
+    CHECK(g.run(90, [&] { return g.count("diamond") >= 1; })); CHECK(g.deaths == 1);
+}
+SCENARIO(food_makes_room_when_all_else_is_precious) { // Five meals less, and everything else can be thrown from the bag.
+    for (const char* item : {"diamond_pickaxe", "iron_sword", "iron_boots", "shield"}) g.give(item);
+    g.give("cooked_porkchop", 7); g.give("cooked_mutton", 5); g.give("blaze_powder", 20);
+    g.command("supply ender_eye 4"); g.step();
+    g.give("ender_pearl", 16); g.give("ender_pearl", 4);
+    for (std::size_t n = 9; n < 36; ++n) if (g.slots[n].count == 0) g.slots[n] = {n % 2 ? "netherrack" : "cobblestone", 64};
+    CHECK(g.run(120, [&] { return g.count("ender_eye") >= 4; })); CHECK(g.count("cooked_porkchop") == 7); unharmed(g);
+}
+SCENARIO(climbs_out_to_look_for_wood) { // Deep below, a tunnel leads past no trees at all.
+    g.fill({-60, 5, -60}, {60, 62, 60}, "stone"); g.fill({-2, 10, -2}, {2, 12, 2}, "air");
+    for (int x : {-26, 26}) for (int z : {-26, 26}) g.fill({x, 64, z}, {x, 68, z}, "oak_log");
+    g.place(.5, 10, .5); g.give("iron_pickaxe"); g.give("cobblestone", 40);
+    g.command("mine oak_log 2");
+    CHECK(g.run(240, [&] { return g.count("oak_log") >= 2; })); unharmed(g);
+}
+SCENARIO(leaves_a_heap_it_cannot_carry) { // Whatever it throws away, something else jumps into the free slot.
+    g.fill({-30, 64, -30}, {30, 68, 30}, "stone"); g.fill({-24, 64, 0}, {0, 65, 0}, "air"); // A tunnel, so the way on needs a pickaxe.
+    g.fill({28, 64, 28}, {28, 68, 28}, "oak_log"); g.place(-23.5, 64, .5);
+    g.command("goto 0 64 0"); CHECK(g.run(30, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    for (const char* item : {"iron_sword", "bow", "shield", "bucket", "flint_and_steel", "cooked_beef", "crafting_table", "blaze_rod", "compass"}) g.give(item);
+    g.command("supply oak_log 1"); g.step();
+    fillBag(g); g.slots[20] = {"diamond_pickaxe", 1};
+    for (int n = 0; n < 40; ++n) g.drop({.5, 64.2, .5}, {n % 2 ? "cobbled_deepslate" : "netherrack", 64});
+    CHECK(g.run(300, [&] { return g.count("oak_log") >= 1; })); unharmed(g);
+}
+SCENARIO(dresses_first_when_its_hands_are_full) { // Naked after a death, the armor on the hotbar leaves no slot for the tools.
+    g.fill({20, 64, 0}, {20, 68, 0}, "oak_log");
+    for (const char* item : {"iron_helmet", "iron_chestplate", "iron_leggings", "shield", "bucket", "compass", "clock", "bow", "blaze_rod"}) g.give(item);
+    g.command("supply oak_log 1"); g.step(); fillBag(g); g.slots[20] = {"diamond_pickaxe", 1}; g.slots[21] = {"iron_sword", 1};
+    CHECK(g.run(90, [&] { return g.count("oak_log") >= 1; })); CHECK(g.armor[0].item == "iron_helmet"); CHECK(g.armor[2].item == "iron_leggings"); unharmed(g);
+}
 SCENARIO(starts_over_when_nothing_is_left) { // What it carried burnt.
     g.respawns = true;
     for (int x = 0; x < 3; ++x) g.fill({20 + x * 3, 64, 0}, {20 + x * 3, 68, 0}, "oak_log");

@@ -102,6 +102,7 @@ private:
     std::vector<Pathfinder::Shun> wideBerth(sdk::Player *player) const;
     void keepAway(sdk::Player *player);
     std::vector<Pathfinder::Shun> mBerth; int mBerthTicks=0; // monsters the present route goes around
+    std::optional<BlockPos> mBerthAt;int mBerthHere=0,mBerthPause=0; // in vain at this place
     void carryOn(sdk::Player *player);
     bool digAhead(sdk::Player *player, const Path &path);
     void tickDirectBreak(sdk::Player *player);
@@ -327,12 +328,15 @@ private:
         SupplySession session;              // waits meanwhile
         bool errand=false;                  // nobody died: only on the way to `place`, then `next`
     } mFall;
-    std::optional<BlockPos> mEndOpenAt;     // the End portal that was opened
+    std::optional<BlockPos> mEndOpenAt;     // beside the End portal that was opened
+    bool tickStandstill(sdk::Player*);
+    std::optional<BlockPos> mStillAt;unsigned mStillLogged=0;int mStillTicks=0;
+    std::atomic<unsigned> mLogged{0};       // messages so far
     bool tickDeath(sdk::Player*,int dimension); // true while the player is dead
     bool tickFall(sdk::Player*);
     bool canHeal(sdk::Player*);        // it has a meal, or needs none
     int mRestMore=0,mRestPause=0;      // rests prolonged in a row; ticks until the next one of its own accord
-    std::optional<BlockPos> mThrownAt;int mThrownHere=0;bool mThrowCramped=false; // things thrown away without room to show for it
+    std::optional<BlockPos> mThrownAt;int mThrownHere=0,mCrowded=0;bool mThrowCramped=false; // things thrown away without room to show for it
     bool mBeat=false;                                // and through the portal, to the dragon, and home
     // The dragon, see DragonFight.hpp.
     struct DragonHunt {

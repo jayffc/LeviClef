@@ -115,6 +115,9 @@ int main(){
   bag.slots[20]={"granite",9};bag.stock["granite"]=9;
   const v12::Stock granite{{"granite",9}};
   assert(stored(bag,"coal",0,64,&granite)->item=="granite"&&freeSlots(bag)==31); // Rubbish goes in any case.
+  {auto spareSet=bag;spareSet.slots[2]={"shield",1};spareSet.stock["shield"]=2; // A second one is no loss, the only one is.
+   assert(twice(spareSet.stock,"shield")&&!twice(spareSet.stock,"iron_sword"));
+   assert(spare(spareSet.stock,"shield",1,0,0,&nothing,Last::Junk)&&!spare(spareSet.stock,"shield",1,0,0,&nothing));}
   {auto twice=bag;twice.slots[1]={"granite",9};twice.stock["granite"]=18; // The hotbar has some: nothing to bring.
    assert(!stored(twice,"coal",0,64,&granite)||stored(twice,"coal",0,64,&granite)->item!="granite");}
   assert(!outclassed(bag.stock,"iron_pickaxe")&&outclassed(bag.stock,"stone_pickaxe")&&!outclassed(bag.stock,"stone_axe"));

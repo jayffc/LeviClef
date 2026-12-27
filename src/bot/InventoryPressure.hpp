@@ -59,6 +59,12 @@ inline int worth(std::string_view item){return rubbish(item)?0:v12::rawMeat(item
 inline constexpr int kNeeded=1<<20; // in `kept`: the task calls for it
 // How far to go when the bag is full and the task stands still.
 enum class Last { No, Junk /* also what the player owned before */, Blocks /* also the last building blocks */, Cheap /* also what is soon found again */ };
+// Tools, weapons and armor lie one to a slot. One of each will do.
+inline bool twice(const v12::Stock& stock,const std::string& item){
+ if(v12::quantity(stock,item)<2)return false;
+ for(const std::string_view end:{"_sword","_pickaxe","_axe","_shovel","_hoe","_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(end))return true;
+ return item=="shield"||item=="bow"||item=="flint_and_steel";
+}
 // `kept` is what the player owned before the task: none of that goes, except for rubbish.
 inline bool spare(const v12::Stock& stock,const std::string& item,int count,int buildingReserve,int cobbleReserve,const v12::Stock* kept,Last last=Last::No){
  const int owned=v12::quantity(stock,item),before=kept?v12::quantity(*kept,item):0;
@@ -66,7 +72,9 @@ inline bool spare(const v12::Stock& stock,const std::string& item,int count,int 
  if(rubbish(item))return true;
  const bool worn=outclassed(stock,item);
  if(junk(item)||worn||v12::rawMeat(item))return kept&&(owned-count>=before||(last!=Last::No&&junk(item)));
+ if(last>=Last::Junk&&twice(stock,item))return true;
  if(last>=Last::Blocks&&v21::buildingBlock(item))return true;
+ if(last==Last::Cheap&&v12::cookedMeat(item)&&v12::quantity(stock,"cooked_food")-count>=4)return true; // One slot is enough: the rest comes from the bag.
  if(last==Last::Cheap&&count<=16&&(item=="torch"||item=="coal"||item=="stick"||item=="feather"||v12::woodLog(item)||v12::woodPlanks(item)))return true;
  if(!expendable(item)||(item=="cobblestone"&&owned-count<cobbleReserve))return false;
  // Budget for the entire selected stack even if the mapping only drops one item.
@@ -84,9 +92,16 @@ inline bool sooner(const Candidate& a,const Candidate& b){
 }
 inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view wanted,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr,Last last=Last::No){
  std::optional<Candidate> best;
+ // A tool stays until the better one is on the hotbar too.
+ const auto needed=[&](const std::string& item){
+  if(!outclassed(bag.stock,item))return false;
+  for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})if(const int t=v12::tier(item,kind);t>0)
+   for(int i=0;i<9;++i)if(bag.slots[i].count>0&&v12::tier(bag.slots[i].item,kind)>t)return false;
+  return true;
+ };
  for(int i=0;i<9;++i){
   Candidate option{i,bag.slots[i].item,bag.slots[i].count};
-  if(permits(bag,option,wanted,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
+  if(!needed(option.item)&&permits(bag,option,wanted,buildingReserve,cobbleReserve,kept,last)&&(!best||sooner(option,*best)))best=std::move(option);
  }
  return best;
 }

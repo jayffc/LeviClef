@@ -155,7 +155,8 @@ not farm animals. Easy difficulty can still spawn hostile mobs.
 - It eats what is no loss first: rotten flesh while there are fewer than eight meals, then
   slices, apples, carrots and berries, then cooked food. Badly hurt it eats the best first.
   It does not touch golden apples.
-- It **walks instead of running** in the Overworld while it has fewer than three meals.
+- It **walks instead of running** in the Overworld while it has fewer than three meals and
+  the hunger bar is below nine of ten: from there on wounds do not heal.
   Running costs a point of hunger every 40 blocks, walking next to nothing. It still runs
   from monsters. `!set saveFood false;` turns this off.
 - During `!mine`, `!explore` and `!farm` it gets food first when it is hungry (8 of 20 or

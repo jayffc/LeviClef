@@ -635,7 +635,7 @@ private:
     struct Burrow {
         BlockPos top{};                          // where the player stood on the ground
         enum class Stage { Go, Dig, Close, Rest, Open } stage=Stage::Go;
-        int ticks=0,rested=0,starved=0,failures=0,slips=0; // ticks in this stage, inside, and hungry with nothing to eat
+        int ticks=0,rested=0,starved=0,failures=0,slips=0,again=0; // ticks in this stage, inside, and hungry with nothing to eat
         bool digging=false;
     };
     std::optional<Burrow> mBurrow;int mNoBurrow=0; // ticks before the next try at one

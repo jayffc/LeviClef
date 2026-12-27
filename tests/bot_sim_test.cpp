@@ -1127,6 +1127,34 @@ SCENARIO(comes_back_for_its_things) { // It dies on the way: back there, everyth
     CHECK(g.count("iron_sword") == 1); CHECK(g.count("cooked_beef") == 9); CHECK(g.count("oak_log") >= had);
     CHECK(g.run(120, [&] { return g.count("oak_log") >= 12; })); CHECK(g.deaths == 1);
 }
+SCENARIO(is_not_shot_again_and_again_where_it_wakes_up) { // Bare hands, and an archer who sees the place.
+    g.respawns = true;
+    for (int x = 0; x < 3; ++x) g.fill({9 + x * 3, 64, 2}, {9 + x * 3, 68, 2}, "oak_log");
+    g.command("supply stone_pickaxe 1"); g.run(2, [&] { return false; });
+    g.spawn(Skeleton, {-4.5, 64, 8.5}, 20); g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(200, [&] { return g.count("stone_pickaxe") >= 1 || g.deaths > 2; })); CHECK(g.deaths <= 2);
+}
+SCENARIO(wakes_up_after_a_death_in_the_hole) { // It went on resting where it was not any more, under fire.
+    g.respawns = true;
+    for (int x = 0; x < 3; ++x) g.fill({29 + x * 3, 64, 2}, {29 + x * 3, 68, 2}, "oak_log");
+    g.give("cobblestone", 8); g.give("cooked_beef", 6); g.health = 8; g.hunger = 16;
+    g.command("supply stone_pickaxe 1"); CHECK(g.run(40, [&] { return g.said("Sheltered; recovering"); }));
+    g.health = 0; g.step(); CHECK(g.deaths == 1); g.spawn(Skeleton, {-6.5, 64, 6.5}, 20);
+    CHECK(g.run(300, [&] { return g.count("stone_pickaxe") >= 1 || g.deaths > 2; })); CHECK(g.deaths <= 2);
+}
+SCENARIO(closes_the_hole_before_it_eats) { // It ate first, and dug on with the food in its hand: stone gives no lid that way.
+    g.fill({-10, 55, -10}, {60, 63, 10}, "stone");
+    g.give("stone_pickaxe"); g.give("cooked_beef", 6); g.health = 9; g.hunger = 11; g.saturation = 0;
+    g.command("goto 60 64 0"); CHECK(g.run(20, [&] { return g.said("Digging in to recover"); }));
+    const int meals = g.count("cooked_beef");
+    CHECK(g.run(10, [&] { return g.said("Sheltered; recovering"); })); CHECK(g.count("cooked_beef") == meals);
+    CHECK(g.run(60, [&] { return g.health >= 19; }));
+}
+SCENARIO(stops_in_the_hole_when_told_to) { // Whoever says stop gets the controls back.
+    g.give("cobblestone", 8); g.give("cooked_beef", 6); g.health = 8; g.hunger = 16;
+    g.command("goto 60 64 0"); CHECK(g.run(40, [&] { return g.said("Sheltered; recovering"); }));
+    g.command("stop"); const auto at = g.feet(); g.run(20, [&] { return false; }); CHECK(g.feet() == at);
+}
 SCENARIO(makes_tools_before_the_long_way_back) { // It lies deep down: with bare hands that takes for ever.
     g.respawns = true;
     g.fill({-40, 20, -40}, {40, 62, 40}, "stone"); g.fill({-1, 30, 29}, {1, 32, 31}, "air"); g.put({0, 30, 32}, "diamond_ore");
@@ -1196,8 +1224,8 @@ SCENARIO(eats_what_zombies_leave) {
     g.command("goto 60 64 0"); CHECK(g.run(60, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); CHECK(g.hunger >= 14); unharmed(g);
 }
 SCENARIO(walks_when_there_is_nothing_to_eat) {
-    g.saturation = 0; g.command("goto 160 64 0"); CHECK(g.run(90, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
-    CHECK(g.hunger >= 19); unharmed(g);
+    g.saturation = 0; g.command("goto 300 64 0"); CHECK(g.run(120, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    CHECK(g.hunger >= 16); CHECK(g.said("walking instead of running")); unharmed(g); // It runs until its wounds would not heal any more.
 }
 SCENARIO(runs_with_food_in_the_bag) {
     g.give("cooked_beef", 6); g.command("goto 160 64 0"); CHECK(g.run(36, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); unharmed(g);

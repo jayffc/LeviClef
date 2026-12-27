@@ -205,6 +205,7 @@ void Bot::stop() {
     mRecoveringPortableStation=false;mDiscard.reset();mPressurePoll=0;
     core::attack::releaseUse();
     mHuntTravelling=false;
+    if(mBurrow){mBurrow.reset();mNoBurrow=200;mRest=mRestMore=0;mTower.left=0;} // The player takes over, or it woke up elsewhere.
     mInventoryRequired.clear();mEquippingArmor=false;mReplant.reset();mReplantNote.clear();
     if(!mSupplySession.goal.empty()){
         mSupplySession.paused=true;
@@ -3575,6 +3576,11 @@ bool Bot::tickBurrow(sdk::Player* player){
         enter(Stage::Go);return true;
     }
     if((b.stage==Stage::Go||b.stage==Stage::Dig)&&feet.y>b.top.y-1.5f&&beset(player,3.f))return leave(nullptr,60); // Not with somebody at its heels.
+    if((b.stage==Stage::Rest||b.stage==Stage::Open)&&(std::hypot(feet.x-middle.x,feet.z-middle.z)>1.5f||feet.y>b.top.y+2||feet.y<b.top.y-6))return leave(nullptr,200); // No longer there.
+    if(b.stage==Stage::Rest&&b.rested>20&&mStruck>0){ // The lid once more, if it is only that.
+        if(world.canWalkOn(lid)||block==mV12Hotbar.end()||++b.again>2)return leave("No peace in this hole; going on",400);
+        b.failures=0;b.rested=0;enter(Stage::Close);
+    }
     switch(b.stage){
     case Stage::Go:{
         if(here.x!=b.top.x||here.z!=b.top.z){
@@ -3646,8 +3652,9 @@ void Bot::watchLarder(sdk::Player* player){
     if(mTicks%200==0&&core::attack::gameplay()&&mInventoryRequired.empty()&&!mV20Wait){std::string error;(void)refreshV13(player,error);}
     const auto* dimension=player->dimension();const auto hunger=core::hunger(player);
     const bool busy=mMode!=Mode::Idle||mV20Wait||!mSupplySession.goal.empty();
-    const bool low=v12::quantity(mV13Inventory.stock,"cooked_food")<(mWalking?4:3);
-    const bool walk=hunger&&low&&busy&&dimension&&dimension->id()==0&&Settings::get().getBool("saveFood",true)&&threats(player).empty();
+    // On a full stomach wounds heal and running costs nothing yet: below nine legs it does.
+    const bool low=hunger&&*hunger<(mWalking?20:18)&&v12::quantity(mV13Inventory.stock,"cooked_food")<(mWalking?4:3);
+    const bool walk=low&&busy&&dimension&&dimension->id()==0&&Settings::get().getBool("saveFood",true)&&threats(player).empty();
     if(walk&&!mWalking&&mTicks-mWalkSaid>6000){mWalkSaid=mTicks;log("Hardly any food left; walking instead of running to save it");}
     mWalking=walk;mExecutor.walk(walk);
 }
@@ -5070,7 +5077,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
 }
 
 bool Bot::tickEating(sdk::Player* player){
-    if(!player||!core::attack::gameplay()||!mV13Live||mV21Combat||mV21Place||mV37HotbarPhase||(mRest<=0&&(mV21CraftPhase>0||mV22Phase>0))||(mV20Wait&&mV20Wait->action=="portal"&&!mPortalReturning&&mRest<=0)){
+    if(!player||!core::attack::gameplay()||!mV13Live||mV21Combat||mV21Place||mV37HotbarPhase||(mBurrow&&mBurrow->stage!=Burrow::Stage::Rest)||(mRest<=0&&(mV21CraftPhase>0||mV22Phase>0))||(mV20Wait&&mV20Wait->action=="portal"&&!mPortalReturning&&mRest<=0)){
         if(!mEatItem.empty()){core::attack::releaseUse();mEatItem.clear();mEatTicks=0;mEatHeld=false;mEatCooldown=100;}
         return false;
     }
@@ -5094,7 +5101,7 @@ bool Bot::tickEating(sdk::Player* player){
         mEatBefore=v12::quantity(mV13Inventory.stock,mEatItem);mEatTicks=0;mEatHeld=false;mEatAim.resetTarget();
         mExecutor.pause(player);core::attack::release();
         // A selected meal invalidates the cached tool/sword even if eating is interrupted.
-        mV12Selected=false;mHuntWeaponReady=false;
+        mV12Selected=false;mHuntWeaponReady=false;mBlazes.held=0;
         if(!core::attack::selectSlot(meal.slot)){mEatItem.clear();return false;}
         return true;
     }

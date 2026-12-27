@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "levibatone/sdk/world/Actor.hpp"
 
@@ -13,5 +14,7 @@ std::uintptr_t supportedMinecraftBase();
 std::optional<int> hunger(sdk::Player *player);
 // Health points, 20 when unhurt, or nothing when they cannot be read.
 std::optional<float> health(sdk::Player *player);
+// How the health is read, or how far the search for it came.
+std::string healthSource();
 
 }

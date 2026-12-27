@@ -62,5 +62,27 @@ int main(){try{
  {World broken(later,0x18,false);*reinterpret_cast<Word*>(broken.instances[2]-0x18)=0xdead0000beef0000ull;CHECK(!broken.health(1));}
  {World wrong(later,0x18,false);CHECK(!findAttribute([&](std::uintptr_t a,void* o,std::size_t n){return wrong.memory(a,o,n);},wrong.instances[1],wrong.attributes[2],"minecraft:player.hunger","minecraft:health"));}
  CHECK(!findAttribute([](std::uintptr_t,void*,std::size_t){return false;},0x1000,0x2000,"minecraft:player.hunger","minecraft:health"));
+ // Without the list: among the fixed objects of the library, by name.
+ CHECK(nameHash("")==0xcbf29ce484222325ull&&nameHash("a")==0xaf63bd4c8601b7beull);
+ for(const bool hashed:{true,false}){
+  Memory m;auto peek=[&](std::uintptr_t a,void* o,std::size_t n){return m(a,o,n);};
+  auto& fixed=m.block(70000);const std::string hunger="minecraft:player.hunger",health="minecraft:health";
+  const auto put=[&](std::size_t at,Word first,Word id,const std::string& name){fixed[at]=first;fixed[at+1]=id;fixed[at+2]=hashed?nameHash(name):7;text(m,fixed,at+3,name);};
+  put(100,1,3,hunger);put(200,1,4,"minecraft:movement");
+  put(40000,0x7100123456780000ull,0x7100223456780000ull,health); // just a name
+  put(65011,1,9,health);
+  const std::vector<AttributeSearch::Range> ranges{{Memory::at(fixed),Memory::at(fixed,30000)},{Memory::at(fixed,30000),Memory::at(fixed,70000)}};
+  AttributeSearch search;int calls=0;while(!search.step(peek,Memory::at(fixed,100),hunger,health,ranges,0x8000))CHECK(++calls<100);
+  CHECK(calls>5&&search.found()==std::vector<std::uintptr_t>{Memory::at(fixed,65011)});CHECK(search.state().starts_with("searched, hash "+std::string(hashed?"16":"-")));
+  // What the game answers: the right instance, that of something else, the hunger's, the fixed one for "none".
+  auto& own=m.block(20);own[2]=Memory::at(fixed,100);auto& right=m.block(20);right[2]=Memory::at(fixed,65011);auto& other=m.block(20);other[2]=Memory::at(fixed,200);
+  const AttributeSearch::Range image{Memory::at(fixed),Memory::at(fixed,70000)};
+  const auto fits=[&](std::uintptr_t instance){return AttributeSearch::belongs(peek,instance,Memory::at(fixed,65011),Memory::at(own),Memory::at(fixed,100),image);};
+  CHECK(fits(Memory::at(right)));CHECK(!fits(Memory::at(other)));CHECK(!fits(Memory::at(own)));CHECK(!fits(0));CHECK(!fits(Memory::at(fixed,5000)));
+  own[2]=0;CHECK(fits(Memory::at(other)));CHECK(!fits(Memory::at(fixed,5000)));
+ }
+ {Memory m;auto& fixed=m.block(100);AttributeSearch search; // An object that looks like nothing known.
+  auto peek=[&](std::uintptr_t a,void* o,std::size_t n){return m(a,o,n);};
+  CHECK(search.step(peek,Memory::at(fixed),"minecraft:player.hunger","minecraft:health",{{Memory::at(fixed),Memory::at(fixed,100)}}));CHECK(search.found().empty());}
  std::cout<<"attribute walk forwards/backwards/unknown layouts: passed\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

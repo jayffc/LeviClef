@@ -44,7 +44,7 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 42 | A task stopped when the tool wore out | Make another one and go on where it worked | Done in 1.6.40 |
 | 43 | A hunt for pearls or blaze rods can take hours in a bad place | Give up a bad place sooner and look in another kind of place | Open: one of 32 simulated games did not finish for it |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
-| 8 | Player health was unknown, so the bot could not retreat | Look it up in the attribute list where hunger is, and go by an estimate where that fails | Done in 1.6.34; the reading itself needs a device check |
+| 8 | Player health was unknown, so the bot could not retreat | Look it up in the attribute list where hunger is, and go by an estimate where that fails | Second way and a message in 1.6.41, after a phone reported wrong values; needs a device check |
 | 9 | `farm` cannot see whether a crop is ripe | Needs a verified block-state read | Blocked: device analysis |
 | 10 | `build` ignores the direction of stairs, doors and logs | Needs a verified block-state read | Blocked: device analysis |
 | 11 | `Bot.cpp` holds about 4000 lines of state machine | Move one task at a time into tested headers | Ongoing |

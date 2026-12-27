@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.40-dev**.
+This document describes the experimental development branch through **1.6.41-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,24 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.41-dev health that is read, or at least not made up
+
+Report from a phone: with full hearts the bot kept saying `Badly hurt`. The lookup by name in
+the player's list of attributes has never been confirmed on a device. Where it fails the bot goes
+by an estimate from the movement of the body, and there every jump of the player's own thumb
+counted as a blow of five points. Fifteen seconds of jumping before `!goto` rebuilt the report.
+
+| Fault | Correction | Test |
+|---|---|---|
+| A jump, or a step onto snow, counted as a blow | A blow needs a monster near that could have dealt it, and the lift of a jump never counts | `jumping_is_no_wound`, `blows_count_without_the_health` |
+| While hungry the estimate never went down | It fades within 20 seconds a point | same |
+| Only one way to the real health | The attribute is also searched for by name among the fixed objects of the game library, and the game itself is asked for its value | `attribute_walk` unit test |
+| Nothing told which of the two it was | One message after the start, and the details in `!status;` | none |
+
+Device check: start a world and read the message about the health. `Health is read from the
+game` must show the same number as the hearts. If it says that the health cannot be read, the
+text in brackets tells how far the search came.
 
 ## 1.6.40-dev food, rest and one stop for all iron
 

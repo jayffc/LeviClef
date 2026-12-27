@@ -1151,6 +1151,20 @@ SCENARIO(wakes_up_after_a_death_in_the_hole) { // It went on resting where it wa
     g.health = 0; g.step(); CHECK(g.deaths == 1); g.spawn(Skeleton, {-6.5, 64, 6.5}, 20);
     CHECK(g.run(300, [&] { return g.count("stone_pickaxe") >= 1 || g.deaths > 2; })); CHECK(g.deaths <= 2);
 }
+static void hills(Game& g) { // Up and down in steps of one block.
+    for (int x = 4; x < 200; ++x) { const int top = 63 + (x / 3 % 12 < 6 ? x / 3 % 12 : 12 - x / 3 % 12); g.fill({x, 60, -6}, {x, top, 6}, "stone"); }
+}
+SCENARIO(jumping_is_no_wound) { // Where the health cannot be read, no monster far and wide: neither its own jumps nor the player's.
+    g.healthKnown = false; g.inputLag = 3; g.hitch = 7; hills(g); g.give("cooked_beef", 8); g.give("stone_pickaxe"); g.give("cobblestone", 8);
+    g.thumb = true; g.run(15, [] { return false; }); g.thumb = false; g.run(2, [] { return false; });
+    g.command("goto 190 64 0"); CHECK(g.run(200, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    CHECK(g.feet().x >= 188); CHECK(!g.said("adly hurt")); CHECK(!g.said("Digging in")); unharmed(g);
+}
+SCENARIO(blows_count_without_the_health) { // Somebody is there to deal them.
+    g.healthKnown = false; g.give("cooked_beef", 8); g.spawn(Zombie, {7.5, 64, .5}, 20);
+    CHECK(g.run(6, [&] { return g.health < 18; })); g.run(.3, [] { return false; }); g.command("status"); g.step();
+    CHECK(!g.said("about 20 by estimate"));
+}
 SCENARIO(closes_the_hole_before_it_eats) { // It ate first, and dug on with the food in its hand: stone gives no lid that way.
     g.fill({-10, 55, -10}, {60, 63, 10}, "stone");
     g.give("stone_pickaxe"); g.give("cooked_beef", 6); g.health = 9; g.hunger = 11; g.saturation = 0;

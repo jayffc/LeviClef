@@ -97,6 +97,8 @@ public:
     int selected = 0, hunger = 20;
     bool spawnersSeeEyes=true;   // the 16 blocks of a spawner: to the player's eyes, or to their feet
     double blazeWalk=.0518,blazeDrift=.0045; // what a blaze gains per tick on the floor and in the air
+    bool thumb = false;                          // the player holds the jump button
+    int hitch = 0;                               // every so many ticks the mod misses one
     bool healthKnown = true;                      // whether the mod can read it
     double health = 20, exhaustion = 0, saturation = 5;
     Screen screen = Screen::None;

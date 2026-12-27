@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.40-dev**.
+This guide describes the experimental development branch through **1.6.41-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -515,6 +515,11 @@ near that place alone for three minutes. For a minute after a fight it eats earl
 to heal.
 **A skeleton can kill it as long as it has no armor**, so keep an eye on the health bar
 during the first half hour.
+
+Since 1.6.41-dev it says once after the start whether it can read the health: `Health is read
+from the game: 20 of 20`, or `Health cannot be read here (...)` after a minute. In the second case it goes by
+an estimate, counts a blow only with a monster near, and does not notice when you die.
+Please pass on the text in brackets then.
 
 Since 1.6.34-dev the bot looks up its health in the game's list of attributes. `!status;`
 shows the number. If it says `not readable here`, the bot goes by an estimate: it

@@ -313,7 +313,7 @@ void Game::stepPlayer() {
     const auto flag=[&](sdk::MoveInputFlag f){return sdk::testFlag(input.mRawInputState,f);};
     const bool open=screen==Screen::None;
     double side=open?input.mMove.x:0, ahead=open?input.mMove.y:0;
-    const bool jump=open&&flag(sdk::MoveInputFlag::JumpDown), sneak=open&&flag(sdk::MoveInputFlag::SneakDown);
+    const bool jump=open&&(thumb||flag(sdk::MoveInputFlag::JumpDown)), sneak=open&&flag(sdk::MoveInputFlag::SneakDown);
     const bool wantsSprint=flag(sdk::MoveInputFlag::SprintDown)&&ahead>.8&&!sneak&&hunger>6;
     input={}; // The game samples its own controls again before the next tick.
     if (sneak) {side*=.3;ahead*=.3;}
@@ -927,7 +927,7 @@ void Game::command(const std::string& text) {
 void Game::step() {
     ++tick; clockReads=0;
     const double began=cpuMs()-generating;
-    bot::Bot::get().onTick(&player);
+    if (!hitch||tick%hitch) bot::Bot::get().onTick(&player);
     if (const double spent=cpuMs()-generating-began; spent>slowest) {
         slowest=spent;
         if (verbose&&spent>8) std::cout<<"  "<<tick/20.<<"s this tick took "<<spent<<" ms\n";
@@ -981,6 +981,7 @@ namespace levibatone::core {
 GameActions actions;
 std::uintptr_t supportedMinecraftBase() { return 1; }
 std::optional<int> hunger(sdk::Player*) { return game->hunger; }
+std::string healthSource() { return "simulated"; }
 std::optional<float> health(sdk::Player*) { return game->healthKnown ? std::optional<float>(float(game->health)) : std::nullopt; }
 void diagnosticEvent(std::string_view, std::string_view message, std::uint64_t, std::uint64_t) noexcept {
     if (!game) return;

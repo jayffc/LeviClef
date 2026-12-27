@@ -938,7 +938,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
             const auto health = core::health(mV13CommandPlayer);
             const auto food = core::hunger(mV13CommandPlayer);
             feedback.push_back((health ? "health: " + std::to_string(int(std::ceil(*health))) :
-                                         "health: not readable here, about " + std::to_string(20 - mHurt) + " by estimate") +
+                                         "health: not readable here ("+core::healthSource()+"), about " + std::to_string(20 - mHurt) + " by estimate") +
                                (food ? ", food: " + std::to_string(*food) : ", food: not readable here"));
         }
         if (mGoal) {
@@ -3501,7 +3501,7 @@ bool Bot::tickRest(sdk::Player* player){
         if(mTicks%20||mRestPause>0||mStruck>0||healthLost(player)<10||mV21Combat||mDirectBreakTarget||mV21Place||mFort||mFlight||!mV13Live||!mInventoryRequired.empty()||
            (mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!player->dimension()||player->dimension()->id()!=0||
            inDeepWater(player)||!threats(player).empty()||!canHeal(player))return false;
-        mRest=800;log("Badly hurt; resting first");
+        mRest=800;log(core::health(player)?"Badly hurt, "+std::to_string(20-healthLost(player))+" of 20 left; resting first":"Seems badly hurt by estimate, as the health cannot be read; resting first");
     }
     if(mStruck>50){mRest=0;mRestPause=200;}
     else if(--mRest%10==0&&(healthLost(player)<=4||!threats(player).empty()))mRest=mRestMore=0;
@@ -3829,8 +3829,10 @@ void Bot::trackWounds(sdk::Player* player){
     if(!player)return;
     if(const auto health=core::health(player)){
         if(*health<=mHealthSeen-.75f)mStruck=60; // Through armor an arrow takes little more than one.
-        mHealthSeen=*health;return;
+        if(mHealthTold!=1){mHealthTold=1;log("Health is read from the game: "+std::to_string(int(std::ceil(*health)))+" of 20");}
+        mHealthSeen=*health;mHurt=std::clamp(int(std::ceil(20.f-*health)),0,20);return; // To go on from, should the reading fail for once.
     }
+    if(!mHealthTold&&++mHealthWait>1200){mHealthTold=-1;log("Health cannot be read here ("+core::healthSource()+"); going by an estimate");}
     const auto at=player->position();
     if(!usablePlayerPosition(at)||!player->dimension()||!World::get().refresh(player->dimension()->blockSource()))return;
     mSinceJump=jumped?0:mSinceJump+1;mSinceWalk=walked?0:mSinceWalk+1;++mSinceWound;
@@ -3844,11 +3846,23 @@ void Bot::trackWounds(sdk::Player* player){
         for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)if((x||z)&&combat::standable(World::get(),{feet.x+x,feet.y+1,feet.z+z}))return true;
         return false;
     };
+    // The player jumps by hand, too, and there is snow to step on: a lift is a blow only with somebody there to deal it.
+    const auto culprit=[&]{
+        const auto isPlayer=sdk::actorIsPlayer();if(!isPlayer||!sdk::nearbyAvailable())return false;
+        const auto near=[&](int type,float reach){
+            const sdk::NearbyActors actors(player,{reach,reach,reach},type);
+            if(!actors.begin||actors.end<actors.begin||actors.end-actors.begin>128)return false;
+            for(auto it=actors.begin;it!=actors.end;++it)if(it->mActor&&it->mActor!=player&&!isPlayer(it->mActor))return true;
+            return false;
+        };
+        return near(combat::kMonsters,5.f)||near(combat::kSkeletons,20.f)||near(combat::kBlaze,22.f)||near(dragon::kDragon,20.f)||
+            std::any_of(combat::kPeaceful.begin(),combat::kPeaceful.end(),[&](int type){return near(type,4.f);});
+    };
     if(std::abs(rise)<4.f){
         // A blow lifts the body, jump or no jump, and throws it aside faster than any step of its own changes.
         // Against a wall it only lifts it: then it counts where nothing else could have.
         const bool thrown=std::hypot(dx,dz)>.2f&&std::hypot(dx-mWoundStepX,dz-mWoundStepZ)>.26f&&rise-mWoundRise>.2f;
-        const bool struck=rise>.15f&&rise<.47f&&mSinceWound>9&&!inDeepWater(player)&&(thrown||(mWoundRise<.02f&&mSinceJump>4&&!autoJump()));
+        const bool struck=rise>.15f&&rise<.47f&&mSinceWound>9&&!inDeepWater(player)&&(thrown||(mWoundRise<.02f&&mSinceJump>4&&std::abs(rise-.42f)>.004f&&!autoJump()))&&culprit();
         if(struck)wound(protectedWell?3:5);
         if(rise>=0.f){ // Landed, if it was falling.
             if(const float fell=mWoundPeak-mWoundAt.y;!struck&&mWoundRise<-.3f&&fell>3.6f&&!inDeepWater(player))wound(int(fell-3.f));
@@ -3858,8 +3872,8 @@ void Bot::trackWounds(sdk::Player* player){
     mWoundRise=rise;mWoundStepX=dx;mWoundStepZ=dz;mWoundAt=at;
     if(terrain14::burning(World::get(),standingBlock(player))&&mSinceWound>9)wound(1);
     if(mHurt>0&&++mHurtTicks>=80){ // It heals by one every four seconds, unless too hungry.
-        mHurtTicks=0;const auto food=core::hunger(player);
-        if(!food||*food>=18)--mHurt;
+        const auto food=core::hunger(player);
+        if(!food||*food>=18||mHurtTicks>=400){mHurtTicks=0;--mHurt;} // An estimate does not stand for ever.
     }
 }
 int Bot::healthLost(sdk::Player* player)const{

@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstring>
 #include <link.h>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -59,21 +61,71 @@ std::optional<int> hunger(sdk::Player *player) {
     return static_cast<int>(value);
 }
 
-// The address of the health attribute is not known for this build, so it is
-// found by its name among the player's attributes, next to the hunger.
+namespace {
+struct Library { std::vector<AttributeSearch::Range> writable; AttributeSearch::Range whole; };
+const Library &library() {
+    static const Library found = [] {
+        struct Search { std::uintptr_t base; Library result; } search{supportedMinecraftBase(), {}};
+        if (search.base) dl_iterate_phdr([](dl_phdr_info *info, size_t, void *out) {
+            auto &s = *static_cast<Search*>(out);
+            if (info->dlpi_addr != s.base) return 0;
+            for (int i=0; i<info->dlpi_phnum; ++i) {
+                const auto &p = info->dlpi_phdr[i];
+                if (p.p_type != PT_LOAD) continue;
+                const std::uintptr_t from = (s.base+p.p_vaddr+7)/8*8, to = s.base+p.p_vaddr+p.p_memsz;
+                if (!s.result.whole.to || from < s.result.whole.from) s.result.whole.from = from;
+                if (to > s.result.whole.to) s.result.whole.to = to;
+                if (p.p_flags & PF_W) s.result.writable.push_back({from,to});
+            }
+            return 1;
+        }, &search);
+        return search.result;
+    }();
+    return found;
+}
+AttributeSearch healthSearch;
+std::uintptr_t healthAttribute = 0; // once the game has answered for it
+const char *healthWay = nullptr;
+int healthRefused = 0;
+bool plausible(float value) { return std::isfinite(value) && value>=0 && value<=1024; }
+}
+
+// The address of the health attribute is not known for this build. It is found
+// by its name: among the player's attributes, next to the hunger, or else among
+// the fixed objects of the library, for which the game itself is then asked.
 std::optional<float> health(sdk::Player *player) {
     static const sdk::Player *failed = nullptr;
     static int retry = 0;
     const auto base = supportedMinecraftBase();
-    if (!base || !player || (player==failed && --retry>0)) return {};
-    if (const auto attr = hungerInstance(base,player)) {
-        const auto found = findAttribute(peek,reinterpret_cast<std::uintptr_t>(attr),base+kHunger,"minecraft:player.hunger","minecraft:health");
-        if (found) {
-            const float value = currentValue(base,reinterpret_cast<const void*>(*found));
-            if (std::isfinite(value) && value>=0 && value<=1024) return value;
+    if (!base || !player) return {};
+    const auto known = hungerInstance(base,player);
+    if (!known) return {};
+    const auto knownAt = reinterpret_cast<std::uintptr_t>(known);
+    const auto ask = [&](std::uintptr_t attribute) -> std::optional<float> {
+        using Lookup = const void *(*)(sdk::Player*, const void*);
+        const auto instance = reinterpret_cast<Lookup>(base+kFindAttribute)(player,reinterpret_cast<const void*>(attribute));
+        if (!AttributeSearch::belongs(peek,reinterpret_cast<std::uintptr_t>(instance),attribute,knownAt,base+kHunger,library().whole)) return {};
+        const float value = currentValue(base,instance);
+        return plausible(value) ? std::optional(value) : std::nullopt;
+    };
+    if (healthAttribute) return ask(healthAttribute);
+    if (player!=failed || --retry<=0) {
+        if (const auto found = findAttribute(peek,knownAt,base+kHunger,"minecraft:player.hunger","minecraft:health"))
+            if (const float value = currentValue(base,reinterpret_cast<const void*>(*found)); plausible(value)) { healthWay = "list"; return value; }
+        failed = player; retry = 200; healthRefused = 0;
+        for (const auto attribute : healthSearch.found()) {
+            if (const auto value = ask(attribute)) { healthAttribute = attribute; healthWay = "name"; return value; }
+            ++healthRefused;
         }
     }
-    failed = player; retry = 200;
+    if (!healthSearch.done() && healthSearch.step(peek,base+kHunger,"minecraft:player.hunger","minecraft:health",library().writable)) retry = 0;
+    healthWay = nullptr;
     return {};
+}
+
+std::string healthSource() {
+    if (!supportedMinecraftBase()) return "other game build";
+    if (healthWay) return healthWay;
+    return healthSearch.state()+", refused "+std::to_string(healthRefused);
 }
 }

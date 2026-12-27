@@ -558,6 +558,7 @@ private:
     bool holdInFight(int slot);
     // The health lost, as far as that can be told from the fireballs that came close.
     int mHurt=0,mHurtTicks=0;            // estimate of the health lost, for when it cannot be read
+    int mHealthTold=0,mHealthWait=0;     // 1: said that it can be read, -1: that it cannot
     int mSinceJump=0,mSinceWalk=0,mSinceWound=0;float mWoundRise=0,mWoundPeak=0;
     sdk::Vec3 mWoundAt{};float mWoundStepX=0,mWoundStepZ=0; // where the body was, and its last step
     void trackWounds(sdk::Player*);

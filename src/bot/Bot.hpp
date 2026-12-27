@@ -34,6 +34,7 @@
 #include "BuildApproach.hpp"
 #include "Tower.hpp"
 #include "BlockScan.hpp"
+#include "OreMap.hpp"
 #include "Bunker.hpp"
 #include "Trail.hpp"
 #include "Combat.hpp"
@@ -95,6 +96,16 @@ private:
 
 
     void tickImpl(sdk::Player *player);
+    int oreRadius() const;
+    std::optional<std::vector<BlockPos>> knownOres(const BlockPos &feet);
+    bool mineInReach(sdk::Player *player);
+    std::vector<Pathfinder::Shun> wideBerth(sdk::Player *player) const;
+    void keepAway(sdk::Player *player);
+    std::vector<Pathfinder::Shun> mBerth; int mBerthTicks=0; // monsters the present route goes around
+    void carryOn(sdk::Player *player);
+    bool digAhead(sdk::Player *player, const Path &path);
+    void tickDirectBreak(sdk::Player *player);
+    static std::shared_ptr<const Path> unobstructed(std::shared_ptr<const Path> path);
     void requestPath(sdk::Player *player);
     bool nextExploreDirection();
     RoutePlanner mRoutePlanner;
@@ -124,6 +135,9 @@ private:
     std::vector<BlockPos> mV16Visited;
     std::optional<BlockPos> mV16AvoidStart,mV16AvoidDest;
     bool mV16InventoryAuto=true;
+    OreMap mOres;
+    bool mDugAhead=false; int mDigAheadPause=0; float mTickMoved=0,mTickStepX=0,mTickStepZ=0;
+    int mOutOfSight=0; std::optional<BlockPos> mOutOfSightOf; // looked for again from another place
     bool mV14RouteDig=false,mLooseAbove=false;
     int mV14RouteBlocks=0;BlockPos mV14RouteFrom{};
     struct RouteEdit { BlockPos at; int times; };
@@ -490,7 +504,8 @@ private:
     bool mV21Combat=false;
     int mV21CombatPoll=0;
     struct Fight {
-        int ticks=0,wait=0,swings=0,quiet=0,apart=0,lost=0; bool pressed=false;
+        int ticks=0,wait=0,swings=0,quiet=0,apart=0,lost=0,cover=0; bool pressed=false;
+        bool passing=false;                                   // began on the way somewhere
         std::optional<sdk::Vec3> last; int chase=0;            // where it was seen last
         std::optional<combat::Way> way; int wayAge=0; BlockPos wayFrom{};  // the way there
         bool covering=false;                                  // placing a block against an archer

@@ -24,7 +24,8 @@ struct DigTools {
 // Goal types matching Baritone's GoalBlock / GoalXZ / GoalNear.
 struct Goal {
     enum class Type { Block, XZ, Near, NearXZ, Land /* the nearest cell that is not deep water */, Any /* of `cells` */,
-                      Away /* at least `radius` from there, whatever the height */ };
+                      Away /* at least `radius` from there, whatever the height */,
+                      AnyNear /* within `radius` of one of `cells` */ };
 
     Type type = Type::Block;
     int x = 0;
@@ -34,6 +35,9 @@ struct Goal {
     std::vector<BlockPos> cells; // Any: all of them within `radius` of x, y, z
 
     static Goal any(const BlockPos &around, std::vector<BlockPos> cells);
+    // Whichever of these is reached first; and which one that is from some place.
+    static Goal anyNear(std::vector<BlockPos> cells);
+    BlockPos closest(const BlockPos &pos) const;
     bool isInGoal(const BlockPos &pos) const;
     double heuristic(const BlockPos &pos) const;
 };

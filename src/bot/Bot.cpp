@@ -247,6 +247,7 @@ void Bot::stop() {
 }
 
 void Bot::onWorldLeft() {
+    mOres.clear();
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
@@ -1035,9 +1036,9 @@ bool Bot::beginV16Explore(sdk::Player* player){
     Goal g;g.type=Goal::Type::XZ;g.x=feet.x+dir[0]*distance;g.z=feet.z+dir[1]*distance;
     const auto depth=player->dimension()&&player->dimension()->id()==0?oreDepth(v12::normalize(mMineTarget)):std::nullopt;
     // A staircase towards deeper terrain, not a vertical shaft. The V14 planner checks every edge.
-    if(Settings::get().getBool("v14Dig",true) && depth && feet.y>*depth && attempt%3!=2){
-        g.type=Goal::Type::Block;g.y=std::max(*depth,feet.y-8);
-        g.x=feet.x+dir[0]*8;g.z=feet.z+dir[1]*8;
+    if(Settings::get().getBool("v14Dig",true) && depth && feet.y>*depth+2 && attempt%4!=3){
+        g.type=Goal::Type::Near;g.radius=2;g.y=std::max(*depth,feet.y-24);
+        g.x=feet.x+dir[0]*12;g.z=feet.z+dir[1]*12;
     }
     if(g.x < -30000000 || g.x > 30000000 || g.z < -30000000 || g.z > 30000000)return false;
     mV16Visited.push_back({g.x,g.type==Goal::Type::XZ?feet.y:g.y,g.z});
@@ -1065,6 +1066,10 @@ void Bot::rememberV36Station(const BlockPos& position,const std::string& item){
     if(found==mV36Stations.end())mV36Stations.emplace_back(position,item);
 }
 void Bot::retryV16Route(sdk::Player* player, const std::string& reason, std::optional<Executor::BlockedEdge> blocked){
+    if(mV14RouteDig&&std::exchange(mDugAhead,false)){ // From closer by it may go better.
+        core::attack::release();mV14RouteDig=false;mDirectBreakTarget.reset();mV12Selected=false;mV11Primed=false;mV11HeldTicks=0;
+        mDigAheadPause=200;log("Not from here: "+reason);return;
+    }
     core::attack::releaseSlot();core::attack::release();mExecutor.reset(player);mRoutePlanner.clear();
     mV14RouteDig=false;mDirectBreakTarget.reset();mV12Selected=false;mV12ToolDelay=0;
     mV11Primed=false;mV11HeldTicks=0;
@@ -1128,6 +1133,15 @@ bool Bot::nextExploreDirection(){
     if(++mExploreFailures>=8)return false;
     log("Explore: direction unreachable, trying another");return true;
 }
+// The whole stretch before something has to be dug or placed; the executor rechecks every edge.
+std::shared_ptr<const Path> Bot::unobstructed(std::shared_ptr<const Path> path){
+    std::size_t count=1;
+    while(count<path->edges.size()&&(count<64||path->edges[count-1].water==PathEdge::Water::Swim)){const auto& next=path->edges[count];
+        if(!next.toBreak.empty()||!next.toPlace.empty())break;
+        ++count;
+    }
+    return count<path->size()?path->prefix(count):path;
+}
 void Bot::requestPath(sdk::Player *player) {
     if (!player || !mGoal || mComputing.load()) return;
     // No route begins with the feet over the edge: back to the middle of the block first, crouching.
@@ -1138,6 +1152,12 @@ void Bot::requestPath(sdk::Player *player) {
     if(mV16PathDelay>0){--mV16PathDelay;return;}
     const BlockPos start = routeBlock(player);
     const auto swimming = swimPolicy();
+    const auto settle = [&](const BlockPos& from) { // One out of several places.
+        const auto ore = mGoal->closest(from);
+        mGoal = Goal{Goal::Type::Near, ore.x, ore.y, ore.z, 1, {}};
+        mRoutePlanner.narrow(*mGoal);
+    };
+    if (mGoal->type == Goal::Type::AnyNear && mGoal->isInGoal(start)) settle(start);
     if (mGoal->isInGoal(start) && (swimming == Pathfinder::Swim::Float || !swim::floats(World::get(), start))) {
         onPathFinished(player);
         return;
@@ -1190,6 +1210,7 @@ void Bot::requestPath(sdk::Player *player) {
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;budget.shun=nests(player);for(const auto& d:mDangers)budget.shun.push_back({d.at,5});
+    budget.shun.insert(budget.shun.end(),mBerth.begin(),mBerth.end());
     if(mV20Wait&&mV20Wait->item=="end_portal")budget.shun.insert(budget.shun.end(),mRoomDangers.begin(),mRoomDangers.end());
     if((player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
     if(mHuntTravelling&&mV20Wait&&mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room){budget.greed=3;budget.maxNodes=std::min(budget.maxNodes,12000);}
@@ -1200,6 +1221,11 @@ void Bot::requestPath(sdk::Player *player) {
         return;
     }
     auto path=std::move(route.path);
+    if(mGoal->type==Goal::Type::AnyNear&&path&&!path->edges.empty()){
+        const auto several=mGoal->cells.size();
+        settle(path->edges.back().dest);
+        log("Best of "+std::to_string(several)+": "+std::to_string(mGoal->x)+" "+std::to_string(mGoal->y)+" "+std::to_string(mGoal->z));
+    }
     if(mPickup&&(!path||!path->complete||path->cost>Pickup::kMaxRoute)){loseDrop(player,"no short way to it");return;}
     // The first stretch of a long way is good enough; a search that gave up is not.
     if(mHuntTravelling&&mHunt.leg!=Hunt::Leg::Search&&(!path||(!path->complete&&route.nodes>=budget.maxNodes)||path->cost>1200)&&
@@ -1218,7 +1244,8 @@ void Bot::requestPath(sdk::Player *player) {
             retryV16Route(player,"no way through from here");return;
         }
         if (mMode == Mode::Mine || mMode == Mode::GotoBlock || mMode == Mode::Farm) {
-            mBlacklist.push_back({mGoal->x,mGoal->y,mGoal->z});
+            if(mGoal->type==Goal::Type::AnyNear)mBlacklist.insert(mBlacklist.end(),mGoal->cells.begin(),mGoal->cells.end());
+            else mBlacklist.push_back({mGoal->x,mGoal->y,mGoal->z});
             mGoal.reset(); mMineScanCooldown = 10;
             if (++mRouteFailures >= 8) {
                 if(!beginV16Explore(player)){log("V3: too many unreachable targets");stop();}
@@ -1255,13 +1282,8 @@ void Bot::requestPath(sdk::Player *player) {
             }
             retryV16Route(player,"V21 bridge support not reachable");return;
         }
-        std::size_t count=1;
-        // Walk the whole unobstructed stretch; the executor rechecks every edge.
-        while(count<path->edges.size()&&(count<16||path->edges[count-1].water==PathEdge::Water::Swim)){const auto& next=path->edges[count];
-            if(!next.toBreak.empty()||!next.toPlace.empty())break;
-            ++count;
-        }
-        if (count < path->size()) path = path->prefix(count);
+        if (digAhead(player, *path)) return;
+        path = unobstructed(path);
     }
     mV14EdgeDest = path->edges.back().dest;
     mExecutor.setPath(path);
@@ -1269,8 +1291,22 @@ void Bot::requestPath(sdk::Player *player) {
         std::to_string(route.nodes) + " nodes");
 }
 
+int Bot::oreRadius() const { return std::clamp(Settings::get().getInt("mineScanRadius",24),4,32); }
+std::optional<std::vector<BlockPos>> Bot::knownOres(const BlockPos& feet) {
+    return mOres.choose(World::get(), feet, mMineTarget, Settings::get().getBool("v14Dig",true), [&](const BlockPos& p) { return blacklisted(p); });
+}
 void Bot::requestScan(const BlockPos &feet) {
     // Called only by the game tick. Never retain game-owned block pointers.
+    if (mMode == Mode::Mine && OreMap::keeps(mMineTarget)) {
+        mOres.look(World::get(), feet, oreRadius(), 4);
+        auto found = knownOres(feet);
+        if (!found) return;
+        ScanResult result;
+        result.valid = result.exhausted = true; result.radius = oreRadius();
+        result.checked = static_cast<int>(mOres.known()); result.hiddenMatches = mOres.hidden(); result.matches = std::move(*found);
+        std::lock_guard lock(mScanMutex); mPendingScan = std::move(result);
+        return;
+    }
     const auto generation = mGeneration.load();
     if (!mScanState || mScanState->generation != generation ||
         mScanState->target != mMineTarget || mScanState->mode != mMode ||
@@ -1329,6 +1365,7 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
     }
     if (mMode == Mode::Mine && player) {
         for (const auto &candidate : pending->matches) {
+            if (distSq(candidate, feet) > 49) continue;
             if (!safeV26Mine(player,candidate)||!directBreakInReach(player, candidate)) continue;
             Goal goal;
             goal.type = Goal::Type::Near;
@@ -1344,6 +1381,11 @@ void Bot::adoptPendingScan(const BlockPos &feet, sdk::Player *player) {
     const auto &p = pending->matches.front();
     log("V3 found " + std::to_string(pending->matches.size()) + " at " +
         std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z));
+    if (mMode == Mode::Mine && pending->matches.size() > 1 && OreMap::keeps(mMineTarget)) {
+        mGoal = Goal::anyNear(pending->matches); // The route decides which one is the quickest.
+        mExecutor.reset();
+        return;
+    }
     pickScanGoal(pending->matches, feet);
 }
 
@@ -1924,7 +1966,7 @@ bool Bot::beginTerrain14(sdk::Player* player,const BlockPos& p){
     if(const auto feet=standingBlock(player);loose&&p.x==feet.x&&p.z==feet.z&&p.y>feet.y)return false; // On the own head.
     if(const auto here=standingBlock(player);!mV14RouteBlocks||distSq(here,mV14RouteFrom)>32*32){mV14RouteFrom=here;mV14RouteBlocks=0;} // Digging on is fine, digging around in one place is not.
     if(mV14RouteBlocks>=256){log("V14 dig budget reached");return false;}
-    mExecutor.reset(player);beginDirectBreak(p);mV14RouteDig=true;mLooseAbove=loose;
+    mExecutor.reset(player);beginDirectBreak(p);mV14RouteDig=true;mLooseAbove=loose;mDugAhead=false;
     log("V14 clearing "+std::string(terrain14::name(World::get(),p))+" at "+std::to_string(p.x)+" "+std::to_string(p.y)+" "+std::to_string(p.z));return true;
 }
 // The tool a break needs. Clearing a way does not need the drop, so without the
@@ -2649,7 +2691,7 @@ bool Bot::tickV21Craft(sdk::Player* player){
             const auto reason="native craft unconfirmed: item="+step.item+" before="+std::to_string(mV21CraftBefore)+" after="+std::to_string(count)+" free_slot="+std::to_string(v13::hotbarRoom(mV13Inventory)||v13::inventoryRoom(mV13Inventory));
             return fail(reason.c_str());
         }
-        log("V25 craft verified: "+step.item+" +"+std::to_string(count-mV21CraftBefore));mV23CraftNativeWait=0;phase(0);return count<mV20Expected;}
+        log("V25 craft verified: "+step.item+" +"+std::to_string(count-mV21CraftBefore));mV23CraftNativeWait=0;phase(0);mV20Poll=19;return count<mV20Expected;}
     return fail("unknown UI state");
 }
 Pathfinder::Swim Bot::swimPolicy() const {
@@ -2789,6 +2831,34 @@ std::vector<combat::Threat> Bot::threats(sdk::Player* player){
     std::sort(found.begin(),found.end(),[](const auto& a,const auto& b){return a.range<b.range;});
     return found;
 }
+// Monsters to walk around, with the room they need: creepers above all.
+std::vector<Pathfinder::Shun> Bot::wideBerth(sdk::Player* player)const{
+    std::vector<Pathfinder::Shun> found;
+    if(!player||!Settings::get().getBool("v21Combat",true)||!sdk::nearbyAvailable()||!player->dimension()||player->dimension()->id()!=0)return found;
+    std::vector<void*> known;
+    const auto add=[&](int type,int radius,int wall){
+        const sdk::NearbyActors actors(player,{20.f,8.f,20.f},type);
+        if(!actors.begin||actors.end<actors.begin||actors.end-actors.begin>128)return;
+        for(auto it=actors.begin;it!=actors.end;++it){
+            if(!it->mActor||it->mActor==player||std::find(known.begin(),known.end(),it->mActor)!=known.end())continue;
+            known.push_back(it->mActor);
+            if(const auto at=static_cast<sdk::Actor*>(it->mActor)->position();radius&&found.size()<8&&usablePlayerPosition(at))found.push_back({feetBlock(at),radius,wall});
+        }
+    };
+    for(const int type:combat::kPeaceful)add(type,0,0);
+    add(combat::kCreeper,6,30);add(combat::kMonsters,4,10);
+    return found;
+}
+// Plans anew once one of them comes near the way ahead.
+void Bot::keepAway(sdk::Player* player){
+    if(mBerthTicks>0&&!--mBerthTicks)mBerth.clear();
+    if(mTicks%5||mBerthTicks>540||!mExecutor.hasPath()||mPickup||mExecutor.swimming())return;
+    auto around=wideBerth(player);
+    if(std::none_of(around.begin(),around.end(),[&](const auto& s){return mExecutor.passes(s.at,s.radius-1.5f,14);}))return;
+    mBerth=std::move(around);mBerthTicks=600;
+    mRoutePlanner.clear();mExecutor.reset();mV14EdgeDest.reset();
+    log("Monster on the way; walking around it");
+}
 // The next step towards a monster; searched again now and then as both move.
 std::optional<combat::Way> Bot::fightWay(sdk::Player* player,const sdk::Vec3& target){
     const auto here=standingBlock(player);
@@ -2828,7 +2898,7 @@ bool Bot::tickCreeper(sdk::Player* player,const std::vector<combat::Threat>& see
     const combat::Threat* lit=nullptr;
     for(const auto& t:seen)if(t.creeper&&(!lit||apart(t)<apart(*lit)))lit=&t;
     if(!lit||apart(*lit)>combat::kSafe){mFuse=0;mFleeing=false;return false;}
-    if(mFuse>0||apart(*lit)<combat::kLit)++mFuse;
+    if(mFuse>0||apart(*lit)<combat::kLit+.4f)++mFuse; // It may have been closer a moment ago.
     if(!mFleeing&&mFuse<combat::kFuse)return false;
     const auto here=standingBlock(player);
     if(!mFleeing||++mFight.wayAge>6||here!=mFight.wayFrom){
@@ -3615,7 +3685,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
         }
         mV21CombatPoll=-pause;return false;
     };
-    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos||inDeepWater(player)||
+    if(!Settings::get().getBool("v21Combat",true)||(mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!mV13Live||mV18TorchPos||
        !sdk::nearbyAvailable()||!sdk::actorIsPlayer())return end("V21 defense ended; resuming task");
     // Even while monsters are being ignored, not one that strikes or a creeper about to blow up.
     const bool ignoring=!mV21Combat&&++mV21CombatPoll<4&&mStruck<56;
@@ -3624,6 +3694,10 @@ bool Bot::tickV21Combat(sdk::Player* player){
     auto seen=threats(player);
     std::erase_if(seen,[](const auto& t){return t.blaze&&t.range>combat::kReach+.2f;}); // Hovering out of reach they only win: better to run.
     const auto me=feetPosition(player->position());
+    // Afloat, only what gets within reach is worth a blow; from anything else the player swims away.
+    const bool afloat=inDeepWater(player);
+    if(afloat&&std::none_of(seen.begin(),seen.end(),[](const auto& t){return t.range<=combat::kReach+.2f&&!t.creeper;}))
+        return end("Swimming away; resuming task");
     if(!mV21Combat){
         const bool travelling=!mDirectBreakTarget&&!mBlazes.resting&&(mExecutor.hasPath()||mMode==Mode::Goto||mMode==Mode::Explore||mMode==Mode::Follow||mMode==Mode::GotoBlock);
         const auto ahead=mExecutor.heading();
@@ -3635,16 +3709,17 @@ bool Bot::tickV21Combat(sdk::Player* player){
         int slot=-1;for(const char* kind:{"sword","axe","pickaxe"})if(slot<1)slot=v12::choose(mV12Hotbar,{kind,1});
         mExecutor.reset(player);core::attack::release();mV11Primed=false;mV11HeldTicks=0;
         if(!core::attack::selectSlot(std::max(slot,1)))return false; // Bare hands are better than ignoring it.
-        mFight={};mFight.sword=mFight.held=std::max(slot,1);
+        mFight={};mFight.sword=mFight.held=std::max(slot,1);mFight.passing=travelling;
         for(int i=0;i<9;++i)if(mV12Hotbar[i]=="shield")mFight.shield=i+1;
         mV21Combat=true;mV21CombatAim.resetTarget();mV21CombatPoll=0;mFurnaceLeft=false;mFalseAlarms=0;
         log("V21 nearby monster; defending");return true;
     }
     if(mFight.covering){
         const bool cornered=std::any_of(seen.begin(),seen.end(),[](const auto& t){return !t.shoots&&t.flat<combat::kPersonal;});
-        const int placed=cornered?-1:tickV21Place(player);
+        const bool late=++mFight.cover>30; // Standing there in plain sight for longer costs more than it saves.
+        const int placed=cornered||late?-1:tickV21Place(player);
         if(!placed)return true;
-        if(cornered)resetV21Place();
+        if(cornered||late)resetV21Place();
         mFight.covering=false;mFight.swings=1; // The next fight may start soon.
         return end(placed>0?"Behind cover; resuming task":"No cover here; moving on with the task");
     }
@@ -3656,6 +3731,10 @@ bool Bot::tickV21Combat(sdk::Player* player){
     if(mFight.pressed){core::attack::release();mFight.pressed=false;}
     if(mFight.wait>0)--mFight.wait;
     if(tickCreeper(player,seen))return true;
+    // On the way somewhere, whatever falls behind or only shoots from afar stays there: they are slower.
+    // Not so a creeper that hisses already: it goes on as soon as the player comes back.
+    if(mFight.passing&&mFight.ticks>10&&std::none_of(seen.begin(),seen.end(),[](const auto& t){return t.flat<=(t.creeper?9.f:t.shoots?5.f:3.5f);}))
+        return end("Monster left behind; moving on with the task");
     // The portal room: nothing is worth going near its lava for.
     const bool room=mV20Wait&&mV20Wait->item=="end_portal"&&!mRoomDangers.empty();
     const auto target=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.flat<=7.f||t.shoots;});
@@ -3697,6 +3776,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     }
     // Stay just out of its reach, and go after what keeps its distance.
     const auto here=standingBlock(player);
+    if(afloat){core::attack::keyUp();mExecutor.steer(player,me,true);return true;}
     std::optional<combat::Step> step;
     const bool far=target->range>combat::kReach+.2f; // or in a hole, however near it looks from above
     const bool careful=(player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||mV20Wait->item=="end_portal")); // Lava and long drops all over.
@@ -3719,8 +3799,9 @@ bool Bot::tickV21Combat(sdk::Player* player){
                 if(again)mFight.covered=true;
                 else if(mDangers.size()<8)mDangers.push_back({here,3600}),mFight.danger=here,mFight.archer=target->actor;
                 if(mMode==Mode::Mine&&!mRecoveringPortableStation&&!mPickup){mGoal.reset();mScanState.reset();mPendingScan.reset();}
-                if(takeCover(player,*target))return true;
-                if(mCoverTicks<=1600)if(const auto hide=combat::shelter(World::get(),here,seen);hide&&hide->steps<=6){
+                const bool rush=mFight.passing&&healthLost(player)<10; // Quicker past it than behind a wall, while that is not too risky.
+                if(!rush&&takeCover(player,*target))return true;
+                if(!rush&&mCoverTicks<=1600)if(const auto hide=combat::shelter(World::get(),here,seen);hide&&hide->steps<=6){
                     mCoverTicks+=400;mFight.shelter=hide->end;mFight.quiet=0;log("Hiding from an archer");return true;
                 }
             }
@@ -4130,8 +4211,15 @@ bool Bot::tickNetherPortal(sdk::Player* player){
         if(!mEndEnter){stop();log("Nether portal ignition verified: six portal blocks observed");return true;}
         const auto feet=standingBlock(player);
         const bool inside=feet==frame.at(1,1)||feet==frame.at(2,1);
-        if(!inside)mPortalStepOut=false;
-        else if(!mPortalStepOut){
+        if(!inside&&mPortalStepOut){ // The whole body has to be out of it.
+            const auto me=feetPosition(player->position()),middle=sdk::blockCenter(frame.at(1,1)),out=sdk::blockCenter(feet);
+            const float off=frame.alongX?me.z-middle.z:me.x-middle.x;
+            if(std::abs(off)<.85f&&++mEndTicks<60){
+                const float more=off<0?-.5f:.5f;
+                mExecutor.steer(player,{out.x+(frame.alongX?0:more),out.y,out.z+(frame.alongX?more:0)},false);return true;
+            }
+            mPortalStepOut=false;mEndTicks=0;mExecutor.reset(player);
+        }else if(inside&&!mPortalStepOut){
             mExecutor.reset(player);mEndEntering=true;mEndTicks=0;
             log("Standing inside the verified Nether portal; awaiting dimension change");return true;
         }
@@ -4200,13 +4288,23 @@ bool Bot::tickEndExit(sdk::Player* player){
     if(!core::attack::gameplay()||!dimension)return true; // Never dismiss the credits.
     if(mEndEntering){
         if(++mEndTicks>120)return finish("End exit: Overworld transition was not observed");
+        const auto over=playerFeetBlock(player->position());
+        if(over&&mEndTicks>3&&!mExecutor.hasPath()&&World::get().refresh(dimension->blockSource())&&
+           (observedExitCell(World::get(),*over)||observedExitCell(World::get(),{over->x,over->y-1,over->z})))
+            mExecutor.steer(player,sdk::blockCenter(*over),false); // Not to hang on to the rim.
         return true;
     }
     auto& world=World::get();
     const auto feet=playerFeetBlock(player->position());
     if(!feet||!world.refresh(dimension->blockSource()))return finish("End exit: world unavailable");
     const auto edge=endExitStep(world,*feet);
-    if(!edge)return finish("End exit: verified adjacent entry no longer available");
+    if(!edge){
+        // Still sliding from the way here, perhaps straight into it.
+        const auto inside=[&](int down){return observedExitCell(world,{feet->x,feet->y-down,feet->z});};
+        if(inside(0)||inside(1)){mExecutor.reset(player);mEndEntering=true;mEndTicks=0;log("End exit: inside the portal");return true;}
+        if(mTickMoved>.02f&&++mEndTicks<40){mExecutor.pause(player);return true;}
+        return finish("End exit: verified adjacent entry no longer available");
+    }
     auto path=std::make_shared<Path>();path->start=*feet;path->edges.push_back(*edge);
     mExecutor.setPath(path);mEndEntering=true;mEndTicks=0;
     log("Taking one verified step into the observed End exit");
@@ -6379,6 +6477,221 @@ bool Bot::tickCrystalAim(sdk::Player* player,int dimension){
     return true;
 }
 
+// The block wanted, if it can be broken from here.
+bool Bot::mineInReach(sdk::Player* player){
+    if(mMode!=Mode::Mine||mV16Explore||!mGoal||mGoal->type!=Goal::Type::Near||mDirectBreakTarget||mV16PathDelay>0)return false;
+    const BlockPos target{mGoal->x,mGoal->y,mGoal->z};
+    if(!World::get().isSolid(target)||!safeV26Mine(player,target)||!directBreakInReach(player,target))return false;
+    // It has to be in sight from where the run ends, too.
+    auto rest=eyePosition(player->position());rest.x+=mTickStepX*1.2f;rest.z+=mTickStepZ*1.2f;
+    if(mTickMoved>.1f&&!v19Aim(World::get(),rest,target))return false;
+    mExecutor.reset(player);
+    beginDirectBreak(target);
+    log("V3: direct mining in reach");return true;
+}
+// On with the task in the same tick once something is out of the way.
+void Bot::carryOn(sdk::Player* player){
+    if(mMode==Mode::Build||mMode==Mode::Idle||mPickup||!mGoal||mDirectBreakTarget||mV21Place||mV26LandingWait>0||mV16PathDelay>0||
+       !mInventoryRequired.empty()||mExecutor.hasPath())return;
+    if(!mineInReach(player))requestPath(player);
+    if(mDirectBreakTarget)tickDirectBreak(player);
+    else if(mExecutor.hasPath()&&!mV21Place)mExecutor.tick(player);
+}
+// What the next few moves need out of the way, as far as the arm reaches from here.
+bool Bot::digAhead(sdk::Player* player,const Path& path){
+    if(mDigAheadPause>0)return false;
+    const auto eye=eyePosition(player->position());
+    for(std::size_t i=1;i<path.edges.size()&&i<5;++i){
+        const auto& edge=path.edges[i];
+        if(!edge.toPlace.empty()||edge.water!=PathEdge::Water::None)return false;
+        if(edge.toBreak.empty())continue;
+        for(const auto& p:edge.toBreak){
+            const auto c=sdk::blockCenter(p);
+            if(std::hypot(c.x-eye.x,c.y-eye.y,c.z-eye.z)>4.4f)continue;
+            // Sand and gravel keep coming down: no end of digging from afar.
+            if(terrain14::falling(terrain14::name(World::get(),p))||terrain14::looseAbove(World::get(),p)>0)return false;
+            if(!beginTerrain14(player,p))continue;
+            mDugAhead=true;return true;
+        }
+        return false;
+    }
+    return false;
+}
+// Breaks a block in reach without moving.
+void Bot::tickDirectBreak(sdk::Player* player){
+    const BlockPos target = *mDirectBreakTarget;
+    const World &world = World::get();
+
+    if (mMode == Mode::Farm && !cropAt(target)) { finishCrop(target); return; }
+    if(mRecoveringPortableStation&&!mV14RouteDig&&world.classify(target)!=World::Class::Air&&
+       (terrain14::name(world,target)!=mMineTarget||terrain14::fluidAdjacent(world,target))){
+        failV18Break(player,target,"station no longer safe and intact");return;
+    }
+    if (world.classify(target) == World::Class::Unknown) {
+        failV18Break(player,target,"target block not loaded");return;
+    }
+    if(mV14RouteDig && world.classify(target)==World::Class::Air){
+        core::attack::release();mV14RouteDig=false;++mV14RouteBlocks;mV18Failures=0;
+        mDirectBreakTarget.reset();mRouteFailures=0;mV36BlockedEdges.clear();
+        if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;}
+        const bool loose=std::exchange(mLooseAbove,false); // more of it comes down
+        if(loose)mV16PathDelay=std::max(mV16PathDelay,terrain14::kSettleTicks);
+        log("V14 obstacle cleared; replanning");
+        if(!loose&&!goingInCircles(player,target))carryOn(player);
+        return;
+    }
+    if(mV14RouteDig&&!terrain14::diggable(world,target)){retryV16Route(player,"obstacle unsafe or changed");return;}
+    if(mMode==Mode::Mine&&world.isSolid(target)&&terrain14::fluidAdjacent(world,target)){
+        failV18Break(player,target,"nearby liquid/hazard or unknown block");return;
+    }
+    if (mMode!=Mode::Farm&&!world.isSolid(target)&&!mV14RouteDig) {
+        core::attack::release();
+        if (mMode == Mode::Build) {
+            if(!std::erase(mScaffold,target))++mBuildBroken; // Reevaluate this cell for replacement on the next tick.
+            mSideJob.active=false;
+            if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;}
+            mDirectBreakTarget.reset();
+            return;
+        }
+        if (mMode == Mode::Mine && world.classify(target) != World::Class::Air) {
+            failV18Break(player,target,"target changed before the break was verified");return;
+        }
+        if (mMode != Mode::Mine) {
+            log("V10 target changed, break not verified"); stop(); return;
+        }
+        ++mMinedCount;mLiquidEscapes=0;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mSilentHolds=0;mV14RouteBlocks=0;mV16Visited.clear();
+        const auto now=std::chrono::steady_clock::now();
+        log("V10 block gone; mined=" + std::to_string(mMinedCount)+" after "+
+            std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-mMineClock).count())+"s");
+        mMineClock=now;
+        mDirectBreakTarget.reset(); mGoal.reset(); mMineScanCooldown = 0;
+        mV10Finish = mMineRemaining > 0 && --mMineRemaining == 0;
+        if(!mVeinMined++)mVeinOrigin=target;
+        if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;mV26PendingPickup=target;}
+        else if(auto next=nextInVein(player,target)){
+            Goal goal;goal.type=Goal::Type::Near;goal.x=next->x;goal.y=next->y;goal.z=next->z;goal.radius=1;
+            mGoal=goal;beginDirectBreak(*next);tickDirectBreak(player);
+        }
+        else beginPickup(player,target);
+        return;
+    }
+
+    // V10: do not inject attacks in menus. Await HUD before rotating/holding.
+    if (!core::attack::gameplay()) {
+        core::attack::releaseSlot();core::attack::release(); mV11Primed=false; mV11HeldTicks=0; mV12Selected=false;mV12ToolDelay=0;
+        if (++mV6AimWaitTicks % 40 == 1) log("V10 waiting HUD or launcher input unavailable");
+        if (mV6AimWaitTicks > 400) {log("V10 launcher HUD/input unavailable; stopped");stop();}
+        return;
+    }
+    if(mV12AutoTool){
+        if(mV12Selected&&mV13Live&&mV12ToolDelay==0&&++mToolWatchTicks>=10){
+            mToolWatchTicks=0;
+            const auto req=breakRequirement(target);
+            std::string error;
+            if(req.minimum>0&&!refreshV13(player,error)){
+                core::attack::release();
+                mV11Primed=false;mV11HeldTicks=0;mToolWatchTicks=9;
+                if(++mToolSelectRetries>=3){stop();log("Mining paused: inventory unavailable while verifying the held tool");}
+                return;
+            }
+            if(!v13::suitableHeldTool(mV13Inventory,mActiveToolSlot,req)){
+                core::attack::release();
+                mV11Primed=false;mV11HeldTicks=0;mV12Selected=false;
+                if(++mToolSelectRetries>=3){stop();log("Mining paused: suitable tool not observed in the selected slot");return;}
+            }else mToolSelectRetries=0;
+        }
+        if(!mV12Selected){
+            if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
+            const auto req=breakRequirement(target);const int slot=v12::choose(mV12Hotbar,req);
+            if(req.minimum>0&&slot<0){
+                core::attack::release();mExecutor.pause(player);
+                for(const auto& [id,count]:mV13Inventory.stock){
+                    if(count>0&&v12::tier(id,req.kind)>=req.minimum){
+                        mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;
+                        log("Equipping owned replacement tool: "+id);return;
+                    }
+                }
+                const auto stations=mV36Stations;const int steps=mSupplySession.steps;
+                stop();mV36Stations=stations;
+                if(!mSupplySession.goal.empty()){mSupplySession.progress(steps);log("Tool missing or broken; replanning parent supply goal to replace it");}
+                else log("Mining paused: no suitable owned tool");
+                return;
+            }
+            if(slot>0&&mV13Live&&mV13Inventory.selectedSlot==slot-1){mActiveToolSlot=slot;} // Already in hand.
+            else if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
+                log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;mToolWatchTicks=9;}
+            if(!mPickup&&!mVeinMined&&mV13Live&&!mV13Drop.empty())mPickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
+            mV12Selected=true;
+        }
+        if(mV12ToolDelay>0){--mV12ToolDelay;return;}
+    }
+    const auto eye = eyePosition(player->position());
+    mExecutor.reset(player);
+    if(!safeV26Mine(player,target)){failV18Break(player,target,"unsafe vertical cut");return;}
+    const auto here=standingBlock(player);
+    if(target.x==here.x&&target.z==here.z&&target.y==here.y-1)mV26FloorBreak=true;
+    if(mV19Settle>0&&mTickMoved>.03f){--mV19Settle;return;}
+    const int budget=v18::breakBudget(terrain14::name(world,target));
+    if(++mV18Elapsed>2*budget+220){failV18Break(player,target,"total block timeout");return;}
+    if(!core::actions.applyTurnDelta){stop();log("V19 native turn unavailable");return;}
+    // The launcher's button has to be up for a moment before it goes down: while the camera turns.
+    if(!mV11Primed){
+        if(!core::attack::prime()){stopWithoutInput("the launcher's buttons did not start");return;}
+        mV11Primed=true;mV11Warmup=3;mV11HeldTicks=0;mV11StartSeen=false;
+    }
+    if(mV11Warmup>0)--mV11Warmup;
+    const auto current=player->rotation();
+    auto hit=v19Ray(world,eye,current);
+    const auto part=terrain14::partial(terrain14::name(world,target));
+    const bool underfoot=part&&part->tolerance<.5f&&target.x==here.x&&target.z==here.z;
+    bool misaligned=underfoot&&current.x<80.f; // Straight down every heading will do.
+    if(part&&!underfoot)if(const auto aim=v19Aim(world,eye,target)){
+        const auto error=AimController::error(*aim,current);
+        misaligned=std::abs(error.x)>part->tolerance||(std::abs(error.y)>part->tolerance&&aim->x<80.f);
+    }
+    if(!hit.valid||hit.pos!=target||misaligned){
+        if(mV11HeldTicks>0){core::attack::release();mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();}
+        auto desired=v19Aim(world,eye,target);
+        if(!desired){
+            if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&clearV36Cover(player,target))return;
+            // Carried past the place from which it could be seen, or something moved: back to it by the route.
+            if(mMode==Mode::Mine&&!mV14RouteDig&&!mRecoveringPortableStation&&mGoal){
+                if(mOutOfSightOf!=target){mOutOfSightOf=target;mOutOfSight=0;}
+                if(++mOutOfSight<=2){core::attack::release();mDirectBreakTarget.reset();mGoal->radius=std::max(1,mGoal->radius-1);return;}
+            }
+            failV18Break(player,target,"no visible safe face");return;
+        }
+        if(underfoot)desired=sdk::Vec2{89.5f,current.y};
+        if(++mV19AimTicks>80){failV18Break(player,target,"aim correction timeout");return;}
+        auto step=mV7Aim.tick(current,*desired,0.12f);
+        if(step.state==AimController::State::Failed){mV7Aim=AimController{};if(++mV17AimFailures>2){failV18Break(player,target,"aim retry limit");return;}}
+        else if(step.delta.x||step.delta.y)core::actions.applyTurnDelta(player,step.delta);
+        if(mV19AimTicks%20==1){auto e=AimController::error(*desired,current);log("V19 aim P="+std::to_string(e.x)+" Y="+std::to_string(e.y));}return;
+    }
+    mV19AimTicks=0;
+    // Actual camera ray intersects the requested cube: do not recalibrate or release the hold.
+    if(mV11Warmup>0)return;
+    if(!mV11HeldTicks){
+        mV11StartBaseline=core::actions.v11NativeStarts.load(std::memory_order_relaxed);
+        log("V18 aim locked; hold budget "+std::to_string(budget));
+    }
+    if(!core::attack::press()){stopWithoutInput("the launcher refused the bot's button");return;}
+    ++mV11HeldTicks;
+    if(!mV11StartSeen&&core::actions.v11NativeStarts.load(std::memory_order_relaxed)!=mV11StartBaseline){mV11StartSeen=true;mSilentHolds=0;log("V18 native break observed");}
+    // The game reports a press on a block at once. Wait out a whole hold in silence only
+    // while it is unknown whether it reports at all: it never has, nor was a hold in vain yet.
+    const bool reports=core::actions.v11NativeStarts.load(std::memory_order_relaxed)>0||mSilentHolds>0;
+    if(!mV11StartSeen&&mV11HeldTicks==60)log("Holding the button, but the game does not react yet");
+    if(mV11HeldTicks>=(mV11StartSeen||!reports?budget:std::min(budget,40))){
+        core::attack::release();mV11Primed=false;mV11HeldTicks=0;
+        // Two blocks held twice without a reaction: the next one will not go better.
+        if(!mV11StartSeen&&++mSilentHolds>=4){stopWithoutInput("the game does not receive the bot's button");return;}
+        if(++mV11Retries>=2){failV18Break(player,target,mV11StartSeen?"block unchanged after two full holds":"no reaction to two full holds");return;}
+        mV7Aim.resetTarget();mV12Selected=false;log("V18 full hold ended; retrying once");
+    }
+    return;
+}
+
 void Bot::tickImpl(sdk::Player *player) {
     ++mTicks;
     if(player)core::attack::tickSlot();else {core::attack::releaseSlot();core::attack::release();resetV21Combat();}
@@ -6413,7 +6726,7 @@ void Bot::tickImpl(sdk::Player *player) {
         if(netherportal::hasDimensionChanged(mLastDimensionId,dimension)){
             mExecutor.reset(player); // Never replay an old-world path in the new dimension.
             mLastTickPosition.reset();mDebris.clear();mDebrisWatch=0;mDiscardPlace.reset();
-            mV36Stations.clear();
+            mV36Stations.clear();mOres.clear();mBerth.clear();
             core::attack::release();
             if(!mV20Wait||mV20Wait->action!="portal"||!mEndEntering){
                 const bool resumeSupply=!mSupplySession.goal.empty()&&!mSupplySession.paused;
@@ -6443,6 +6756,7 @@ void Bot::tickImpl(sdk::Player *player) {
     }
     tickDebrisWatch(player);
     if(mHealTicks>0)--mHealTicks;
+    if(mDigAheadPause>0)--mDigAheadPause;
     if(mNoFort>0)--mNoFort;
     trackWounds(player);
     if(player&&tickBuried(player))return;
@@ -6622,12 +6936,15 @@ void Bot::tickImpl(sdk::Player *player) {
                 mDirectBreakTarget.reset();mScanState.reset();mMineScanCooldown = 0;
             }
         }
+        mTickMoved=mLastTickPosition?std::hypot(currentPos.x-mLastTickPosition->x,currentPos.y-mLastTickPosition->y,currentPos.z-mLastTickPosition->z):1.f;
+        mTickStepX=mLastTickPosition?currentPos.x-mLastTickPosition->x:0;mTickStepZ=mLastTickPosition?currentPos.z-mLastTickPosition->z:0;
         mLastTickPosition = currentPos;
     }
 
     adoptPendingPath();
 
     const BlockPos feet = standingBlock(player);
+    if (mMode == Mode::Mine || mMode == Mode::Goto || mMode == Mode::Explore) mOres.look(World::get(), feet, oreRadius(), 2);
     if (mDebugRequested) {
         mDebugRequested = false;
         const auto raw = player->position();
@@ -6664,7 +6981,9 @@ void Bot::tickImpl(sdk::Player *player) {
             const auto pickup=mV26PendingPickup;
             resetV26Landing();mExecutor.reset(player);
             if(pickup)beginPickup(player,*pickup);
-            log(landed?"V26 landing verified; resuming":"V26 still above the cut; replanning");return;
+            log(landed?"V26 landing verified; resuming":"V26 still above the cut; replanning");
+            if(landed&&!pickup)carryOn(player);
+            return;
         }
         // The rim of a neighbouring block can hold the body above the hole.
         if(landed)mExecutor.pause(player);else mExecutor.steer(player,sdk::blockCenter(feet),false);
@@ -6753,182 +7072,19 @@ void Bot::tickImpl(sdk::Player *player) {
     }
 
     // Not while sand may still come down in front of it: that would look like a failure.
-    if (mMode == Mode::Mine && !mV16Explore && mGoal && mGoal->type == Goal::Type::Near && !mDirectBreakTarget && !deep && mV16PathDelay <= 0) {
-        const BlockPos target{mGoal->x,mGoal->y,mGoal->z};
-        if (World::get().isSolid(target) && safeV26Mine(player,target) && directBreakInReach(player,target)) {
-            mExecutor.reset(player);
-            beginDirectBreak(target);
-            log("V3: direct mining in reach");
+    if (mMode == Mode::Mine && mV16Explore && !mDirectBreakTarget && mTicks % 10 == 0 && OreMap::keeps(mMineTarget)) {
+        if (const auto found = knownOres(feet); found && !found->empty()) { // Seen on the way.
+            mV16Explore = false; mGoal.reset(); mExecutor.reset(player); mRoutePlanner.clear();
+            requestScan(feet); adoptPendingScan(feet, player);
         }
     }
+    if (!deep) mineInReach(player);
+    keepAway(player);
     if (!mExecutor.hasPath() && !mDirectBreakTarget && mGoal && !mComputing.load()) {
         requestPath(player);
     }
 
-    // Direct-break mode for mining: close enough to break without moving.
-    if (mDirectBreakTarget) {
-        const BlockPos target = *mDirectBreakTarget;
-        const World &world = World::get();
-
-        if (mMode == Mode::Farm && !cropAt(target)) { finishCrop(target); return; }
-        if(mRecoveringPortableStation&&!mV14RouteDig&&world.classify(target)!=World::Class::Air&&
-           (terrain14::name(world,target)!=mMineTarget||terrain14::fluidAdjacent(world,target))){
-            failV18Break(player,target,"station no longer safe and intact");return;
-        }
-        if (world.classify(target) == World::Class::Unknown) {
-            failV18Break(player,target,"target block not loaded");return;
-        }
-        if(mV14RouteDig && world.classify(target)==World::Class::Air){
-            core::attack::release();mV14RouteDig=false;++mV14RouteBlocks;mV18Failures=0;
-            mDirectBreakTarget.reset();mRouteFailures=0;mV36BlockedEdges.clear();
-            if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;}
-            const bool loose=std::exchange(mLooseAbove,false); // more of it comes down
-            if(loose)mV16PathDelay=std::max(mV16PathDelay,terrain14::kSettleTicks);
-            log("V14 obstacle cleared; replanning");
-            if(!loose)goingInCircles(player,target);
-            return;
-        }
-        if(mV14RouteDig&&!terrain14::diggable(world,target)){retryV16Route(player,"obstacle unsafe or changed");return;}
-        if(mMode==Mode::Mine&&world.isSolid(target)&&terrain14::fluidAdjacent(world,target)){
-            failV18Break(player,target,"nearby liquid/hazard or unknown block");return;
-        }
-        if (mMode!=Mode::Farm&&!world.isSolid(target)&&!mV14RouteDig) {
-            core::attack::release();
-            if (mMode == Mode::Build) {
-                if(!std::erase(mScaffold,target))++mBuildBroken; // Reevaluate this cell for replacement on the next tick.
-                mSideJob.active=false;
-                if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;}
-                mDirectBreakTarget.reset();
-                return;
-            }
-            if (mMode == Mode::Mine && world.classify(target) != World::Class::Air) {
-                failV18Break(player,target,"target changed before the break was verified");return;
-            }
-            if (mMode != Mode::Mine) {
-                log("V10 target changed, break not verified"); stop(); return;
-            }
-            ++mMinedCount;mLiquidEscapes=0;mExploreTries=0;mRouteFailures=0;mV18Failures=0;mSilentHolds=0;mV14RouteBlocks=0;mV16Visited.clear();
-            const auto now=std::chrono::steady_clock::now();
-            log("V10 block gone; mined=" + std::to_string(mMinedCount)+" after "+
-                std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now-mMineClock).count())+"s");
-            mMineClock=now;
-            mDirectBreakTarget.reset(); mGoal.reset(); mMineScanCooldown = 0;
-            mV10Finish = mMineRemaining > 0 && --mMineRemaining == 0;
-            if(!mVeinMined++)mVeinOrigin=target;
-            if(mV26FloorBreak){mV26FloorBreak=false;mV26LandingWait=1;mV26PendingPickup=target;}
-            else if(auto next=nextInVein(player,target)){
-                Goal goal;goal.type=Goal::Type::Near;goal.x=next->x;goal.y=next->y;goal.z=next->z;goal.radius=1;
-                mGoal=goal;beginDirectBreak(*next);
-            }
-            else beginPickup(player,target);
-            return;
-        }
-
-        // V10: do not inject attacks in menus. Await HUD before rotating/holding.
-        if (!core::attack::gameplay()) {
-            core::attack::releaseSlot();core::attack::release(); mV11Primed=false; mV11HeldTicks=0; mV12Selected=false;mV12ToolDelay=0;
-            if (++mV6AimWaitTicks % 40 == 1) log("V10 waiting HUD or launcher input unavailable");
-            if (mV6AimWaitTicks > 400) {log("V10 launcher HUD/input unavailable; stopped");stop();}
-            return;
-        }
-        if(mV12AutoTool){
-            if(mV12Selected&&mV13Live&&mV12ToolDelay==0&&++mToolWatchTicks>=10){
-                mToolWatchTicks=0;
-                const auto req=breakRequirement(target);
-                std::string error;
-                if(req.minimum>0&&!refreshV13(player,error)){
-                    core::attack::release();
-                    mV11Primed=false;mV11HeldTicks=0;mToolWatchTicks=9;
-                    if(++mToolSelectRetries>=3){stop();log("Mining paused: inventory unavailable while verifying the held tool");}
-                    return;
-                }
-                if(!v13::suitableHeldTool(mV13Inventory,mActiveToolSlot,req)){
-                    core::attack::release();
-                    mV11Primed=false;mV11HeldTicks=0;mV12Selected=false;
-                    if(++mToolSelectRetries>=3){stop();log("Mining paused: suitable tool not observed in the selected slot");return;}
-                }else mToolSelectRetries=0;
-            }
-            if(!mV12Selected){
-                if(mV13Live){std::string error;if(!refreshV13(player,error)){stop();log("V13 inventory read failed: "+error);return;}}
-                const auto req=breakRequirement(target);const int slot=v12::choose(mV12Hotbar,req);
-                if(req.minimum>0&&slot<0){
-                    core::attack::release();mExecutor.pause(player);
-                    for(const auto& [id,count]:mV13Inventory.stock){
-                        if(count>0&&v12::tier(id,req.kind)>=req.minimum){
-                            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;
-                            log("Equipping owned replacement tool: "+id);return;
-                        }
-                    }
-                    const auto stations=mV36Stations;const int steps=mSupplySession.steps;
-                    stop();mV36Stations=stations;
-                    if(!mSupplySession.goal.empty()){mSupplySession.progress(steps);log("Tool missing or broken; replanning parent supply goal to replace it");}
-                    else log("Mining paused: no suitable owned tool");
-                    return;
-                }
-                if(slot>0&&mV13Live&&mV13Inventory.selectedSlot==slot-1){mActiveToolSlot=slot;} // Already in hand.
-                else if(slot>0){core::attack::release();if(!core::attack::selectSlot(slot)){log("V12 slot selection failed");stop();return;}
-                    log("V15 tool key down: "+mV12Hotbar[slot-1]+" slot "+std::to_string(slot));mV12ToolDelay=4;mActiveToolSlot=slot;mToolWatchTicks=9;}
-                if(!mPickup&&!mVeinMined&&mV13Live&&!mV13Drop.empty())mPickupBaseline=v12::quantity(mV13Inventory.stock,mV13Drop);
-                mV12Selected=true;
-            }
-            if(mV12ToolDelay>0){--mV12ToolDelay;return;}
-        }
-        const auto eye = eyePosition(player->position());
-        mExecutor.reset(player);
-        if(!safeV26Mine(player,target)){failV18Break(player,target,"unsafe vertical cut");return;}
-        const auto here=standingBlock(player);
-        if(target.x==here.x&&target.z==here.z&&target.y==here.y-1)mV26FloorBreak=true;
-        if(mV19Settle>0){--mV19Settle;return;}
-        const int budget=v18::breakBudget(terrain14::name(world,target));
-        if(++mV18Elapsed>2*budget+220){failV18Break(player,target,"total block timeout");return;}
-        if(!core::actions.applyTurnDelta){stop();log("V19 native turn unavailable");return;}
-        const auto current=player->rotation();
-        auto hit=v19Ray(world,eye,current);
-        const auto part=terrain14::partial(terrain14::name(world,target));
-        const bool underfoot=part&&part->tolerance<.5f&&target.x==here.x&&target.z==here.z;
-        bool misaligned=underfoot&&current.x<80.f; // Straight down every heading will do.
-        if(part&&!underfoot)if(const auto aim=v19Aim(world,eye,target)){
-            const auto error=AimController::error(*aim,current);
-            misaligned=std::abs(error.x)>part->tolerance||(std::abs(error.y)>part->tolerance&&aim->x<80.f);
-        }
-        if(!hit.valid||hit.pos!=target||misaligned){
-            if(mV11Primed){core::attack::release();mV11Primed=false;mV11HeldTicks=0;mV7Aim.resetTarget();}
-            auto desired=v19Aim(world,eye,target);
-            if(!desired){
-                if(mMode==Mode::Mine&&v12::woodLog(v12::normalize(mMineTarget))&&clearV36Cover(player,target))return;
-                failV18Break(player,target,"no visible safe face");return;
-            }
-            if(underfoot)desired=sdk::Vec2{89.5f,current.y};
-            if(++mV19AimTicks>80){failV18Break(player,target,"aim correction timeout");return;}
-            auto step=mV7Aim.tick(current,*desired,0.12f);
-            if(step.state==AimController::State::Failed){mV7Aim=AimController{};if(++mV17AimFailures>2){failV18Break(player,target,"aim retry limit");return;}}
-            else if(step.delta.x||step.delta.y)core::actions.applyTurnDelta(player,step.delta);
-            if(mV19AimTicks%20==1){auto e=AimController::error(*desired,current);log("V19 aim P="+std::to_string(e.x)+" Y="+std::to_string(e.y));}return;
-        }
-        mV19AimTicks=0;
-        // Actual camera ray intersects the requested cube: do not recalibrate or release the hold.
-        if(!mV11Primed){
-            if(!core::attack::prime()){stopWithoutInput("the launcher's buttons did not start");return;}
-            mV11StartBaseline=core::actions.v11NativeStarts.load(std::memory_order_relaxed);
-            mV11Primed=true;mV11Warmup=1;mV11HeldTicks=0;mV11StartSeen=false;log("V18 aim locked; hold budget "+std::to_string(budget));return;
-        }
-        if(mV11Warmup>0){--mV11Warmup;return;}
-        if(!core::attack::press()){stopWithoutInput("the launcher refused the bot's button");return;}
-        ++mV11HeldTicks;
-        if(!mV11StartSeen&&core::actions.v11NativeStarts.load(std::memory_order_relaxed)!=mV11StartBaseline){mV11StartSeen=true;mSilentHolds=0;log("V18 native break observed");}
-        // The game reports a press on a block at once. Wait out a whole hold in silence only
-        // while it is unknown whether it reports at all: it never has, nor was a hold in vain yet.
-        const bool reports=core::actions.v11NativeStarts.load(std::memory_order_relaxed)>0||mSilentHolds>0;
-        if(!mV11StartSeen&&mV11HeldTicks==60)log("Holding the button, but the game does not react yet");
-        if(mV11HeldTicks>=(mV11StartSeen||!reports?budget:std::min(budget,40))){
-            core::attack::release();mV11Primed=false;mV11HeldTicks=0;
-            // Two blocks held twice without a reaction: the next one will not go better.
-            if(!mV11StartSeen&&++mSilentHolds>=4){stopWithoutInput("the game does not receive the bot's button");return;}
-            if(++mV11Retries>=2){failV18Break(player,target,mV11StartSeen?"block unchanged after two full holds":"no reaction to two full holds");return;}
-            mV7Aim.resetTarget();mV12Selected=false;log("V18 full hold ended; retrying once");
-        }
-        return;
-    }
+    if (mDirectBreakTarget) { tickDirectBreak(player); return; }
 
     if (mExecutor.hasPath()) {
         const bool swimming=mExecutor.swimming();
@@ -6941,9 +7097,16 @@ void Bot::tickImpl(sdk::Player *player) {
             if(const auto here=routeBlock(player);mV14EdgeDest && *mV14EdgeDest==here){
                 trackV36RouteProgress(here);mV14EdgeDest.reset();mV16AvoidStart.reset();mV16AvoidDest.reset();
                 if(mGoal && mGoal->isInGoal(here))onPathFinished(player);
-                return; // committed edge finished; next tick plans next edge
+                else if(mGoal){ // Straight on with the next stretch.
+                    requestPath(player);
+                    if(mExecutor.hasPath()&&!mV21Place&&!mDirectBreakTarget)mExecutor.tick(player);
+                }
+                return;
             }
             onPathFinished(player);
+        }else if(const auto longer=mRoutePlanner.ahead(mExecutor.snapshot().edgeIndex,3)){
+            const auto route=unobstructed(longer);
+            mExecutor.extend(route);mV14EdgeDest=route->edges.back().dest;
         }
     }
 }

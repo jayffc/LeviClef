@@ -60,8 +60,10 @@ Executor::Snapshot Executor::snapshot() const {
 }
 
 void Executor::setPath(std::shared_ptr<const Path> path) {
-    mV14WalkAim=AimController{};mV14WalkAimFailed=false;
+    mV14WalkAim.resetTarget();mV14WalkAimFailed=false;
     mPath = std::move(path);
+    mAim = kNoAim;
+    mSlow = mCareful = 0;
     mBreakingNow = mPlacingNow = false;
     mPlaceCooldown = 0;
     mEdgeIndex = 0;
@@ -198,6 +200,82 @@ bool Executor::straightAhead(const World &world, const BlockPos &origin) const {
     return true;
 }
 
+void Executor::nextEdge(std::size_t index) {
+    mEdgeIndex = index;
+    mAct = Act::Break;
+    mActionIndex = 0;
+    mEdgeTicks = 0;
+    mStuckTicks = 0;
+}
+
+void Executor::turnTo(sdk::Player *player, const sdk::Vec3 &point, const sdk::Vec2 &rotation) {
+    if (!Settings::get().getBool("v14LookWalk", true) || !core::actions.applyTurnDelta || mV14WalkAimFailed) return;
+    const auto eye = eyePosition(player->position());
+    auto desired = AimController::angles(eye, {point.x, eye.y, point.z});
+    desired.x = mGaze;
+    const auto turn = mV14WalkAim.tick(rotation, desired);
+    if (turn.state == AimController::State::Failed) mV14WalkAimFailed = true;
+    else if (turn.state == AimController::State::Aligned) mV14WalkAim.resetTarget(); // The next cell has its own time limit.
+    else if (turn.delta.x != 0 || turn.delta.y != 0) core::actions.applyTurnDelta(player, turn.delta);
+}
+
+// Runs straight to the farthest cell of the route in reach. False if the next move
+// needs care: something to dig or to place, a gap, water, a drop or a tight corner.
+bool Executor::stride(sdk::Player *player, const World &world, const sdk::Vec3 &pos, const sdk::Vec2 &rotation, float speed) {
+    if (mCareful > 0) { --mCareful; return false; }
+    const auto &edges = mPath->edges;
+    std::size_t end = mEdgeIndex; // one past the last plain move
+    while (end < edges.size() && end < mEdgeIndex + stride::kMoves && stride::plain(cellBefore(end), edges[end])) ++end;
+    if (end == mEdgeIndex || !Settings::get().getBool("runStraight", true)) return false;
+    const auto level = stride::ground(world, pos);
+    if (!level) return false;
+
+    const auto clear = [&](std::size_t i, float half) {
+        int ups = std::max(0, cellBefore(mEdgeIndex).y - *level); // No more climbing than on the route itself, or back up to it.
+        for (std::size_t k = mEdgeIndex; k <= i; ++k) ups += edges[k].kind == PathEdge::Kind::Ascend;
+        return stride::sweep(world, pos, *level, edges[i].dest, ups, half);
+    };
+    const bool going = mAim >= mEdgeIndex && mAim < end;
+    std::size_t aim = going ? mAim : mEdgeIndex;
+    auto line = clear(aim, going ? stride::kTight : stride::kBody);
+    while (!line && aim > mEdgeIndex) line = clear(--aim, stride::kBody);
+    // One look at each cell of a new route, later only at the next ones.
+    const std::size_t far = std::min(end, line && going ? aim + 4 : end);
+    for (std::size_t i = aim + 1; i < far; ++i)
+        if (auto farther = clear(i, stride::kBody)) { line = farther; aim = i; }
+    if (!line) return false;
+    mAim = aim;
+
+    const auto center = sdk::blockCenter(edges[aim].dest);
+    const auto left = [&](const sdk::Vec3 &from) { return std::hypot(center.x - from.x, center.z - from.z); };
+    std::size_t next = mEdgeIndex; // Moves the line has left behind count as done.
+    while (next < aim && left(sdk::blockCenter(edges[next].dest)) >= left(pos) - .1f) ++next;
+    if (next != mEdgeIndex) nextEdge(next);
+
+    const float dx = center.x - pos.x, dz = center.z - pos.z, horizontal = line->length;
+    // Whatever comes after it has to begin in the middle of that cell.
+    const bool halt = aim + 1 == edges.size() || !stride::plain(edges[aim].dest, edges[aim + 1]);
+    const bool grounded = pos.y - *level < .05f;
+    // A running jump clears the step without touching it, which would cost all the speed.
+    const float takeoff = std::min(line->runUp, speed > .24f ? stride::kRunUp : std::max(.3f, speed * 3.2f));
+    if (line->step >= 0 && grounded && line->step <= takeoff) mJumpHoldTicks = 3;
+
+    if (horizontal > .5f) turnTo(player, center, rotation);
+    const float yaw = rotation.y * (3.14159265f / 180.f);
+    const float scale = horizontal > .0001f ? (halt ? std::min(1.f, horizontal * 2.f) : 1.f) / horizontal : 0.f;
+    Input input;
+    input.analogX = (dx * std::cos(yaw) + dz * std::sin(yaw)) * scale;
+    input.analogY = (-dx * std::sin(yaw) + dz * std::cos(yaw)) * scale;
+    input.forward = input.analogY > .1f; input.back = input.analogY < -.1f;
+    input.left = input.analogX > .1f; input.right = input.analogX < -.1f;
+    if (mJumpHoldTicks > 0) { input.jump = true; --mJumpHoldTicks; }
+    input.sprint = input.analogY > .8f && (!halt || horizontal > 2.1f) && Settings::get().getBool("allowSprint");
+    // Something the map does not show is in the way.
+    if (speed < .03f && horizontal > .5f) { if (++mSlow > 12) { mSlow = 0; mCareful = 60; } }
+    else mSlow = 0;
+    return applyInput(player, input);
+}
+
 bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation) {
     const World &world = World::get();
     if (mPlaceCooldown > 0) --mPlaceCooldown;
@@ -310,13 +388,7 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     }
     if (edge.water != PathEdge::Water::None) input.jump = world.classify(feetBlock(pos)) == World::Class::Liquid;
 
-    if(Settings::get().getBool("v14LookWalk",true)&&core::actions.applyTurnDelta&&!mV14WalkAimFailed&&horizontal>.15f){
-        const auto eye=eyePosition(player->position());
-        auto desired=AimController::angles(eye,{center.x,eye.y,center.z});desired.x=mGaze;
-        auto turn=mV14WalkAim.tick(rotation,desired);
-        if(turn.state==AimController::State::Failed)mV14WalkAimFailed=true;
-        else if(turn.delta.x!=0||turn.delta.y!=0)core::actions.applyTurnDelta(player,turn.delta);
-    }
+    if (horizontal > .15f) turnTo(player, center, rotation);
     // V4: walk in camera-relative coordinates.
     // Minecraft yaw zero faces +Z; positive local X means left (+X at yaw zero).
     if (edge.kind != PathEdge::Kind::Pillar) {
@@ -383,11 +455,7 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
     while (mEdgeIndex < mPath->edges.size() && reachedMovement(*mPath, mEdgeIndex, feet, pos)) {
         const auto& done = mPath->edges[mEdgeIndex];
         if (!landingOpen(world, done, mPath->allowShallowWater)) break;
-        ++mEdgeIndex;
-        mAct = Act::Break;
-        mActionIndex = 0;
-        mEdgeTicks = 0;
-        mStuckTicks = 0;
+        nextEdge(mEdgeIndex + 1);
         mJumpHoldTicks = 0;
     }
     if (mEdgeIndex >= mPath->edges.size()) {
@@ -396,14 +464,14 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
     }
 
     const PathEdge &edge = mPath->edges[mEdgeIndex];
-    const BlockPos origin = mEdgeIndex ? mPath->edges[mEdgeIndex-1].dest : mPath->start;
+    const BlockPos origin = cellBefore(mEdgeIndex);
     auto blocked = [&]() -> BlockedEdge {
         BlockedEdge failed{origin, edge.dest};
         reset(player);
         return failed;
     };
     // Return the specific failed edge to the caller before resetting the path.
-    const float moved = distance(pos, mLastPosition);
+    const float moved = distance(pos, mLastPosition), speed = std::min(.4f, std::hypot(pos.x - mLastPosition.x, pos.z - mLastPosition.z));
     if (moved < 0.01f) {
         ++mStuckTicks;
     } else {
@@ -416,6 +484,8 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
     if (mEdgeTicks > timeout || mStuckTicks > 60) {
         return blocked();
     }
+
+    if (stride(player, world, pos, rotation, speed)) return {};
 
     // Off-path recovery: the feet block is neither the previous destination nor
     // the current one — drop the path and let the Bot replan.

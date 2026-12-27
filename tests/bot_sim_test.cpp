@@ -923,6 +923,37 @@ SCENARIO(fights_zombie_in_tunnel) { // No room to step aside.
     g.spawn(Zombie, {9.5, 64, .5}, 20);
     mineBeside(g, 11);
 }
+static void walkTo(Game& g, int x, int z, double limit) {
+    g.command("goto " + std::to_string(x) + " " + std::to_string(z));
+    CHECK(g.run(limit, [&] { return Bot::get().mode() == Bot::Mode::Idle; }));
+    CHECK(std::abs(g.feet().x - x) <= 1 && std::abs(g.feet().z - z) <= 1);
+}
+SCENARIO(walks_around_creeper) { // Nothing to win from a fight with it on the way somewhere.
+    g.give("stone_sword");
+    g.spawn(Creeper, {16.5, 64, 1.5}, 20);
+    walkTo(g, 45, 0, 30); unharmed(g);
+}
+SCENARIO(leaves_zombies_behind) {
+    g.give("stone_sword");
+    for (double x : {14., 22., 30.}) g.spawn(Zombie, {x + .5, 64, x == 22 ? -5.5 : 6.5}, 20);
+    walkTo(g, 70, 0, 26); CHECK(g.health >= 17);
+}
+SCENARIO(runs_past_archer) { // Without building itself in while it is being shot at.
+    g.give("stone_sword"); g.give("cobblestone", 32);
+    g.spawn(Skeleton, {24.5, 64, 11.5}, 20);
+    walkTo(g, 60, 0, 25); CHECK(!g.said("cover") && g.health >= 11);
+}
+SCENARIO(digs_on_without_stopping) { // Eight blocks of rock, two high.
+    g.fill({4, 64, -8}, {11, 70, 8}, "stone"); g.give("iron_pickaxe");
+    g.command("goto 14 0");
+    CHECK(g.run(16, [&] { return Bot::get().mode() == Bot::Mode::Idle; })); unharmed(g);
+}
+SCENARIO(mines_the_ore_in_the_open_first) { // Closer, but under six blocks of ground, is slower.
+    g.put({3, 57, 0}, "iron_ore"); g.put({12, 64, 1}, "iron_ore"); g.give("stone_pickaxe");
+    g.command("mine iron_ore 1");
+    CHECK(g.run(15, [&] { return g.at({12, 64, 1}) == "air"; })); finish(g, 10);
+    CHECK(g.at({3, 57, 0}) == "iron_ore"); unharmed(g);
+}
 SCENARIO(survives_creeper) {
     g.give("iron_sword");
     g.spawn(Creeper, {9.5, 64, 1.5}, 20);

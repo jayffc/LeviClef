@@ -68,7 +68,7 @@ public:
         // Invert measured 2x2 response; bound expected angular and native steps.
         float x=0.80f*(b.y*e.x-b.x*e.y)/det;
         float y=0.80f*(a.x*e.y-a.y*e.x)/det;
-        const float scale=std::max({1.f,std::hypot(x,y)/12.f,0.80f*err/18.f});
+        const float scale=std::max({1.f,std::hypot(x,y)/60.f,0.80f*err/40.f});
         x/=scale; y/=scale;
         if (!finite({x,y})) return fail();
         return send(current,{x,y},err);

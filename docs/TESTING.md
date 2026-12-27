@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.37-dev**.
+This document describes the experimental development branch through **1.6.38-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,42 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.38-dev walking, searching and monsters
+
+The simulated game now makes arrows miss a target that crosses fast, lets zombies and
+skeletons sink, and can show ground that is not loaded as air. The bench prints what the
+time went into: running, walking, digging, placing, screens and standing idle.
+
+| Task in the same generated worlds, average time | 1.6.37 | 1.6.38 |
+|---|---|---|
+| `goto`, 200 m | 65 s | 45 s |
+| Eight coal | 42 s | 34 s |
+| Six iron | 51 s | 36 s |
+| Three diamonds | 205 s | 81 s |
+| Iron pickaxe from nothing | 156 s | 149 s |
+| `endprep` from an empty inventory to the Nether | 47 minutes (8 worlds) | 39 minutes (12 of 12 worlds) |
+| `goto` at night, stone sword and no armor | 98 s, alive in 32 of 36 | 52 s, alive in 34 of 36 |
+| `stronghold` | 5 minutes, 35 of 36 | 278 s, 12 of 12 |
+| Blaze rods, pearls and back from the Nether | 40 of 48 worlds | 20 of 24 worlds |
+| `dragon exit` | 369 s, 69 of 72 | 316 s, 65 of 72 |
+
+| Fault found on the way | Correction | Test |
+|---|---|---|
+| Runs ended beside the next move instead of in its cell, so corners and steps cost the speed | Straight lines with a jump before the step | `strideTests` |
+| The closest ore won even when it was inside solid rock | Several candidates in one route search | `oreMapTests`, `mines_the_ore_in_the_open_first` |
+| Ground that has not been sent yet looks like air and could be remembered as empty | A piece of nothing but air only counts with something at the bottom of the world below it | `coal`, `iron` and `diamond` with `SIM_ABSENT_AIR=1` |
+| A creeper thrown back by a blow kept hissing unnoticed | It counts as lit a little before the limit | `walks_around_creeper` |
+| In deep water the bot switched between swimming and fighting in every other tick | It only fights what is within reach there | `night_goto` bench |
+| It stepped back into a Nether portal before its body had left it | It waits until the whole body is outside | `portal_light_and_enter` |
+| It slid onto the rim of the exit portal and gave up | It counts as inside and goes on to the middle | `dragon` bench |
+
+The dragon fight is quicker but was lost a little more often, within what chance explains:
+three times on the bridge to the island, four times in the middle to endermen, breath and falls.
+
+Device check in a test world: `!goto` over hilly ground (it should run and jump up steps
+without stopping), `!mine iron_ore 4;` in a cave, and a walk at night. If it bumps into
+things or hangs at a corner, `!set runStraight false;` and report the place.
 
 ## 1.6.37-dev the dragon
 

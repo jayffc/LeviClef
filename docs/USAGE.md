@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.37-dev**.
+This guide describes the experimental development branch through **1.6.38-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -428,7 +428,27 @@ takeoff block if that gives it enough room. When part of a route becomes
 obstructed, the next search can avoid that specific step. Blocks in the main
 inventory are moved to the hotbar when the next step actually requires building.
 
+### Walking and searching since 1.6.38-dev
+
+Over open ground the bot runs in a straight line to the farthest place of its route it
+can reach, up and down single steps as well, and works out the way on while it runs. It
+still goes from block to block beside drops, lava, water and anything it has to dig or
+to place. `!set runStraight false;` brings the old way of walking back.
+
+It looks for ores, logs, obsidian and ancient debris while it is under way and remembers
+where they are until you leave the dimension. `mine` compares up to twelve of them and
+goes to the one it reaches soonest: an ore in a cave wall before a closer one inside
+solid rock. Below ground it looks in larger steps, 24 blocks at a time.
+
+It also digs the next blocks of a tunnel from where it stands, if the arm reaches them,
+except below sand and gravel.
+
 ### Defense since 1.6.26-dev
+
+Since 1.6.38-dev the bot looks around for monsters on the way as well. In the Overworld it
+walks around them, around creepers with the most room, and leaves those behind that it can
+outrun. It no longer stops to hide from an archer it can run past, unless it is badly hurt.
+In deep water it only hits what is within reach and swims on.
 
 While a task is active the bot turns towards a monster about six blocks away,
 hits it as soon as it comes within reach and keeps just outside its reach. It

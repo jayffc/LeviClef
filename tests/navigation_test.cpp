@@ -1,6 +1,7 @@
 #include "bot/BlockScan.hpp"
 #include "bot/Executor.hpp"
 #include "bot/MovementClearance.hpp"
+#include "bot/OreMap.hpp"
 #include "bot/PlayerPosition.hpp"
 #include "bot/RoutePlanner.hpp"
 #include "bot/Settings.hpp"
@@ -466,15 +467,87 @@ static void sprintTests() {
     w.at(2.5f,0,.5f); CHECK(!w.tick() && sprinting());
     // Slow down before the end so that momentum does not overshoot.
     w.at(3.5f,0,.5f); CHECK(!w.tick() && !sprinting());
-    // Not sideways, and not towards a corner.
+    // Not sideways.
     w.at(.5f,0,.5f); w.player.facing = {0, 0}; w.executor.setPath(path);
     CHECK(!w.tick() && !sprinting());
-    auto corner = std::make_shared<Path>(*path);
-    corner->edges[2].dest = {2,0,1};
-    w.player.facing = {0, -90}; w.executor.setPath(corner);
-    CHECK(!w.tick() && !sprinting());
+    w.player.facing = {0, -90};
     w.executor.steer(&w.player, {1.5f,0,.5f}, true);
     CHECK(w.jump() && sdk::testInput.mMove.y > .9f);
+}
+
+static std::shared_ptr<Path> cells(BlockPos start, std::initializer_list<BlockPos> way) {
+    auto path = std::make_shared<Path>(); path->start = start; path->complete = true;
+    for (const auto& to : way) {
+        PathEdge e; e.dest = to;
+        e.kind = to.y > start.y ? PathEdge::Kind::Ascend : to.y < start.y ? PathEdge::Kind::Descend : PathEdge::Kind::Walk;
+        e.jump = to.y > start.y; path->edges.push_back(e); start = to;
+    }
+    return path;
+}
+// Over open ground it runs straight to the farthest cell of the route it can reach.
+static void strideTests() {
+    const auto sprinting = [] { return sdk::testFlag(sdk::testInput.mRawInputState, sdk::MoveInputFlag::SprintDown); };
+    const auto corner = [] { return cells({0,0,0}, {{1,0,0},{2,0,0},{3,0,0},{3,0,1},{3,0,2},{3,0,3}}); };
+    const auto aim = [](Walker& w) { const auto h = w.executor.heading(); CHECK(h); return BlockPos{int(std::floor(h->x)), int(std::floor(h->y)), int(std::floor(h->z))}; };
+    const BlockPos far{3,0,3}, first{3,0,0};
+    {
+        Walker w; w.player.facing = {0,-45}; w.executor.setPath(corner()); // The corner is open: straight across.
+        CHECK(!w.tick() && sprinting() && aim(w) == far && sdk::testInput.mMove.y > .95f);
+        w.at(2.1f,0,2.1f); CHECK(!w.tick() && aim(w) == far); // Cells left behind count as done.
+    }
+    {
+        Walker w; testworld::put({2,0,2}, "stone"); testworld::put({2,0,1}, "stone"); testworld::put({2,1,2}, "stone"); testworld::put({2,1,1}, "stone");
+        w.player.facing = {0,-90}; w.executor.setPath(corner()); // A wall in the corner: around it.
+        CHECK(!w.tick() && aim(w) == first);
+    }
+    {
+        Walker w; testworld::put({1,0,1}, "lava"); w.player.facing = {0,-45}; w.executor.setPath(corner()); // Never past something that burns.
+        CHECK(!w.tick() && aim(w) != far);
+    }
+    {
+        Walker w; for (int x = 3; x <= 8; ++x) testworld::put({x,0,0}, "stone"); // One up, without stopping for it.
+        w.player.facing = {0,-90}; w.executor.setPath(cells({0,0,0}, {{1,0,0},{2,0,0},{3,1,0},{4,1,0},{5,1,0}}));
+        CHECK(!w.tick() && sprinting() && !w.jump() && aim(w) == BlockPos{5,1,0});
+        w.at(1.1f,0,.5f); w.tick(); w.at(1.4f,0,.5f); CHECK(!w.tick() && w.jump() && sprinting());
+    }
+    {
+        Walker w; testworld::put({3,0,0}, "stone"); testworld::put({2,2,0}, "stone"); // No room above the head to jump early.
+        w.player.facing = {0,-90}; w.executor.setPath(cells({0,0,0}, {{1,0,0},{2,0,0},{3,1,0}}));
+        w.at(1.1f,0,.5f); w.tick(); w.at(1.4f,0,.5f); CHECK(!w.tick() && !w.jump());
+    }
+    {
+        Walker w; Settings::get().set("runStraight", "false"); w.player.facing = {0,-45}; w.executor.setPath(corner());
+        const bool cellByCell = !w.tick() && aim(w) == BlockPos{1,0,0};
+        Settings::get().set("runStraight", "true"); CHECK(cellByCell);
+    }
+    {
+        Walker w; w.executor.setPath(corner()); w.tick(); // What is near the way ahead.
+        CHECK(w.executor.passes({3,0,5}, 4.f, 14) && !w.executor.passes({3,0,9}, 4.f, 14) && !w.executor.passes({3,9,3}, 4.f, 14));
+    }
+}
+
+static void oreMapTests() {
+    const auto choose = [](OreMap& map, BlockPos from, const char* what, bool hidden = true) {
+        for (int i = 0; i < 400; ++i) { const bool all = map.look(World::get(), from, 24, 5); if (auto best = map.choose(World::get(), from, what, hidden, [](const BlockPos&) { return false; })) return *best; CHECK(!all); }
+        throw std::runtime_error("the search never ends");
+    };
+    testworld::reset(); // Walking to an open ore beats digging for one that is closer.
+    testworld::put({3,-5,0}, "iron_ore"); testworld::put({9,0,0}, "iron_ore"); testworld::put({-7,0,2}, "coal_ore");
+    OreMap map;
+    auto best = choose(map, {0,0,0}, "iron_ore");
+    CHECK(!best.empty() && best.front() == BlockPos{9,0,0});
+    CHECK(choose(map, {0,0,0}, "coal_ore") == std::vector<BlockPos>{{-7,0,2}});
+    CHECK(choose(map, {0,0,0}, "diamond_ore").empty());
+    testworld::put({9,0,0}, "air"); // Dug out since: it is looked at again before it is offered.
+    best = choose(map, {0,0,0}, "iron_ore");
+    CHECK(best.size() == 1 && best.front() == BlockPos{3,-5,0} && choose(map, {0,0,0}, "iron_ore", false).empty());
+    testworld::put({3,-5,1}, "lava"); // Not beside a liquid.
+    CHECK(choose(map, {0,0,0}, "iron_ore").empty());
+    // The route goes to whichever of several is the shortest way.
+    testworld::reset(); for (int z = -6; z <= 6; ++z) for (int y = 0; y < 3; ++y) testworld::put({3,y,z}, "bedrock");
+    const auto goal = Goal::anyNear({{5,0,0},{-6,0,0}});
+    const auto way = Pathfinder::calculate({0,0,0}, goal, budget());
+    CHECK(way && way->complete && goal.closest(way->edges.back().dest) == BlockPos{-6,0,0});
 }
 
 static BlockScan scanFor(const std::string& target, BlockPos from, int radius) {
@@ -560,7 +633,7 @@ static void blockKnowledgeTests() {
 int main() {
     try {
         endReconTests(); eyeSurveyTests(); transientTelemetryTests(); budgetAndReadTests(); waterTests(); swimTests(); liveTerrainTests(); jumpsAndTurns(); stagedTerrainActions(); intentionalVerticalMovement();
-        detourTests(); sprintTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
+        detourTests(); sprintTests(); strideTests(); oreMapTests(); miningSearchTests(); reusedPlanTests(); partialBlockTests(); blockKnowledgeTests();
         std::cout << "navigation planner and executor: passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

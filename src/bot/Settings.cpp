@@ -19,7 +19,7 @@ const std::unordered_map<std::string, std::string> kDefaults{
     {"v16Explore", "true"},
     {"v16ExploreLimit", "12"},
     {"v16AutoInventory", "true"},
-    {"v14LookWalk", "true"},
+    {"v14LookWalk", "true"}, {"runStraight", "true"},
     {"v4WriteMove", "true"},
     {"v5MoveEnabled", "true"},
     {"v4ForwardSign", "1.0"},

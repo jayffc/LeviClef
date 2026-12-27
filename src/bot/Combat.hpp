@@ -39,8 +39,8 @@ struct Threat {
 // Whether to stop for it. A traveller outruns what is not in the way.
 inline bool worthStopping(const Threat& t, const sdk::Vec3& me, bool travelling, const std::optional<sdk::Vec3>& ahead) {
     if (!travelling) return t.shoots || t.flat <= 6.f;
-    if (t.flat <= 1.6f) return true;
-    if (!ahead || t.flat > 5.f) return false;
+    if (t.flat <= 1.6f || (t.creeper && t.flat <= kLit + .5f)) return true;
+    if (!ahead || t.flat > (t.shoots ? 4.f : 5.f)) return false;
     const float dx = ahead->x - me.x, dz = ahead->z - me.z, n = std::hypot(dx, dz);
     return n > .01f && ((t.aim.x - me.x) * dx + (t.aim.z - me.z) * dz) / n > .7f * t.flat;
 }

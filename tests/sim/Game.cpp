@@ -87,7 +87,9 @@ void turn(sdk::Actor* actor, const Vec2& delta) {
 } // namespace
 
 const void* lookupBlock(const sdk::BlockSource*, const BlockPos& p) {
-    if (!game || p.y < Game::Bottom || p.y >= Game::Top || !game->chunk(div16(p.x), div16(p.z), false)) return nullptr;
+    if (!game) return nullptr;
+    if (p.y < Game::Bottom || p.y >= Game::Top || !game->chunk(div16(p.x), div16(p.z), false))
+        return game->absentAir ? natives[Game::id("air")]->block.data() : nullptr;
     return natives[game->raw(p)]->block.data();
 }
 
@@ -692,7 +694,10 @@ void Game::stepEntities() {
             if (e.type==Skeleton&&apart<15&&clear({b.at.x,b.at.y+1.6,b.at.z},{body.at.x,body.at.y+1.2,body.at.z})) {
                 // Shoots from a distance and backs off when approached.
                 e.heading=flat<4?std::atan2(dx,-dz):std::atan2(-dx,dz);speed=flat<4||flat>10?.07:0;
-                if (!e.cooldown) {e.cooldown=40;if (verbose) std::cout<<"  "<<tick/20.<<"s an archer at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" shoots, player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';if (random()%10<7&&!guarded(b.at)) hurt(3,"arrow");}
+                if (!e.cooldown) {e.cooldown=40;if (verbose) std::cout<<"  "<<tick/20.<<"s an archer at "<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<" shoots, player at "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';
+                    // The arrow flies to where the player is now: whoever crosses its way fast enough is gone when it gets there.
+                    const double aside=std::abs(body.speed.x*dz-body.speed.z*dx)/std::max(flat,.1)*apart/1.6;
+                    if (int(random()%10)<(aside>.7?1:7)&&!guarded(b.at)) hurt(3,"arrow");}
             } else if (e.type==Creeper&&(e.fuse>0||apart<3)) {
                 const bool sees=clear({b.at.x,b.at.y+1.5,b.at.z},{body.at.x,body.at.y+1.5,body.at.z});
                 e.fuse=std::max(0,e.fuse+(apart<7&&sees?1:-1));
@@ -708,7 +713,8 @@ void Game::stepEntities() {
             }
             if (b.grounded||water) {b.speed.x+=-std::sin(e.heading)*speed*.5;b.speed.z+=std::cos(e.heading)*speed*.5;}
             if (b.bumped&&b.grounded&&speed>0) b.speed.y=.42;
-            if (water) b.speed.y=std::min(b.speed.y+.1,.1);
+            if (water&&e.type!=Zombie&&e.type!=Skeleton) b.speed.y=std::min(b.speed.y+.1,.1); // Those two sink.
+            else if (water) b.speed.y=std::max(b.speed.y,-.1);
             slide(b,.5625,!hostile);
             const double f=b.grounded?.546:.91;b.speed={b.speed.x*f,(b.speed.y-.08)*.98,b.speed.z*f};
             if (hostile&&e.type!=Creeper&&e.type!=Skeleton&&e.type!=Blaze&&flat<1.3&&(e.type==Silverfish?body.at.y<b.at.y+.3&&body.at.y>b.at.y-1.8:std::abs(body.at.y-b.at.y)<2)&&!e.cooldown&&health>0&&

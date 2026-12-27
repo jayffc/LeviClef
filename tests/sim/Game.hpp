@@ -144,6 +144,7 @@ public:
     // Input as the launcher bridge sees it.
     bool left = false, leftEdge = false, use = false, useEdge = false;
     int key = 0, keyEdge = 0, slotKey = 0;
+    bool absentAir = false;                       // ground that is not loaded looks like air instead of nothing
     int inputLag = 0;                             // ticks until a button reaches the game
     bool deadButtons = false;                     // a launcher that drops every press
     struct Transfer { std::string collection, item; int age = 0; } transfer;

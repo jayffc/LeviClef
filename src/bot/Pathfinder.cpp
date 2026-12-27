@@ -515,6 +515,11 @@ double heuristicWeight() {
 
 double goalHeuristic(const Goal& goal, const BlockPos& pos, double weight) {
     if (goal.type == Goal::Type::Land) return 0;
+    if (goal.type == Goal::Type::AnyNear) {
+        double least = kCostInf;
+        for (const auto &c : goal.cells) least = std::min(least, goalHeuristic({Goal::Type::Near, c.x, c.y, c.z, goal.radius, {}}, pos, weight));
+        return least;
+    }
     if (goal.type == Goal::Type::Away) return weight * std::max(0., goal.radius - std::hypot(double(pos.x) - goal.x, double(pos.z) - goal.z));
     const double radius = (goal.type==Goal::Type::Near||goal.type==Goal::Type::NearXZ||goal.type==Goal::Type::Any) ? std::max(0,goal.radius) : 0;
     const double dx = std::max(0.0, std::abs(double(pos.x) - goal.x) - radius);
@@ -540,6 +545,10 @@ bool inGoal(const Goal &goal, const BlockPos &pos) {
                (goal.type==Goal::Type::NearXZ||std::abs(double(pos.y)-goal.y)<=goal.radius);
     case Goal::Type::Any:
         return std::find(goal.cells.begin(), goal.cells.end(), pos) != goal.cells.end();
+    case Goal::Type::AnyNear:
+        return std::any_of(goal.cells.begin(), goal.cells.end(), [&](const BlockPos &c) {
+            return std::abs(pos.x - c.x) <= goal.radius && std::abs(pos.y - c.y) <= goal.radius && std::abs(pos.z - c.z) <= goal.radius;
+        });
     case Goal::Type::Away:
         return std::hypot(double(pos.x) - goal.x, double(pos.z) - goal.z) >= goal.radius;
     case Goal::Type::Land:
@@ -556,6 +565,21 @@ Goal Goal::any(const BlockPos &around, std::vector<BlockPos> cells) {
         goal.radius = std::max({goal.radius, std::abs(p.x - around.x), std::abs(p.y - around.y), std::abs(p.z - around.z)});
     goal.cells = std::move(cells);
     return goal;
+}
+
+Goal Goal::anyNear(std::vector<BlockPos> cells) {
+    Goal goal{Type::AnyNear, cells.front().x, cells.front().y, cells.front().z, 1, {}};
+    goal.cells = std::move(cells);
+    return goal;
+}
+
+BlockPos Goal::closest(const BlockPos &pos) const {
+    if (cells.empty()) return {x, y, z};
+    const auto apart = [&](const BlockPos &c) {
+        const double dx = c.x - pos.x, dy = c.y - pos.y, dz = c.z - pos.z;
+        return dx * dx + dy * dy + dz * dz;
+    };
+    return *std::min_element(cells.begin(), cells.end(), [&](const auto &a, const auto &b) { return apart(a) < apart(b); });
 }
 
 bool Goal::isInGoal(const BlockPos &pos) const { return inGoal(*this, pos); }

@@ -6,6 +6,7 @@
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
 #include "Pathfinder.hpp"
+#include "Stride.hpp"
 #include "World.hpp"
 #include "AimController.hpp"
 
@@ -32,6 +33,8 @@ public:
     std::optional<BlockedEdge> tick(sdk::Player *player);
 
     void setPath(std::shared_ptr<const Path> path);
+    // The same route leading farther, or turning off somewhere ahead of the player.
+    void extend(std::shared_ptr<const Path> path) { if (mPath && path && mEdgeIndex < path->edges.size()) { mPath = std::move(path); mAim = std::min(mAim, mPath->edges.size() - 1); } }
     void reset(sdk::Player *player = nullptr);
     void pause(sdk::Player* player){clearInput(player);}
     // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
@@ -49,10 +52,18 @@ public:
         const auto wet = [&](std::size_t i) { return i < mPath->edges.size() && mPath->edges[i].water != PathEdge::Water::None; };
         return mPath && (wet(mEdgeIndex) || (mEdgeIndex && wet(mEdgeIndex - 1)));
     }
-    // The next cell of the current path.
+    // Whether one of the next moves comes that close to a place.
+    bool passes(const BlockPos& place, float radius, std::size_t moves) const {
+        for (std::size_t i = mEdgeIndex + 1; mPath && i < mPath->edges.size() && i < mEdgeIndex + moves; ++i) {
+            const auto& c = mPath->edges[i].dest;
+            if (std::hypot(float(c.x - place.x), float(c.z - place.z)) < radius && std::abs(c.y - place.y) <= 4) return true;
+        }
+        return false;
+    }
+    // The cell of the current path it is moving towards.
     std::optional<sdk::Vec3> heading() const {
         if (!mPath || mEdgeIndex >= mPath->edges.size()) return {};
-        return sdk::blockCenter(mPath->edges[mEdgeIndex].dest);
+        return sdk::blockCenter(mPath->edges[mAim > mEdgeIndex && mAim < mPath->edges.size() ? mAim : mEdgeIndex].dest);
     }
 
 private:
@@ -85,6 +96,10 @@ private:
     bool placeBlock(sdk::Player *player, const PlaceTask &task);
 
     bool straightAhead(const World &world, const BlockPos &origin) const;
+    BlockPos cellBefore(std::size_t edge) const { return edge ? mPath->edges[edge - 1].dest : mPath->start; }
+    bool stride(sdk::Player *player, const World &world, const sdk::Vec3 &pos, const sdk::Vec2 &rotation, float speed);
+    void turnTo(sdk::Player *player, const sdk::Vec3 &point, const sdk::Vec2 &rotation);
+    void nextEdge(std::size_t index);
     bool executeEdge(sdk::Player *player, const BlockPos& origin, const PathEdge &edge, const sdk::Vec3 &pos, const sdk::Vec2 &rotation);
 
     sdk::Player *mInputOwner = nullptr; // identity only; never dereferenced
@@ -100,6 +115,9 @@ private:
     sdk::Vec3 mLastPosition{0, 0, 0};
     AimController mV14WalkAim;
     bool mV14WalkAimFailed=false;
+    static constexpr std::size_t kNoAim = static_cast<std::size_t>(-1);
+    std::size_t mAim = kNoAim; // the edge whose cell it runs to in a straight line
+    int mSlow = 0, mCareful = 0; // ticks without headway on such a line, and left to go cell by cell after it
     bool mBreakingNow = false;
     bool mPlacingNow = false;
 };

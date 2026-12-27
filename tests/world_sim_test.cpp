@@ -32,6 +32,10 @@ const std::vector<Task> tasks{
     {"hands", {}, "goto -120 90", "", 0, 300},
     {"stone_pickaxe", {}, "supply stone_pickaxe 1", "stone_pickaxe", 1, 600},
     {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
+    // The same at night, with monsters; only when asked for by name.
+    {"night_goto", {{"stone_sword",1},{"stone_pickaxe",1},{"cobblestone",32},{"cooked_beef",8}}, "goto 140 -110", "", 0, 400},
+    {"night_logs", {{"stone_sword",1},{"stone_axe",1},{"cooked_beef",8}}, "mine wood_log 16", "", 16, 500},
+    {"night_iron", {{"stone_sword",1},{"stone_pickaxe",1},{"cobblestone",32},{"cooked_beef",8},{"torch",16}}, "mine iron_ore 8", "raw_iron", 8, 700},
     // Long ones, with animals and monsters; only when asked for by name.
     {"nether_prep", {}, "netherprep", "", 0, 10800, "Nether supplies ready"},
     {"portal", {{"diamond_pickaxe",1},{"iron_sword",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
@@ -57,7 +61,9 @@ const std::vector<Task> tasks{
     {"hut", {{"cobblestone",64},{"oak_planks",40},{"glass",2},{"dirt",16},{"stone_pickaxe",1},{"stone_axe",1},{"stone_shovel",1}}, "build", "", 0, 900},
 };
 
-struct Result { double seconds = 0, walked = 0, slowest = 0, health = 20; int mined = 0, got = 0; bool ok = false; char last[150]{}; };
+// What the seconds went into. Idle: on the spot with nothing in hand to do, which is what makes a player look lost.
+struct Spent { double run = 0, walk = 0, dig = 0, place = 0, screen = 0, idle = 0, hurt = 0; };
+struct Result { double seconds = 0, walked = 0, slowest = 0, health = 20; int mined = 0, got = 0; bool ok = false; char last[150]{}; Spent spent; };
 
 void surroundings(Game& g) {
     const auto feet = g.feet();
@@ -81,10 +87,30 @@ void surroundings(Game& g) {
     }
 }
 
+struct Clock {
+    double health = 20;
+    Spent spent; V at{}; std::size_t lines = 0; std::string doing = "start"; std::map<std::string, int> idle; int still = 0;
+    void tick(Game& g) {
+        const double moved = std::hypot(g.body.at.x - at.x, g.body.at.z - at.z), up = std::abs(g.body.at.y - at.y);
+        at = g.body.at;
+        spent.hurt += std::max(0., health - g.health); health = g.health;
+        for (; lines < g.log.size(); ++lines) {
+            doing = g.log[lines].text;
+            for (auto& c : doing) if (std::isdigit(static_cast<unsigned char>(c))) c = '#';
+        }
+        double& into = g.screen != Screen::None ? spent.screen : g.use ? spent.place : g.left ? spent.dig : moved > .23 ? spent.run : moved > .04 || up > .04 ? spent.walk : spent.idle;
+        into += .05;
+        if (&into == &spent.idle) ++idle[doing.substr(0, 60)];
+    }
+};
+
 Result run(const Task& task, unsigned seed, bool watch) {
     Game g(seed); g.verbose = watch;
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
-    nature::enter(g, seed, task.done);
+    if (std::getenv("SIM_ABSENT_AIR")) g.absentAir = true;
+    const bool night = !std::strncmp(task.name, "night", 5);
+    nature::enter(g, seed, task.done || night);
+    if (night) g.tick = 13200;
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     const bool dragon = !std::strncmp(task.name, "dragon", 6);
     if (!std::strcmp(task.name, "dragon_rough")) {
@@ -104,15 +130,23 @@ Result run(const Task& task, unsigned seed, bool watch) {
         }
     }
     std::string why;
+    Clock clock; clock.at = g.body.at;
     const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
     Plan plan = hut();
     try {
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { return task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { clock.tick(g); return task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 3600) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
-    if (watch) surroundings(g);
+    if (watch) {
+        surroundings(g);
+        std::vector<std::pair<int, std::string>> worst;
+        for (const auto& [what, ticks] : clock.idle) worst.emplace_back(ticks, what);
+        std::sort(worst.rbegin(), worst.rend());
+        for (std::size_t i = 0; i < worst.size() && i < 14; ++i) std::printf("  idle %6.1f s after: %s\n", worst[i].first / 20., worst[i].second.c_str());
+    }
     Result r{g.seconds(), g.travelled, g.slowest, g.health, g.mined};
+    r.spent = clock.spent;
     if (walk) {
         int x = 0, z = 0; std::sscanf(task.command, "goto %d %d", &x, &z);
         r.got = std::abs(g.feet().x - x) + std::abs(g.feet().z - z);
@@ -134,6 +168,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
 void print(const Task& task, unsigned seed, const Result& r) {
     std::printf("%-14s world %-3u %-6s %6.1f s %5.0f m %4d mined, has %3d, health %2.0f, slowest tick %4.1f ms  %s\n", task.name, seed,
                 r.ok ? "ok" : "FAILED", r.seconds, r.walked, r.mined, r.got, r.health, r.slowest, r.last);
+    std::printf("%14s runs %.1f, walks %.1f, digs %.1f, places %.1f, screens %.1f, idle %.1f s, hurt %.0f\n", "", r.spent.run, r.spent.walk, r.spent.dig, r.spent.place, r.spent.screen, r.spent.idle, r.spent.hurt);
 }
 
 }
@@ -146,7 +181,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<std::pair<const Task*, unsigned>> jobs;
-    for (const auto& task : tasks) if (only == "all" ? !task.done : only == task.name)
+    for (const auto& task : tasks) if (only == "all" ? !task.done && std::strncmp(task.name, "night", 5) : only == task.name)
         for (unsigned seed = 1; seed <= seeds; ++seed) jobs.push_back({&task, seed});
     std::vector<Result> results(jobs.size());
     std::map<pid_t, std::pair<std::size_t, int>> running;
@@ -170,12 +205,18 @@ int main(int argc, char** argv) {
     }
     int failed = 0;
     for (std::size_t i = 0; i < jobs.size();) {
-        const Task* task = jobs[i].first; int ok = 0, all = 0; double seconds = 0, slowest = 0;
+        const Task* task = jobs[i].first; int ok = 0, all = 0; double seconds = 0, slowest = 0, walked = 0; Spent sum;
         for (; i < jobs.size() && jobs[i].first == task; ++i, ++all) {
             slowest = std::max(slowest, results[i].slowest);
-            if (results[i].ok) { ++ok; seconds += results[i].seconds; } else print(*task, jobs[i].second, results[i]);
+            if (results[i].ok) {
+                ++ok; seconds += results[i].seconds; walked += results[i].walked;
+                const Spent& s = results[i].spent;
+                sum.run += s.run; sum.walk += s.walk; sum.dig += s.dig; sum.place += s.place; sum.screen += s.screen; sum.idle += s.idle; sum.hurt += s.hurt;
+            } else print(*task, jobs[i].second, results[i]);
         }
-        std::printf("%-14s %d of %d worlds, %.0f s on average, slowest tick %.0f ms\n", task->name, ok, all, ok ? seconds / ok : 0, slowest);
+        std::printf("%-14s %d of %d worlds, %.0f s on average, slowest tick %.0f ms", task->name, ok, all, ok ? seconds / ok : 0, slowest);
+        if (ok) std::printf(" | %.0f m, runs %.0f, walks %.0f, digs %.0f, places %.0f, screens %.0f, idle %.0f s, hurt %.0f", walked / ok, sum.run / ok, sum.walk / ok, sum.dig / ok, sum.place / ok, sum.screen / ok, sum.idle / ok, sum.hurt / ok);
+        std::puts("");
         failed += all - ok;
     }
     return failed ? 1 : 0;

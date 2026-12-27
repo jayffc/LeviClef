@@ -11,7 +11,8 @@
 #include <limits>
 namespace levibatone::bot {
 inline bool shallowWater(const auto& world,const BlockPos& p){
- if(terrain14::name(world,p)!="water"||!terrain14::fullSupport26(world,{p.x,p.y-1,p.z}))return false;
+ // While it spreads, running water has a name of its own; it can be waded all the same.
+ if(const auto name=terrain14::name(world,p);(name!="water"&&name!="flowing_water")||!terrain14::fullSupport26(world,{p.x,p.y-1,p.z}))return false;
  auto head=world.classify({p.x,p.y+1,p.z});
  if(head!=World::Class::Air&&head!=World::Class::Passable)return false;
  static constexpr BlockPos directions[]={{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};

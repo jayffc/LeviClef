@@ -26,7 +26,7 @@ inline bool junk(std::string_view item){
 }
 // A wooden or stone tool next to a better one of its kind.
 inline bool outclassed(const v12::Stock& stock,const std::string& item){
- for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})
+ for(const auto kind:{"pickaxe","axe","shovel","sword","spear","hoe"})
   if(const int t=v12::tier(item,kind);t==1||t==2){
    for(const auto& [id,n]:stock)if(n>0&&v12::tier(id,kind)>t)return true;
   }
@@ -61,14 +61,14 @@ inline constexpr int kNeeded=1<<20; // in `kept`: the task calls for it
 enum class Last { No, Junk /* also what the player owned before */, Blocks /* also the last building blocks */, Cheap /* also what is soon found again */ };
 // Tools, weapons and armor lie one to a slot. One of each will do.
 inline bool twice(const v12::Stock& stock,const std::string& item){
- if(v12::quantity(stock,item)<2)return false;
- for(const std::string_view end:{"_sword","_pickaxe","_axe","_shovel","_hoe","_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(end))return true;
+ if(v12::quantity(stock,item)<(item=="diamond_pickaxe"?v21::diamondPicks+1:2))return false;
+ for(const std::string_view end:{"_sword","_spear","_pickaxe","_axe","_shovel","_hoe","_helmet","_chestplate","_leggings","_boots"})if(item.ends_with(end))return true;
  return item=="shield"||item=="bow"||item=="flint_and_steel";
 }
 // Made again within seconds from stone and wood.
 inline bool simple(const std::string& item){
  if(item=="furnace"||item=="crafting_table")return true;
- for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})if(const int t=v12::tier(item,kind);t==1||t==2)return true;
+ for(const auto kind:{"pickaxe","axe","shovel","sword","spear","hoe"})if(const int t=v12::tier(item,kind);t==1||t==2)return true;
  return false;
 }
 // `kept` is what the player owned before the task: none of that goes, except for rubbish.
@@ -103,7 +103,7 @@ inline std::optional<Candidate> choose(const v13::Snapshot& bag,std::string_view
  // A tool stays until the better one is on the hotbar too.
  const auto needed=[&](const std::string& item){
   if(!outclassed(bag.stock,item))return false;
-  for(const auto kind:{"pickaxe","axe","shovel","sword","hoe"})if(const int t=v12::tier(item,kind);t>0)
+  for(const auto kind:{"pickaxe","axe","shovel","sword","spear","hoe"})if(const int t=v12::tier(item,kind);t>0)
    for(int i=0;i<9;++i)if(bag.slots[i].count>0&&v12::tier(bag.slots[i].item,kind)>t)return false;
   return true;
  };

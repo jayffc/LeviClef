@@ -20,6 +20,10 @@ constexpr std::array kPeaceful{2854 /* enderman */, 68388 /* zombified piglin */
 
 constexpr float kReach = 3.f;     // from the eyes to the body of a monster
 constexpr float kPersonal = 2.4f; // closer than this it can hit as well
+// A spear reaches farther than a sword but does nothing right in front, and needs a second between two thrusts.
+constexpr float kSpearNear = 2.2f, kSpearFar = 4.2f;
+constexpr int kThrust = 21;
+inline bool isSpear(const std::string& item) { return item.ends_with("_spear"); }
 constexpr int kSwing = 10;        // a monster just hit cannot be hurt for half a second
 // A creeper blows up a second and a half after coming within 3 blocks, unless the
 // player gets 7 blocks away or out of its sight.
@@ -210,6 +214,15 @@ std::optional<Way> nearest(const World& world, BlockPos here, std::size_t limit,
 template <class Accept>
 std::optional<Way> nearest(const World& world, const BlockPos& here, std::size_t limit, Accept accept) {
     return nearest(world, here, limit, accept, [](const BlockPos&) { return false; });
+}
+// How many sides of a cell are closed, for a rest where there is no better shelter.
+inline int walls(const World& world, const BlockPos& p) {
+    int n = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int x = p.x + (i == 0) - (i == 1), z = p.z + (i == 2) - (i == 3);
+        n += !world.canWalkThrough({x, p.y, z}) || !world.canWalkThrough({x, p.y + 1, z});
+    }
+    return n;
 }
 inline sdk::Vec3 eyeIn(const BlockPos& cell) { return {cell.x + .5f, cell.y + 1.62f, cell.z + .5f}; }
 // To within arm's length of `target`.

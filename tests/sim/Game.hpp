@@ -12,6 +12,7 @@
 #include <random>
 #include <string>
 #include <unordered_map>
+#include <set>
 #include <vector>
 #include "levibatone/sdk/Types.hpp"
 #include "levibatone/sdk/world/Actor.hpp"
@@ -142,7 +143,11 @@ public:
     // What happened.
     std::vector<Line> log;
     bool said(const std::string& text, int since = 0) const;
+    void wear(int uses);          // of the tool in the hand
     std::vector<std::string> damage;
+    bool dullSpear = false;       // thrusts that hit nothing
+    std::set<std::string> unknownRecipes;
+    int strikes = 0, spearReady = 0, jabs = 0; // blows that landed; when the spear can be thrust again
     double slowest = 0;                           // processor milliseconds of the slowest bot tick
     double travelled = 0;
     int mined = 0, placed = 0, jumps = 0, trampled = 0;
@@ -192,7 +197,6 @@ private:
     int hurtAt = -100; double hurtBy = 0;
     bool guarded(V from);                         // by a shield held up towards it
     int crouched = 0;
-    void wear(int uses);          // of the tool in the hand
     void breakBlock(BlockPos p);
     bool useOn(const Hit& hit);
     bool light(BlockPos p);
@@ -204,6 +208,8 @@ private:
     void slide(Body& body, double stepUp, bool careful);
     bool touches(const Body& body, const std::function<bool(const std::string&)>& test);
     bool free(const Box& box);
+    V current(const Box& box);
+    bool currents = true;        // liquids push whatever is in them
     bool clear(V from, V to);
     bool openSky(BlockPos p);
     std::vector<Box> solids(const Box& area);

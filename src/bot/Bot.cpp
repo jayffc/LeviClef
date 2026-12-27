@@ -705,6 +705,11 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
     }
     if(command=="beatgame"||command=="zerar"){
         if(args.size()!=1)return {"usage: beatgame"};
+        if(const auto* here=mV13CommandPlayer?mV13CommandPlayer->dimension():nullptr;here&&here->id()==2){ // No supplies in the End, and no way back but past the dragon.
+            auto result=executeCommand("dragon exit");
+            if(mV20Wait&&mV20Wait->action=="dragon")mOnward=mBeat=true;
+            return result;
+        }
         auto result=executeCommand("supply end_prep 1");
         if(mSupplySession.goal=="end_prep"){mOnward=mBeat=true;mSupplySession.endOpen=mEndOpenAt.has_value();result.push_back("Then the stronghold, the End portal and the dragon. stop ends it at any time");}
         return result;
@@ -1052,17 +1057,21 @@ bool Bot::beginV16Explore(sdk::Player* player){
     if(!player || mMode!=Mode::Mine || !Settings::get().getBool("exploreForBlocks",true) || !Settings::get().getBool("v16Explore",true))return false;
     if(mExploreTries>=std::clamp(Settings::get().getInt("v16ExploreLimit",12),1,32))return false;
     const auto feet=standingBlock(player);
-    static constexpr int dirs[8][2]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}};
     int attempt=mExploreTries++;
-    const int distance=std::clamp(Settings::get().getInt("mineScanRadius",32)*3/4,8,24); // mostly unseen terrain
+    // Legs of the same length whichever way, each through ground that is mostly unseen.
+    const int reach=std::clamp(Settings::get().getInt("mineScanRadius",32),12,32);
+    const auto distance=[&](int h){return h%2?reach*5/7:reach;};
     if(mV16Visited.empty() || !(mV16Visited.back()==feet))mV16Visited.push_back(feet);
-    // Prefer a waypoint distant from previously attempted regions, with rotating tie-break.
-    int chosen=attempt%8; double best=-1;
-    for(int i=0;i<8;++i){int k=(attempt+i)%8;BlockPos p{feet.x+dirs[k][0]*distance,feet.y,feet.z+dirs[k][1]*distance};
-        double nearest=1e30;for(const auto& old:mV16Visited)nearest=std::min(nearest,distSq(p,old));
-        if(nearest>best){best=nearest;chosen=k;}}
-    const auto& dir=dirs[chosen];
-    Goal g;g.type=Goal::Type::XZ;g.x=feet.x+dir[0]*distance;g.z=feet.z+dir[1]*distance;
+    // Straight on as long as that leads into new ground: turning at every stop looks at the same rock again.
+    if(mExploreHeading<0)mExploreHeading=int(std::lround(player->rotation().y/45.f))&7;
+    int chosen=mExploreHeading;double best=-1e9;
+    for(const int turn:{0,1,-1,2,-2,3,-3,4}){
+        const int h=(mExploreHeading+turn)&7;const double x=feet.x+kHeadings[h][0]*distance(h),z=feet.z+kHeadings[h][1]*distance(h);
+        double room=reach-2;for(const auto& old:mV16Visited)room=std::min(room,std::hypot(old.x-x,old.z-z));
+        if(const double score=room*4-std::abs(turn)*4;score>best){best=score;chosen=h;}
+    }
+    mExploreHeading=chosen;const int* dir=kHeadings[chosen];
+    Goal g;g.type=Goal::Type::XZ;g.x=feet.x+dir[0]*distance(chosen);g.z=feet.z+dir[1]*distance(chosen);
     const auto depth=player->dimension()&&player->dimension()->id()==0?oreDepth(v12::normalize(mMineTarget)):std::nullopt;
     // A staircase towards deeper terrain, not a vertical shaft. The V14 planner checks every edge.
     if(Settings::get().getBool("v14Dig",true) && depth && feet.y>*depth+2 && attempt%4!=3){
@@ -2153,6 +2162,10 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     const bool existingFrame=item=="end_prep"&&reusableOverworldFrame(player,stock,mPortalBookmarks[0]);
     if(mNoBread){stock.erase("wheat");stock.erase("hay_block");}
     auto step=v21::next(stock,mV12Hotbar,item,n,dimension,mSupplySession.endPearlsOverworld,existingFrame,mSupplySession.frugal,mSupplySession.endOpen);
+    // At the table anyway: a spear costs a stone and two sticks, and keeps monsters at arm's length.
+    if(player&&!mNoSpear&&dimension>=0&&step.action=="craft"&&step.station=="crafting_table"&&item.ends_with("_prep")&&v12::availableTier(mV12Hotbar,stock,"sword")>=2&&
+       v12::availableTier(mV12Hotbar,stock,"spear")<1&&v12::quantity(stock,"cobblestone")>=9&&v12::quantity(stock,"stick")>=4&&Settings::get().getBool("useSpear",true))
+        step=v12::next(stock,mV12Hotbar,"stone_spear",1);
     // What stands around and only has to be broken comes before any hunt, and is taken along
     // before there is need of it, whenever the next step leads away from here anyway.
     if(const bool hunting=step.action=="hunt"&&step.item=="raw_food";player&&dimension==0&&!mFoodPause&&(hunting||step.action=="mine"||step.action=="hunt"||step.action=="portal")){
@@ -2334,6 +2347,7 @@ std::vector<std::string> Bot::advanceV19Supply(const std::string& item,int n,int
     }
     if(step.action!="obtain"&&step.action!="hunt"&&step.action!="cast"&&step.action!="craft"&&step.action!="smelt"&&step.action!="equip"&&step.action!="station"){
         mSupplySession.paused=true;
+        if(mBeat&&step.item=="prepare_before_entering_end"){mSupplySession.clear();queueCommand("beatgame");return {"In the End already; the dragon has to be fought with what is here"};}
         return {"Supply paused: "+desc+"; original goal retained"};
     }
     if(!mV23NativeTried&&Settings::get().getBool("v23NativeSlots",false)){
@@ -2737,7 +2751,7 @@ bool Bot::tickV21Craft(sdk::Player* player){
     auto step=*mV20Wait;auto& w=World::get();bool hud=core::attack::gameplay(),ui=core::attack::uiReady();
     // Client UI pulse is allowed to send input, but must not read player memory on a different thread.
     if(!player&&(mV21CraftPhase==0||mV21CraftPhase==15||mV21CraftPhase==17||mV21CraftPhase==20||mV21CraftPhase==21))return true;
-    auto fail=[&](const char* why){if(mCraftRecipeItem=="bread"||mCraftRecipeItem=="wheat")mNoBread=true;if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::attack::releaseUse();core::attack::keyUp();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
+    auto fail=[&](const char* why){if(mCraftRecipeItem=="bread"||mCraftRecipeItem=="wheat")mNoBread=true;if(combat::isSpear(mCraftRecipeItem))mNoSpear=true;if(mV21Station&&terrain14::name(w,*mV21Station)=="crafting_table")mRecoveryStationSeen=mV21Station;mV24LastUi="craft phase "+std::to_string(mV21CraftPhase)+": "+why+"; "+core::v23::status()+"; "+core::v23::outputStatus();mV30LastUiFailure=mV24LastUi;core::attack::release();core::attack::releaseUse();core::attack::keyUp();core::v23::watch(false);resetV21Place();mV21CraftPhase=-1;log("V24 "+mV24LastUi);return false;};
     if(mV21CraftPhase<0)return false;
     auto phase=[&](int n){mV21CraftPhase=n;mV21CraftTicks=0;mV24LastUi="craft "+step.item+" phase "+std::to_string(n)+"; "+core::attack::uiStatus();
         if(n!=5&&n!=6)log("V24 "+mV24LastUi);};
@@ -3544,6 +3558,7 @@ bool Bot::canHeal(sdk::Player* player){
 // Where nobody is around: until the health has come back.
 bool Bot::tickRest(sdk::Player* player){
     if(mRestPause>0)--mRestPause;
+    if(mRest<=0)mNook.reset();
     if(mRest<=0){ // At half its health any monster may be the last: out in the Overworld a rest costs little.
         if(mTicks%20||mRestPause>0||mStruck>0||healthLost(player)<10||mV21Combat||mDirectBreakTarget||mV21Place||mFort||mFlight||!mV13Live||!mInventoryRequired.empty()||
            (mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())||!core::attack::gameplay()||!player->dimension()||player->dimension()->id()!=0||
@@ -3557,7 +3572,23 @@ bool Bot::tickRest(sdk::Player* player){
         else {mRestMore=0;mRestPause=2400;}
     }
     if(!mRest||inDeepWater(player)||mV21Combat||mDirectBreakTarget||mV21Place||mFort||!core::attack::gameplay())return false;
-    mHealTicks=std::max(mHealTicks,20);mExecutor.pause(player);return true;
+    mHealTicks=std::max(mHealTicks,20);
+    // No hole and no walls to be had: then at least not in the open, but where the fewest sides are.
+    if(const auto here=standingBlock(player);mNookAge<=0||!mNook){
+        mNook=here;mNookAge=400;int best=combat::walls(World::get(),here);
+        for(const int wanted:{3,2})if(best<wanted)if(const auto way=combat::nearest(World::get(),here,250,[&](const BlockPos& cell){return combat::walls(World::get(),cell)>=wanted&&!combat::ledge(World::get(),cell);})){
+            mNook=way->end;best=wanted;break;
+        }
+    }else{
+        --mNookAge;
+        if(here!=*mNook&&mEatItem.empty()){
+            if(const auto way=combat::nearest(World::get(),here,300,[&](const BlockPos& cell){return cell==*mNook;})){
+                mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump);return true;
+            }
+            mNook=here;
+        }
+    }
+    mExecutor.pause(player);return true;
 }
 // Raw meat is no loss any more.
 bool Bot::starving(sdk::Player* player){
@@ -3590,6 +3621,7 @@ bool Bot::tickBurrow(sdk::Player* player){
         if(mFort||lost<4||!dimension||dimension->id()!=0||!mV13Live||mV21Combat||mV21Place||mDirectBreakTarget||mTower.left>0||mLiquidTicks||inDeepWater(player)||
            !core::attack::gameplay()||!mInventoryRequired.empty()||!Settings::get().getBool("allowBreak",true)||!Settings::get().getBool("allowPlace",true)||
            beset(player,5.f)||!world.refresh(dimension->blockSource())||!canHeal(player))return false;
+        if(const auto seen=threats(player);mStruck>40&&std::any_of(seen.begin(),seen.end(),[](const auto& t){return t.shoots;}))return false; // Not under fire: it takes some seconds.
         const auto good=[&](const BlockPos& cell){return burrowFits(world,cell,mV12Hotbar);};
         std::optional<BlockPos> at;
         if(good(here))at=here;else if(const auto way=combat::nearest(world,here,250,good))at=way->end;
@@ -3628,7 +3660,7 @@ bool Bot::tickBurrow(sdk::Player* player){
         if(++b.slips>3)return leave(nullptr,200);
         enter(Stage::Go);return true;
     }
-    if((b.stage==Stage::Go||b.stage==Stage::Dig)&&feet.y>b.top.y-1.5f&&beset(player,3.f))return leave(nullptr,60); // Not with somebody at its heels.
+    if((b.stage==Stage::Go||b.stage==Stage::Dig)&&feet.y>b.top.y-1.5f&&(beset(player,3.f)||mStruck>50))return leave(nullptr,60); // Not with somebody at its heels.
     if((b.stage==Stage::Rest||b.stage==Stage::Open)&&(std::hypot(feet.x-middle.x,feet.z-middle.z)>1.5f||feet.y>b.top.y+2||feet.y<b.top.y-6))return leave(nullptr,200); // No longer there.
     if(b.stage==Stage::Rest&&b.rested>20&&mStruck>0){ // The lid once more, if it is only that.
         if(world.canWalkOn(lid)||block==mV12Hotbar.end()||++b.again>2)return leave("No peace in this hole; going on",400);
@@ -4086,6 +4118,15 @@ bool Bot::tickFire(sdk::Player* player){
     if(!mBurning){mBurning=true;core::attack::release();core::attack::keyUp();mV11Primed=false;log("Stepping out of a fire");}
     mExecutor.steer(player,sdk::blockCenter(step->cell),step->jump,!step->jump);return true;
 }
+int Bot::weaponSlot()const{
+    int slot=-1;for(const char* kind:{"sword","axe","pickaxe"})if(slot<1)slot=v12::choose(mV12Hotbar,{kind,1});
+    return slot;
+}
+bool Bot::underAttack(sdk::Player* player){
+    if(!player||!core::attack::gameplay()||!mV13Live||!player->dimension()||player->dimension()->id()==2||mBlazes.active||(!mV21Combat&&mStruck<=0)||
+       !sdk::nearbyAvailable()||!sdk::actorIsPlayer()||!World::get().refresh(player->dimension()->blockSource()))return false;
+    return mV21Combat||!threats(player).empty();
+}
 bool Bot::tickV21Combat(sdk::Player* player){
     // Each fight in a row that leads nowhere leaves more time for the task.
     const auto end=[&](const char* why,bool failed=false){
@@ -4130,10 +4171,12 @@ bool Bot::tickV21Combat(sdk::Player* player){
             return combat::worthStopping(t,me,travelling,ahead);
         }))return false;
         std::string error;if(!refreshV13(player,error))return false;
-        int slot=-1;for(const char* kind:{"sword","axe","pickaxe"})if(slot<1)slot=v12::choose(mV12Hotbar,{kind,1});
+        const int slot=weaponSlot();
         mExecutor.reset(player);core::attack::release();mV11Primed=false;mV11HeldTicks=0;
         if(!core::attack::selectSlot(std::max(slot,1)))return false; // Bare hands are better than ignoring it.
-        mFight={};mFight.sword=mFight.held=std::max(slot,1);mFight.passing=travelling;
+        mFight={};mFight.sword=mFight.held=std::max(slot,1);
+        mFight.passing=travelling&&!(mStruck>0&&healthLost(player)>=6); // One that is at its heels strikes again and again.
+        if(mSpearVain<4&&Settings::get().getBool("useSpear",true))for(int i=0;i<9;++i)if(combat::isSpear(mV12Hotbar[i])&&(!mFight.spear||mV12Hotbar[i]!="wooden_spear"))mFight.spear=i+1;
         for(int i=0;i<9;++i)if(mV12Hotbar[i]=="shield")mFight.shield=i+1;
         mV21Combat=true;mV21CombatAim.resetTarget();mV21CombatPoll=0;mFurnaceLeft=false;mFalseAlarms=0;
         log("V21 nearby monster; defending");return true;
@@ -4147,13 +4190,37 @@ bool Bot::tickV21Combat(sdk::Player* player){
         mFight.covering=false;mFight.swings=1; // The next fight may start soon.
         return end(placed>0?"Behind cover; resuming task":"No cover here; moving on with the task");
     }
-    if(++mFight.ticks>400)return end("V21 combat timeout; moving on with the task",true);
+    // As long as blows land it goes on, however many come one after the other.
+    if(++mFight.ticks>1600||++mFight.barren>300)return end("V21 combat timeout; moving on with the task",true);
     // Losing: away, as long as there is a way.
-    if(healthLost(player)>=13&&!seen.empty()&&!seen.front().creeper&&mFlightPause<=0){
+    // Swords wear out, often right now.
+    if(std::string error;mFight.ticks%30==0&&refreshV13(player,error)){
+        if(mFight.spear&&!combat::isSpear(mV12Hotbar[std::size_t(mFight.spear-1)]))mFight.spear=0;
+        if(const int slot=weaponSlot();slot>0&&slot!=mFight.sword&&v12::tier(mV12Hotbar[std::size_t(mFight.sword-1)],"sword")<1)mFight.sword=slot;
+    }
+    // Several of them at once win sooner.
+    const auto close=std::count_if(seen.begin(),seen.end(),[](const auto& t){return !t.shoots&&!t.tiny&&t.flat<5.f;});
+    if(healthLost(player)>=(close>=3?9:close==2?11:13)&&!seen.empty()&&!seen.front().creeper&&mFlightPause<=0){
         beginFlight(player,feetBlock(seen.front().at),true);log("Too hurt to fight; running");return true;
     }
-    if(mFight.pressed){core::attack::release();mFight.pressed=false;}
+    if(mFight.pressed&&--mFight.hold<=0){core::attack::release();mFight.pressed=false;}
     if(mFight.wait>0)--mFight.wait;
+    if(mFight.thrust>0)--mFight.thrust;
+    if(mFight.jabTicks>0){ // Whatever a blow hits is thrown back and up.
+        const auto it=std::find_if(seen.begin(),seen.end(),[&](const auto& t){return t.actor==mFight.jabbed;});
+        if(it==seen.end()||it->flat>mFight.jabbedFlat+.35f||it->at.y>mFight.jabbedAt.y+.2f){
+            mFight.jabTicks=mFight.vain=0;if(mFight.thrusted)mSpearVain=0;
+        }else if(--mFight.jabTicks==0){
+            ++mFight.vain;
+            if(mFight.thrusted&&++mSpearVain>=4){mFight.spear=0;log("The spear hits nothing here; back to the sword");}
+        }
+    }
+    // Something is in between that cannot be seen from here: no use standing there.
+    if(mFight.vain>=7){
+        const auto from=std::find_if(seen.begin(),seen.end(),[&](const auto& t){return t.actor==mFight.jabbed;});
+        if(from!=seen.end()&&from->shoots&&mFlightPause<=0){beginFlight(player,feetBlock(from->at),true);log("No blow gets through to this archer; leaving");return true;}
+        return end("No blow gets through; moving on with the task",true);
+    }
     if(tickCreeper(player,seen))return true;
     // On the way somewhere, whatever falls behind or only shoots from afar stays there: they are slower.
     // Not so a creeper that hisses already: it goes on as soon as the player comes back.
@@ -4185,6 +4252,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     mFight.quiet=mFight.chase=0;mFight.last=target->aim;
     const auto eye=eyePosition(player->position());
     const bool guard=mFight.shield&&target->shoots&&target->range>combat::kReach+.2f;
+    const bool creep=guard&&mFight.apart<=30; // Archers step back faster than anybody crouches along: then at a run.
     const auto rotation=player->rotation(),desired=AimController::angles(eye,target->aim);
     const auto aim=mV21CombatAim.tick(rotation,desired);
     if(aim.state==AimController::State::Failed){
@@ -4194,9 +4262,22 @@ bool Bot::tickV21Combat(sdk::Player* player){
     if((aim.delta.x||aim.delta.y)&&core::actions.applyTurnDelta)core::actions.applyTurnDelta(player,aim.delta);
     const auto off=AimController::error(desired,rotation);
     const float width=std::max(5.f,16.f/std::max(target->range,.5f)); // half a body, in degrees
-    if(!guard&&!mFight.wait&&mFight.ticks>4&&target->range<=combat::kReach+.2f&&std::abs(off.x)<width&&std::abs(off.y)<width){
+    const bool spearing=mFight.spear&&!creep&&!mFight.thrust&&target->range>combat::kSpearNear+(mFight.held==mFight.spear?0.f:.4f)&&target->range<combat::kSpearFar+2.f;
+    if(spearing){
+        if(holdInFight(mFight.spear)&&!mFight.wait&&mFight.ticks>4&&target->range<=combat::kSpearFar&&std::abs(off.x)<width*.7f&&std::abs(off.y)<width*.7f){
+            core::attack::keyUp();
+            if(core::attack::press()){
+                mFight.pressed=true;mFight.hold=1;mFight.wait=5;mFight.thrust=combat::kThrust;++mFight.swings;mFight.apart=mFight.barren=0;
+                mFight.jabbed=target->actor;mFight.jabbedAt=target->at;mFight.jabbedFlat=target->flat;mFight.jabTicks=12;mFight.thrusted=true;
+            }
+        }
+    }else if(!guard&&!mFight.wait&&mFight.ticks>4&&target->range<=combat::kReach+.2f&&std::abs(off.x)<width&&std::abs(off.y)<width){
         core::attack::keyUp(); // lowers the shield
-        if(holdInFight(mFight.sword)&&core::attack::press()){mFight.pressed=true;mFight.wait=combat::kSwing;++mFight.swings;mFight.apart=0;}
+        if(holdInFight(mFight.sword)&&core::attack::press()){
+            // After two in vain the button stays down for a moment: that clears vines and the like.
+            mFight.pressed=true;mFight.hold=mFight.vain>=2?14:1;mFight.wait=combat::kSwing+(mFight.vain>=2?8:0);++mFight.swings;mFight.apart=mFight.barren=0;
+            if(mFight.jabTicks<=0){mFight.jabbed=target->actor;mFight.jabbedAt=target->at;mFight.jabbedFlat=target->flat;mFight.jabTicks=9;mFight.thrusted=false;}
+        }
     }
     // Stay just out of its reach, and go after what keeps its distance.
     const auto here=standingBlock(player);
@@ -4212,7 +4293,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
         if(const auto way=combat::firmGround(World::get(),here,target->at);way&&way->steps<=6)step=way->first;
     }
     if(step){}
-    else if(!far&&target->flat<combat::kPersonal&&!target->shoots&&!target->tiny)step=combat::step(World::get(),here,target->aim,true,careful);
+    else if(!far&&target->flat<(mFight.spear&&mFight.wait>0?3.1f:combat::kPersonal)&&!target->shoots&&!target->tiny)step=combat::step(World::get(),here,target->aim,true,careful);
     else if(far&&++mFight.apart>(target->shoots?0:30)){
         const auto way=fightWay(player,target->aim);
         if(target->shoots&&mFight.apart%20==1){
@@ -4223,10 +4304,14 @@ bool Bot::tickV21Combat(sdk::Player* player){
                 if(again)mFight.covered=true;
                 else if(mDangers.size()<8)mDangers.push_back({here,3600}),mFight.danger=here,mFight.archer=target->actor;
                 if(mMode==Mode::Mine&&!mRecoveringPortableStation&&!mPickup){mGoal.reset();mScanState.reset();mPendingScan.reset();}
+                // It hid from this one a moment ago, came out and was shot at again: well away from here.
+                if(mHidAt&&mTicks-mHidAt<900&&healthLost(player)>=5&&mFlightPause<=0){
+                    mHidAt=0;beginFlight(player,feetBlock(target->at),true);log("No use hiding from this archer; leaving");return true;
+                }
                 const bool rush=mFight.passing&&healthLost(player)<10; // Quicker past it than behind a wall, while that is not too risky.
                 if(!rush&&takeCover(player,*target))return true;
                 if(!rush&&mCoverTicks<=1600)if(const auto hide=combat::shelter(World::get(),here,seen);hide&&hide->steps<=6){
-                    mCoverTicks+=400;mFight.shelter=hide->end;mFight.quiet=0;log("Hiding from an archer");return true;
+                    mCoverTicks+=400;mFight.shelter=hide->end;mFight.quiet=0;mHidAt=mTicks;log("Hiding from an archer");return true;
                 }
             }
         }
@@ -4236,10 +4321,10 @@ bool Bot::tickV21Combat(sdk::Player* player){
         if(!step&&mFight.apart>(target->shoots?10:60))return end("V21 monster out of reach; moving on with the task",true);
     }
     // A shield in the hand stops what comes from the front while the player crouches.
-    if(guard)holdInFight(mFight.shield);else if(mFight.held!=mFight.sword)holdInFight(mFight.sword);
+    if(guard&&(creep||!step))holdInFight(mFight.shield);else if(!spearing&&mFight.held!=mFight.sword)holdInFight(mFight.sword);
     if(step){ // Crouching keeps the player from stepping off a ledge.
         core::attack::keyUp();
-        mExecutor.steer(player,sdk::blockCenter(step->cell),step->jump,!step->jump&&target->range>4.f,guard&&step->cell.y>me.y-.5f);return true;
+        mExecutor.steer(player,sdk::blockCenter(step->cell),step->jump,!step->jump&&target->range>(guard?2.5f:4.f),creep&&step->cell.y>me.y-.5f);return true;
     }
     if(guard){mExecutor.steer(player,feetPosition(player->position()),false,false,true);return true;}
     mExecutor.pause(player);
@@ -5923,7 +6008,7 @@ std::optional<Bot::Prey> Bot::findPrey(sdk::Player* player,const HuntTarget& pro
             if(same)mHunt.alive=true;
             const auto at=static_cast<sdk::Actor*>(it->mActor)->position();
             if(!usablePlayerPosition(at))continue;
-            const float flat=std::hypot(at.x-me.x,at.z-me.z),score=flat+2*std::abs(at.y-me.y)-(same?8.f:0.f);
+            const float flat=std::hypot(at.x-me.x,at.z-me.z),way=flat+2*std::abs(at.y-me.y),score=same?way*.5f-6.f:way; // Another one has to be much nearer to turn around for.
             if(flat>far||score>=bestScore)continue;
             const auto cell=feetBlock(at);
             if(terrain14::hazard(world,cell)||(profile.surface&&!openToSky(world,cell))||(profile.hostile&&combat::lavaBeside(world,cell))||
@@ -6087,9 +6172,16 @@ bool Bot::tickHuntLeg(sdk::Player* player){
 // Close enough to run after it: face it, keep up and strike.
 bool Bot::chasePrey(sdk::Player* player,const Prey& prey,const HuntTarget& profile){
     auto& hunt=mHunt;auto& world=World::get();
-    const v12::Requirement weapon{"sword",huntSwordTier(profile)};
-    const int sword=v12::choose(mV12Hotbar,weapon);
+    v12::Requirement weapon{"sword",huntSwordTier(profile)};
+    int sword=v12::choose(mV12Hotbar,weapon);
+    // It broke in the middle of a fight, and the other side does not stop: on with whatever is at hand.
+    if(sword<1&&(hunt.hits>0||mStruck>0))for(const char* kind:{"sword","axe","pickaxe"})if(sword<1){weapon={kind,1};sword=v12::choose(mV12Hotbar,weapon);}
+    if(sword!=mHuntSlot){mHuntSlot=sword;mHuntWeaponReady=false;mHuntEquipRetries=0;}
     if(sword<1){
+        for(const auto& [id,count]:mV13Inventory.stock)if(count>0&&v12::tier(id,"sword")>=huntSwordTier(profile)){ // There is a spare one in the bag.
+            core::attack::release();hunt.pressed=false;mExecutor.reset(player);
+            mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return true;
+        }
         if(mSupplySession.goal=="end_prep"&&v12::availableTier(mV12Hotbar,mV13Inventory.stock,"sword")<weapon.minimum){
             const int steps=mV19SupplyBatches;
             stop();mSupplySession.progress(steps);
@@ -6141,14 +6233,16 @@ bool Bot::chasePrey(sdk::Player* player,const Prey& prey,const HuntTarget& profi
 // The shield and blocks for a shelter have to be at hand before anything in the
 // Nether is about. True once one of them is on its way to the hotbar.
 bool Bot::gearUpForNether(sdk::Player* player){
-    if(!player->dimension()||player->dimension()->id()!=1||!mInventoryRequired.empty()||mFort||mBlazes.active)return false;
-    const auto& bag=mV13Inventory;
+    if(!player->dimension()||!mInventoryRequired.empty()||mFort||mBlazes.active)return false;
+    const auto& bag=mV13Inventory;const bool nether=player->dimension()->id()==1;
     if(!v13::hotbarRoom(bag)&&(!v13::inventoryRoom(bag)||v13::mealSpare(bag).empty()))return false;
     const auto held=[&](const auto& wanted){return std::any_of(mV12Hotbar.begin(),mV12Hotbar.end(),wanted);};
     const auto block=[](const std::string& id){return v21::buildingBlock(id)&&!v12::woodPlanks(id);};
     std::string item;
-    if(v12::quantity(bag.stock,"shield")>0&&!held([](const auto& id){return id=="shield";}))item="shield";
-    else if(!held(block)){
+    if(nether&&v12::quantity(bag.stock,"shield")>0&&!held([](const auto& id){return id=="shield";}))item="shield";
+    else if(!nether||held(block)){
+        if(mSpearVain<4&&!held(combat::isSpear)&&v13::hotbarRoom(bag))for(const auto& [id,count]:bag.stock)if(count>0&&combat::isSpear(id))item=id;
+    }else{
         int most=15;
         for(const auto& [id,count]:bag.stock)if(count>most&&block(id)){most=count;item=id;}
     }
@@ -7255,6 +7349,13 @@ bool Bot::mineInReach(sdk::Player* player){
     if(mMode!=Mode::Mine||mV16Explore||!mGoal||mGoal->type!=Goal::Type::Near||mDirectBreakTarget||mV16PathDelay>0)return false;
     const BlockPos target{mGoal->x,mGoal->y,mGoal->z};
     if(!World::get().isSolid(target)||!safeV26Mine(player,target)||!directBreakInReach(player,target))return false;
+    // Running water carries the player off a little with every block: not from the very edge of its reach.
+    if(World::get().classify(standingBlock(player))==World::Class::Liquid){
+        auto back=eyePosition(player->position());
+        const float dx=back.x-target.x-.5f,dz=back.z-target.z-.5f,n=std::max(.01f,std::hypot(dx,dz));
+        back.x+=dx/n*.7f;back.z+=dz/n*.7f;
+        if(!v19Aim(World::get(),back,target)&&mExecutor.hasPath())return false;
+    }
     // It has to be in sight from where the run ends, too.
     auto rest=eyePosition(player->position());rest.x+=mTickStepX*1.2f;rest.z+=mTickStepZ*1.2f;
     if(mTickMoved>.1f&&!v19Aim(World::get(),rest,target))return false;
@@ -7400,7 +7501,7 @@ void Bot::tickDirectBreak(sdk::Player* player){
         if(mV12ToolDelay>0){--mV12ToolDelay;return;}
     }
     const auto eye = eyePosition(player->position());
-    mExecutor.reset(player);
+    mExecutor.reset();mExecutor.pause(player);
     if(!safeV26Mine(player,target)){failV18Break(player,target,"unsafe vertical cut");return;}
     const auto here=standingBlock(player);
     if(target.x==here.x&&target.z==here.z&&target.y==here.y-1)mV26FloorBreak=true;
@@ -7548,7 +7649,13 @@ void Bot::tickImpl(sdk::Player *player) {
     if(mCoverTicks>0)--mCoverTicks;
     for(auto* places:{&mDangers,&mNests})std::erase_if(*places,[](Danger& d){return --d.ticks<=0;});
     if(player&&tickFlight(player))return;
-    if(player&&mV13Live&&!mPreparingPickupRoom){
+    // Under attack the bag and the meal have to wait.
+    const bool attacked=underAttack(player);
+    if(attacked&&mV37HotbarPhase<=0&&mEatItem.empty()&&!mLiquidTicks&&!mFort&&!mBurrow&&(!mInventoryRequired.empty()||mDiscard.phase!=inventorypressure::Discard::Phase::Idle)){
+        if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle){core::attack::keyUp();mDiscard.reset();mPressurePoll=0;mDiscardPlace.reset();}
+        if(tickV21Combat(player))return;
+    }
+    if(player&&mV13Live&&!mPreparingPickupRoom&&!attacked){
         if(tickTidy(player))return;
         if(mDiscard.phase!=inventorypressure::Discard::Phase::Idle&&mDiscardPlace&&
            distSq(standingBlock(player),*mDiscardPlace)>2500.){

@@ -139,6 +139,7 @@ private:
     bool mV16Explore=false;
     int mV16PathDelay=0;
     std::vector<BlockPos> mV16Visited;
+    int mExploreHeading=-1; // which way it goes to look for ore
     std::optional<BlockPos> mV16AvoidStart,mV16AvoidDest;
     bool mV16InventoryAuto=true;
     OreMap mOres;
@@ -564,8 +565,19 @@ private:
         std::optional<BlockPos> danger; void* archer=nullptr; // in mDangers because of this one
         bool covered=false;                                   // shot at in the same place again
         int sword=1,shield=0,held=0,swap=0;                   // hotbar slots: both, the one in the hand
+        int barren=0;                                         // ticks since the last blow
+        int spear=0,thrust=0;                                 // its slot, and ticks until it can be used again
+        void* jabbed=nullptr;sdk::Vec3 jabbedAt{};float jabbedFlat=0;int jabTicks=0;bool thrusted=false; // whether a blow threw anything back
+        int vain=0,hold=0;                                    // blows in a row that did not; ticks to keep the button down
     } mFight;
     bool holdInFight(int slot);
+    int weaponSlot()const;               // the best there is on the hotbar, or none
+    bool underAttack(sdk::Player*);      // just hit, and whoever did it is about
+    int mHuntSlot=0;                     // the slot of the weapon in a hunt
+    int mSpearVain=0;                    // thrusts in a row that moved nothing
+    std::uint64_t mHidAt=0;              // when it last hid from an archer
+    bool mNoSpear=false;                 // the game has no such recipe
+    std::optional<BlockPos> mNook;int mNookAge=0; // where to rest without a shelter
     // The health lost, as far as that can be told from the fireballs that came close.
     int mHurt=0,mHurtTicks=0;            // estimate of the health lost, for when it cannot be read
     int mHealthTold=0,mHealthWait=0;     // 1: said that it can be read, -1: that it cannot

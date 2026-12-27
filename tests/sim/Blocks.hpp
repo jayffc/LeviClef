@@ -118,6 +118,7 @@ inline Tool tool(std::string_view item) {
 inline double damageOf(std::string_view item) {
     const auto t = tool(item);
     if (t.kind == "sword") return 4 + t.tier;
+    if (item.ends_with("_spear")) return item.starts_with("stone") ? 2 : item.starts_with("iron") ? 3 : item.starts_with("diamond") ? 4 : 1; // A netherite one does 5.
     if (t.kind == "axe") return 3 + t.tier;
     if (t.kind == "pickaxe") return 2 + t.tier;
     return 1;

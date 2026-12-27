@@ -101,9 +101,12 @@ void surroundings(Game& g) {
 struct Clock {
     double health = 20;
     Spent spent; V at{}; std::size_t lines = 0; std::string doing = "start"; std::map<std::string, int> idle; int still = 0;
+    std::map<std::string, double> struck; int quiet = 0, swings = 0; // hit while doing nothing about it
     void tick(Game& g) {
         const double moved = std::hypot(g.body.at.x - at.x, g.body.at.z - at.z), up = std::abs(g.body.at.y - at.y);
         at = g.body.at;
+        quiet = moved > .06 || int(g.strikes) != swings ? 0 : quiet + 1; swings = int(g.strikes);
+        if (g.health < health && quiet > 15) struck[(g.damage.empty() ? "?" : g.damage.back()) + (g.screen != Screen::None ? " at a screen, after: " : " after: ") + doing.substr(0, 60)] += health - g.health;
         spent.hurt += std::max(0., health - g.health); health = g.health;
         for (; lines < g.log.size(); ++lines) {
             doing = g.log[lines].text;
@@ -162,6 +165,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
         std::vector<std::pair<int, std::string>> worst;
         for (const auto& [what, ticks] : clock.idle) worst.emplace_back(ticks, what);
         std::sort(worst.rbegin(), worst.rend());
+        for (const auto& [what, lost] : clock.struck) std::printf("  STILL %5.1f by %s\n", lost, what.c_str());
         for (std::size_t i = 0; i < worst.size() && i < 14; ++i) std::printf("  idle %6.1f s after: %s\n", worst[i].first / 20., worst[i].second.c_str());
     }
     Result r{g.seconds(), g.travelled, g.slowest, g.health, g.mined};

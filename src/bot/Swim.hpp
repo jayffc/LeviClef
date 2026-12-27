@@ -21,7 +21,8 @@ inline bool floats(const auto& world, const BlockPos& p) {
         const auto c = world.classify({p.x + d.x, p.y, p.z + d.z});
         if (c == World::Class::Dangerous || c == World::Class::Unknown) return false;
     }
-    return terrain14::name(world, p) == "water" && !shallowWater(world, p);
+    const auto name = terrain14::name(world, p);
+    return (name == "water" || name == "flowing_water") && !shallowWater(world, p);
 }
 
 // Where a swimmer in this column comes up.

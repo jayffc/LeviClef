@@ -24,10 +24,18 @@ inline std::vector<BlockPos> nearby(const BlockPos& feet,int radius,int minY,int
  std::stable_sort(result.begin(),result.end(),[&](auto a,auto b){return cost(a)<cost(b);});
  return result;
 }
+// Whether the player can still leave, on foot or by digging, once a workstation stands at p:
+// routes never break one, so four of them around the player are a cell.
+inline bool leavesWay(const World& world,const BlockPos& feet,const BlockPos& p){
+ const auto open=[&](const BlockPos& c){return c!=p&&(world.canWalkThrough(c)||terrain14::natural(terrain14::name(world,c)));};
+ for(const BlockPos d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}})
+  if(open({feet.x+d.x,feet.y,feet.z+d.z})&&open({feet.x+d.x,feet.y+1,feet.z+d.z}))return true;
+ return false;
+}
 inline std::vector<PlaceTask> placements(const World& world,const BlockPos& feet,const std::vector<BlockPos>& rejected,int radius=3){
  std::vector<PlaceTask> result;
  for(const auto& p:nearby(feet,radius,-2,1)){
-  if(std::find(rejected.begin(),rejected.end(),p)!=rejected.end()||!safeTarget(world,p,feet))continue;
+  if(std::find(rejected.begin(),rejected.end(),p)!=rejected.end()||!safeTarget(world,p,feet)||!leavesWay(world,feet,p))continue;
   result.push_back({p,{p.x,p.y-1,p.z},1});
  }
  return result;
@@ -50,7 +58,7 @@ inline std::vector<BlockPos> niches(const World& world,const BlockPos& feet,cons
   const BlockPos p{feet.x+d.x,feet.y+dy,feet.z+d.z};
   const auto name=terrain14::name(world,p);
   if(std::find(rejected.begin(),rejected.end(),p)==rejected.end()&&terrain14::natural(name)&&!terrain14::building(name)&&
-     terrain14::diggable(world,p)&&!terrain14::looseAbove(world,p)&&support(world,{p.x,p.y-1,p.z}))result.push_back(p);
+     terrain14::diggable(world,p)&&!terrain14::looseAbove(world,p)&&support(world,{p.x,p.y-1,p.z})&&leavesWay(world,feet,p))result.push_back(p);
  }
  return result;
 }

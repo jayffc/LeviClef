@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.43-dev**.
+This document describes the experimental development branch through **1.6.44-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,35 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.44-dev running water, fights and the search for ores and mobs
+
+Reports from a phone: the bot gets stuck in running water; it stands still in a fight without
+cover and dies; it goes back and forth while it looks for ores and mobs.
+
+The simulated water had no current, which hid the first one. It now pushes like the game's.
+
+| Fault | Correction | Test |
+|---|---|---|
+| The current carried the bot out of reach of the block it was digging, over and over | It steps against the current, and does not start at the very edge of its reach | `mines_beside_a_spring` |
+| `flowing_water` was no water to swim or wade in | Both names count | `water_named_flowing`, `wades_a_stream`, `up_a_stream`, `out_of_a_waterfall`, `down_a_river_with_falls` |
+| After 20 seconds a fight counted as lost, however well it went, and the bot ignored the monsters | It goes on as long as it strikes | `sword_against_zombies` |
+| It stood in front of an archer whose body it could see but not hit, until it died | Blows that throw nothing back are noticed; then it leaves | seen in a whole simulated game |
+| It hid from an archer, came out and was shot, over and over | The second time it leaves | `archer_on_a_pillar` |
+| Nothing kept monsters at a distance | A spear, from 2 to 4 blocks | `spear_keeps_zombies_off`, `spear_that_does_nothing`, `makes_a_spear_along_the_way`, `no_recipe_for_a_spear` |
+| The search for ore turned at every stop and came back over the same rock | Straight on into new ground | `looks_for_ore_straight_on` |
+| A hunt turned around for every animal that came a little nearer | It stays with the one it goes after, unless another is less than half as far | measured in whole games |
+| It put on armor and emptied the bag while an archer shot at it | The fight comes first | `fights_before_it_tidies_up` |
+| An archer that steps back was followed at a crouch behind the shield, for ever | After a short while at a run | `fights_before_it_tidies_up` |
+| The sword broke on an enderman, and the hunt waited for another one | On with the next best weapon | `sword_breaks_on_an_enderman` |
+| Through the open portal while still gathering: `beatgame` looked for supplies in the End and walked into the void | On to the dragon | `falls_into_the_end_unprepared` |
+| Four furnaces around the player closed it in | The last way out stays open | `does_not_wall_itself_in_with_furnaces` |
+| One diamond pickaxe wore out on the way | Three are made | `three_diamond_pickaxes` |
+
+The reach and the damage of the spear come from public descriptions and have not been measured on a phone.
+
+Device check: `!mine coal_ore 4;` next to running water. Then, with a stone sword and
+`!supply stone_spear 1;`, let a zombie come: the bot must thrust before it is close, and the zombie must be thrown back.
 
 ## 1.6.43-dev the way to a fortress
 

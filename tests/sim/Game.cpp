@@ -133,6 +133,28 @@ Game::Game(unsigned seed) : random(seed) {
 }
 Game::~Game() { game = nullptr; }
 
+// The way the liquid around a body runs: towards lower levels and over edges, down where it falls.
+V Game::current(const Box& box) {
+    V sum;
+    for (int x=int(std::floor(box.x0));x<=int(std::floor(box.x1-1e-6));++x) for (int y=int(std::floor(box.y0));y<=int(std::floor(box.y1-1e-6));++y)
+        for (int z=int(std::floor(box.z0));z<=int(std::floor(box.z1-1e-6));++z) {
+            const BlockPos p{x,y,z}; const auto name=at(p); if (!isLiquid(name)) continue;
+            const auto level=[&](BlockPos q){const auto it=levels.find(spot(q));return it==levels.end()?8:it->second;};
+            const auto same=[&](BlockPos q){const auto n=at(q);return isWater(name)?isWater(n):isLava(n);};
+            V way; const int own=level(p);
+            for (const auto& d:{BlockPos{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}) {
+                const BlockPos q{x+d.x,y,z+d.z}; int fall=0;
+                if (same(q)) fall=own-level(q);
+                else if (free({q.x+.01,q.y+.01,q.z+.01,q.x+.99,q.y+.99,q.z+.99})&&same({q.x,q.y-1,q.z})) fall=own-level({q.x,q.y-1,q.z})+8;
+                way.x+=d.x*fall;way.z+=d.z*fall;
+            }
+            if (same({x,y+1,z})&&levels.contains(spot({x,y+1,z}))) way.y-=6;
+            if (const double n=std::hypot(way.x,way.y,way.z);n>0) {sum.x+=way.x/n;sum.y+=way.y/n;sum.z+=way.z/n;}
+        }
+    if (const double n=std::hypot(sum.x,sum.y,sum.z);n>0) sum={sum.x/n,sum.y/n,sum.z/n};
+    return sum;
+}
+
 Game::Chunk* Game::chunk(int cx, int cz, bool force) {
     const BlockPos here = feet();
     if (!force && std::max(std::abs(cx-div16(here.x)), std::abs(cz-div16(here.z))) > loadedChunks) return nullptr;
@@ -349,6 +371,10 @@ void Game::stepPlayer() {
         const V kept=body.speed;body.speed={kept.x*.25,kept.y*.05,kept.z*.25};slide(body,.5625,sneak);body.speed={};body.fallen=0;
     } else slide(body,wet&&!body.grounded?0:.5625,sneak);
     if (wet) {
+        if (currents) if (const V push=current(boxOf(body)); push.x||push.z||push.y) { // It carries along whatever stands in it.
+            const double force=water?.014:.0023;
+            body.speed={body.speed.x+push.x*force,body.speed.y+push.y*force,body.speed.z+push.z*force};
+        }
         const double drag=water?.8:.5;
         body.speed={body.speed.x*drag,body.speed.y*drag-(water?.005:.02),body.speed.z*drag};
         if (body.bumped) {
@@ -402,7 +428,7 @@ Game::Hit Game::look(double reach) {
                 best={{x,y,z},t->second,t->first,nullptr,true};
     }
     for (auto& e:entities) if (e->type!=ItemType&&e->type!=PlayerArrow&&e->type!=BreathCloud&&e->type!=DragonFireball&&e->health>0)
-        if (const auto t=enter(boxOf(e->body),eye,dir);t&&t->first<=std::min(reach,3.)&&t->first<best.distance)
+        if (const auto t=enter(boxOf(e->body),eye,dir);t&&t->first<=std::min(reach,slots[selected].item.ends_with("_spear")?4.5:3.)&&t->first<best.distance)
             best={{},-1,t->first,e.get(),false};
     return best;
 }
@@ -575,8 +601,11 @@ void Game::stepHands() {
     if (screen!=Screen::None) {digging.reset();progress=0;eating=0;return;}
     if (pressed||left) {
         const auto hit=look(5);
-        if (hit.entity&&pressed&&hit.distance<=3) { // Monsters have to be closer than blocks.
-            auto& e=*hit.entity;e.angry=true;
+        // Monsters have to be closer than blocks. A spear reaches farther, but nothing right in front, and takes a second between two thrusts.
+        const bool spear=slots[selected].item.ends_with("_spear");
+        if (hit.entity&&pressed&&(spear?!dullSpear&&hit.distance>=2&&tick>=spearReady:hit.distance<=3)) {
+            auto& e=*hit.entity;e.angry=true;++strikes;
+            if (spear) {spearReady=int(tick)+(slots[selected].item=="stone_spear"?15:slots[selected].item=="wooden_spear"?13:19);++jabs;}
             if (e.age>=e.immune) {
                 e.immune=e.age+10;const bool big=e.type==EnderDragon;const double blow=damageOf(slots[selected].item);e.health-=big?blow/4+1:blow;e.panic=60;exhaustion+=.1;wear(1);
                 const double dx=e.body.at.x-body.at.x,dz=e.body.at.z-body.at.z,n=std::max(.01,std::hypot(dx,dz));
@@ -1066,6 +1095,7 @@ bool craft(const std::string& item) {
         known[kind + "_planks"] = {4, "inventory", {{kind + "_log", 1}}};
     const auto it = known.find(item);
     if (it == known.end() || it->second.station == "furnace") return false;
+    if (game->unknownRecipes.contains(item)) return false;
     const auto& recipe = it->second;
     if (recipe.station == "crafting_table" && game->screen != Screen::Table) return false;
     auto slots = game->slots;

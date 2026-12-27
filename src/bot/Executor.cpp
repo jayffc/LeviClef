@@ -62,6 +62,7 @@ Executor::Snapshot Executor::snapshot() const {
 void Executor::setPath(std::shared_ptr<const Path> path) {
     mV14WalkAim.resetTarget();mV14WalkAimFailed=false;
     mPath = std::move(path);
+    mHold.reset();
     mAim = kNoAim;
     mSlow = mCareful = 0;
     mBreakingNow = mPlacingNow = false;
@@ -405,7 +406,24 @@ bool Executor::executeEdge(sdk::Player *player, const BlockPos& origin, const Pa
     return applyInput(player, input);
 }
 
+void Executor::pause(sdk::Player *player) {
+    const auto raw = player ? player->position() : sdk::Vec3{};
+    if (player && usablePlayerPosition(raw) && Settings::get().getBool("v5MoveEnabled", true)) {
+        const auto feet = feetPosition(raw);
+        if (World::get().classify(feetBlock(feet)) == World::Class::Liquid) {
+            const auto at = mHold && std::hypot(mHold->x - feet.x, mHold->z - feet.z) < 1.2f && std::abs(mHold->y - feet.y) < 1.f ? *mHold : feet;
+            // The current takes most of a step to stand against: with full force after a hand's breadth.
+            steer(player, {feet.x + (at.x - feet.x) * 6, at.y, feet.z + (at.z - feet.z) * 6}, false);
+            mHold = at;
+            return;
+        }
+    }
+    mHold.reset();
+    clearInput(player);
+}
+
 void Executor::steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint, bool sneak) {
+    mHold.reset();
     if (!player || !Settings::get().getBool("v5MoveEnabled", true)) return;
     const auto raw = player->position();
     const auto rotation = player->rotation();
@@ -480,7 +498,9 @@ std::optional<Executor::BlockedEdge> Executor::tick(sdk::Player *player) {
     mLastPosition = pos;
 
     ++mEdgeTicks;
-    const double timeout = edge.cost * 4 + Settings::get().getInt("movementTimeoutTicks", 100);
+    // Against a current it takes four times as long.
+    const bool wading = world.classify(feetBlock(pos)) == World::Class::Liquid;
+    const double timeout = edge.cost * (wading ? 12 : 4) + Settings::get().getInt("movementTimeoutTicks", 100);
     if (mEdgeTicks > timeout || mStuckTicks > 60) {
         return blocked();
     }

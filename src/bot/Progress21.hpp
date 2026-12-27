@@ -33,6 +33,14 @@ inline bool preferGoldBoots(const std::string& goal,int dimension,const v12::Sto
  return goal=="end_prep"&&(dimension==1||(dimension==0&&
         v12::quantity(stock,"blaze_rod")<endIngredients(stock).rodsNeeded));
 }
+// One wears out in the middle of nowhere: the diamonds for the spares are mined along with the first.
+inline constexpr int diamondPicks=3;
+inline std::optional<v12::Need> diamondPick(const v12::Stock& s,const v12::Hotbar& h,bool wanted,bool frugal){
+ const int owned=v12::quantity(s,"diamond_pickaxe");
+ if(wanted&&!satisfied(s,h,"diamond_pickaxe",1))return v12::next(s,h,"diamond_pickaxe",frugal?1:diamondPicks);
+ if(owned>0&&owned<diamondPicks&&v12::quantity(s,"diamond")>=3)return v12::next(s,h,"diamond_pickaxe",owned+1);
+ return {};
+}
 inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
  if(step.action=="hunt")return kind=="sword";
  if(step.action=="cast")return kind=="pickaxe";
@@ -176,7 +184,8 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  if(!satisfied(s,h,"iron_pickaxe",1)&&v12::availableTier(h,s)<3)return v12::next(s,h,"iron_pickaxe",1);
  if(goal=="diamond_route")return v12::next(s,h,"diamond",n);
  std::vector<P> prep={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1}};
- if(!existingNetherFrame||goal=="nether_mine_prep")prep.push_back({"diamond_pickaxe",1});
+ for(auto& [id,q]:prep)if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);
+ if(const auto step=diamondPick(s,h,!existingNetherFrame||goal=="nether_mine_prep",frugal))return *step;
  prep.insert(prep.end(),{{"bucket",1},{"flint_and_steel",1},{"golden_boots",1}});
  if(goal=="nether_mine_prep")prep.push_back({"obsidian",10});
  for(auto& [id,q]:prep)if(!satisfied(s,h,id,q))return v12::next(s,h,id,q);

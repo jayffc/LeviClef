@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.43-dev**.
+This guide describes the experimental development branch through **1.6.44-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -109,8 +109,8 @@ preparation commands above to avoid ambiguity.
 
 The planner works through tool milestones, cooked food, combat/armor
 supplies and other supported resources. Current targets include an iron sword,
-shield, iron armor, diamond pickaxe, bucket, flint and steel, golden boots and
-building blocks. Existing higher-tier pickaxes satisfy earlier tool milestones.
+shield, iron armor, three diamond pickaxes (since 1.6.44-dev, so that there is a spare one when
+the first wears out), bucket, flint and steel, golden boots and building blocks. Existing higher-tier pickaxes satisfy earlier tool milestones.
 It requests a batch of 16 logs when wood drops below eight plank equivalents,
 and does not request a torch reserve. Automatic torch placement is disabled,
 including when an older configuration enabled it.
@@ -519,8 +519,8 @@ hits it as soon as it comes within reach and keeps just outside its reach. It
 walks up to skeletons it can see within 14 blocks. On a journey it only stops for
 monsters in its way. It never attacks endermen or zombified piglins, nor piglins
 while it wears gold armor. It uses the best sword, axe or pickaxe on the hotbar.
-After 20 seconds, or when it cannot reach the monster, it continues the task and
-does not defend itself for one second, or longer after several such fights in a
+After 15 seconds without a blow, or when it cannot reach the monster, it continues the task
+and does not defend itself for one second, or longer after several such fights in a
 row, up to ten seconds. `!set v21Combat false;` turns the defense off.
 
 Since 1.6.33-dev it runs from a creeper that is about to blow up. When it cannot get
@@ -529,6 +529,19 @@ near that place alone for three minutes. For a minute after a fight it eats earl
 to heal.
 **A skeleton can kill it as long as it has no armor**, so keep an eye on the health bar
 during the first half hour.
+
+Since 1.6.44-dev it fights in more ways:
+
+- **Spear.** With a spear on the hotbar it thrusts at monsters 2 to 4 blocks away, which throws
+  them back, and takes the sword for those that come closer. `!supply stone_spear 1;` makes one;
+  the big supply goals make it along the way, once a crafting table is open anyway. If four
+  thrusts in a row move nothing, it goes back to the sword and says so.
+  `!set useSpear false;` turns the spear off.
+- **It leaves sooner.** Against two monsters at once it runs at 9 of 20 health, against three at 11.
+- **Archers.** If it is shot at again after hiding, it leaves the area instead of coming out
+  and hiding again. When its blows do not get through, it leaves as well.
+- **Resting.** Where it can neither dig in nor wall itself in, it goes to a place with
+  walls on two or three sides instead of waiting in the open.
 
 Since 1.6.42-dev the bot takes the health from the player's own list of attributes in the
 game, the same place that the hearts are drawn from. It says so once after the start:
@@ -545,8 +558,8 @@ counts the blows it notices. Please report a number that differs from the hearts
 `goto`, `mine`, `getto` and `follow` routes may cross deep, still water when
 walking round takes clearly longer; `explore` does so once four directions have
 failed on land. The bot holds jump to keep its head above the water, and can only
-climb out onto a bank one block above the surface. It neither dives nor swims in
-flowing water or lava. It does not mine, fight or eat while afloat.
+climb out onto a bank one block above the surface. It never dives. Since 1.6.44-dev it also crosses
+running water, and steps against the current while it digs, places or waits in it. It does not mine, fight or eat while afloat.
 
 If a task ends in deep water, for example because a `goto` target lies in a lake,
 the bot swims to the nearest shore. With no shore in sight it stays at the surface

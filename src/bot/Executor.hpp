@@ -39,7 +39,8 @@ public:
     // The same route leading farther, or turning off somewhere ahead of the player.
     void extend(std::shared_ptr<const Path> path) { if (mPath && path && mEdgeIndex < path->edges.size()) { mPath = std::move(path); mAim = std::min(mAim, mPath->edges.size() - 1); } }
     void reset(sdk::Player *player = nullptr);
-    void pause(sdk::Player* player){clearInput(player);}
+    // Stands still, also where water runs: there it takes steps against the current.
+    void pause(sdk::Player* player);
     // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
     void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint = false, bool sneak = false);
     bool hasPath() const { return mPath != nullptr; }
@@ -116,6 +117,7 @@ private:
     int mPlaceCooldown = 0;
     int mEdgeTicks = 0;
     int mStuckTicks = 0;
+    std::optional<sdk::Vec3> mHold; // where it stands in the water
     sdk::Vec3 mLastPosition{0, 0, 0};
     AimController mV14WalkAim;
     bool mV14WalkAimFailed=false;

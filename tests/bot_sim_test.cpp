@@ -182,6 +182,113 @@ SCENARIO(swims_across_river) {
     finish(g, 25);
     CHECK(atXZ(g, 30, 0)); unharmed(g);
 }
+// ----- Running water -----
+static void settle(Game& g, double seconds = 12) { g.run(seconds, [] { return false; }); }
+SCENARIO(wades_a_stream) { // It runs along z, across the way.
+    g.fill({5, 63, -3}, {8, 63, 24}, "air"); g.fill({5, 63, -3}, {8, 63, -3}, "water");
+    for (int x = 5; x <= 8; ++x) g.update({x, 63, -3}, 1);
+    settle(g); g.command("goto 15 64 0");
+    finish(g, 20);
+    CHECK(atXZ(g, 15, 0)); unharmed(g);
+}
+SCENARIO(up_a_stream) { // One block wide, no way around, and it runs towards the player.
+    g.fill({3, 63, -2}, {24, 68, 2}, "bedrock"); g.fill({3, 64, 0}, {24, 65, 0}, "air");
+    g.put({12, 64, 0}, "water"); g.update({12, 64, 0}, 1);
+    settle(g); g.command("goto 22 64 0");
+    finish(g, 40);
+    CHECK(atXZ(g, 22, 0)); unharmed(g);
+}
+SCENARIO(out_of_a_waterfall) { // Under the fall, in the pool that it fills.
+    g.fill({-6, 64, -6}, {6, 72, 6}, "stone"); g.fill({-3, 64, -3}, {3, 72, 3}, "air");
+    g.fill({-3, 62, -3}, {3, 63, 3}, "air"); g.put({0, 72, -3}, "water"); g.update({0, 72, -3}, 1);
+    settle(g, 20); g.place(.5, 63, -1.5); g.give("stone_pickaxe"); g.command("goto 30 64 0");
+    finish(g, 90);
+    CHECK(atXZ(g, 30, 0)); unharmed(g);
+}
+SCENARIO(mines_beside_a_spring) { // Water runs out of the wall over the floor of a cave; the ore is behind it.
+    g.fill({-8, 64, -8}, {20, 72, 8}, "stone"); g.fill({-5, 64, -3}, {8, 67, 3}, "air");
+    g.put({8, 66, 0}, "water"); g.update({8, 66, 0}, 1);
+    for (int z = -2; z <= 2; ++z) g.put({9, 65, z}, "coal_ore");
+    settle(g, 20); g.give("stone_pickaxe"); g.give("cobblestone", 32); g.command("mine coal_ore 5");
+    CHECK(g.run(60, [&] { return g.count("coal") >= 4; })); unharmed(g); // The fifth holds back the spring.
+}
+SCENARIO(water_named_flowing) { // The game's other name for water: standing in it, shallow and deep, all the way across.
+    g.fill({-2, 63, -20}, {8, 63, 20}, "flowing_water"); g.fill({9, 60, -20}, {15, 63, 20}, "flowing_water");
+    g.place(.5, 63, .5); g.command("goto 22 64 0");
+    finish(g, 40); CHECK(atXZ(g, 22, 0)); unharmed(g);
+}
+SCENARIO(down_a_river_with_falls) { // Steps of water, each with its own current.
+    for (int i = 0; i < 4; ++i) { g.fill({4 + i * 6, 62 - i, -6}, {9 + i * 6, 70, 6}, "air"); g.fill({4 + i * 6, 62 - i, -6}, {9 + i * 6, 62 - i, 6}, "stone"); }
+    for (int z = -3; z <= 3; ++z) { g.put({4, 63, z}, "water"); g.update({4, 63, z}, 1); }
+    settle(g, 30); g.give("stone_pickaxe"); g.command("goto 27 60 0");
+    finish(g, 60); CHECK(atXZ(g, 27, 0)); g.command("goto 0 64 0"); finish(g, 60); CHECK(atXZ(g, 0, 0)); unharmed(g);
+}
+// ----- Spear -----
+static void besieged(Game& g, bool spear) {
+    g.fill({2, 63, -4}, {10, 63, 4}, "stone"); for (int z = -4; z <= 4; ++z) g.put({5, 64, z}, "coal_ore");
+    g.give("stone_pickaxe"); g.give("stone_sword"); if (spear) g.give("stone_spear");
+    g.command("mine coal_ore 9");
+    for (int i = 0; i < 6; ++i) { g.run(6, [] { return false; }); g.spawn(Zombie, {g.body.at.x + 7, 64, g.body.at.z + (i % 2 ? 5 : -5)}, 20); }
+    g.run(40, [&] { return g.count("coal") >= 9; });
+}
+SCENARIO(spear_keeps_zombies_off) {
+    besieged(g, true);
+    CHECK(g.jabs >= 4); CHECK(g.health >= 14); CHECK(g.count("coal") >= 9);
+}
+SCENARIO(sword_against_zombies) { besieged(g, false); CHECK(g.jabs == 0); CHECK(g.health >= 11); }
+SCENARIO(spear_that_does_nothing) { // Whatever the reason: it goes back to the sword.
+    g.dullSpear = true; besieged(g, true); CHECK(g.health > 0); CHECK(g.said("back to the sword")); CHECK(g.strikes > 0);
+}
+SCENARIO(makes_a_spear_along_the_way) {
+    g.give("stone_pickaxe"); g.give("stone_sword"); g.give("cobblestone", 40); g.give("stick", 12); g.give("oak_planks", 20); g.give("crafting_table"); g.give("iron_ingot", 60); g.give("cooked_beef", 40);
+    g.command("supply nether_prep 1");
+    CHECK(g.run(60, [&] { return g.count("stone_spear") >= 1; }));
+}
+SCENARIO(no_recipe_for_a_spear) { // An older game: on without it.
+    g.unknownRecipes.insert("stone_spear");
+    g.give("stone_pickaxe"); g.give("stone_sword"); g.give("cobblestone", 40); g.give("stick", 12); g.give("oak_planks", 20); g.give("crafting_table"); g.give("iron_ingot", 60); g.give("cooked_beef", 40);
+    g.command("supply nether_prep 1");
+    CHECK(g.run(120, [&] { return g.count("iron_chestplate") + g.count("shield") + g.count("iron_sword") >= 2; }));
+}
+SCENARIO(does_not_wall_itself_in_with_furnaces) { // Down in a shaft one block wide, with everything to be made.
+    g.fill({0, 44, 0}, {0, 63, 0}, "air"); g.place(.5, 44, .5);
+    g.give("stone_pickaxe"); g.give("stone_sword"); g.give("raw_iron", 40); g.give("coal", 16); g.give("cobblestone", 64); g.give("oak_planks", 32); g.give("stick", 8); g.give("cooked_beef", 40);
+    g.command("supply iron_chestplate 1"); CHECK(g.run(200, [&] { return g.count("iron_chestplate") >= 1; }));
+    g.run(6, [] { return false; }); g.command("goto 20 44 0"); CHECK(g.run(90, [&] { return atXZ(g, 20, 0); }));
+}
+SCENARIO(looks_for_ore_straight_on) { // None far and wide: into new ground with every leg.
+    g.give("stone_pickaxe"); g.command("mine gravel 1");
+    double farthest = 0;
+    g.run(120, [&] { farthest = std::max(farthest, std::hypot(g.body.at.x, g.body.at.z)); return farthest > 170; });
+    CHECK(farthest > 170);
+}
+static void fillBag(Game& g);
+SCENARIO(sword_breaks_on_an_enderman) { // It hits back hard, and does not wait for another sword.
+    g.give("iron_sword"); g.give("stone_axe"); g.give("stone_pickaxe"); g.give("cooked_beef", 16); g.give("cobblestone", 32);
+    for (const char* end : {"helmet", "chestplate", "leggings", "boots"}) g.give(std::string("iron_") + end);
+    g.wear(246); g.spawn(Enderman, {8.5, 64, .5}, 40); g.command("hunt ender_pearl 1");
+    g.run(60, [&] { return g.near(64, Enderman).empty(); });
+    CHECK(g.health >= 8); CHECK(g.near(64, Enderman).empty());
+}
+SCENARIO(fights_before_it_tidies_up) { // A full bag, armor to put on, and an archer that shoots.
+    fillBag(g); g.slots[0] = {"iron_sword", 1}; g.slots[1] = {"stone_pickaxe", 1}; g.slots[20] = {"iron_chestplate", 1}; g.slots[21] = {"iron_helmet", 1}; g.slots[22] = {"diamond_sword", 1};
+    g.spawn(Skeleton, {9.5, 64, .5}, 20); g.command("supply end_prep 1");
+    g.run(25, [&] { return g.near(64, Skeleton).empty(); }); CHECK(g.near(64, Skeleton).empty()); CHECK(g.health >= 10);
+}
+SCENARIO(three_diamond_pickaxes) {
+    g.give("iron_pickaxe"); g.give("iron_pickaxe"); for (const char* item : {"iron_sword", "shield", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "bucket", "flint_and_steel", "golden_boots", "crafting_table"}) g.give(item);
+    g.give("iron_sword"); g.give("oak_log", 16); g.give("stick", 8); g.give("cooked_beef", 40); g.give("cobblestone", 64); g.give("iron_ingot", 8);
+    for (int x = 4; x < 7; ++x) for (int z = 0; z < 3; ++z) g.put({x, 63, z}, "diamond_ore");
+    g.command("supply nether_prep 1");
+    CHECK(g.run(180, [&] { return g.count("diamond_pickaxe") >= 3; })); CHECK(g.run(60, [&] { return g.said("Nether supplies ready"); }));
+}
+SCENARIO(archer_on_a_pillar) { // On a pillar behind a wall that hides the player for a moment: no peeping out again and again.
+    g.fill({14, 64, -1}, {16, 69, 1}, "bedrock"); g.fill({4, 64, -9}, {4, 66, -7}, "stone");
+    g.spawn(Skeleton, {15.5, 70, .5}, 20);
+    g.give("stone_pickaxe"); g.give("stone_sword"); for (int x = 0; x < 12; ++x) g.put({x, 63, 3}, "coal_ore");
+    g.command("mine coal_ore 6");
+    g.run(90, [&] { return g.count("coal") >= 6; }); CHECK(g.health >= 6);
+}
 SCENARIO(swims_to_low_bank) { // The far bank is too high except in one place.
     river(g, 6, 12);
     g.fill({13, 64, -90}, {13, 65, 90}, "stone");
@@ -662,6 +769,12 @@ SCENARIO(finishes_the_dragon_without_food) { // Hurt, and nothing to heal with: 
     g.command("dragon"); CHECK(g.run(300, [&] { return g.dragon.phase != Dragon::Dead && g.said("crystal destroyed"); }));
     g.hunger = 12; g.saturation = 0; g.health = 11;
     CHECK(g.run(60, [&] { g.health = std::max(g.health, 8.); return g.said("finishing the fight as it is"); }));
+}
+SCENARIO(falls_into_the_end_unprepared) { // Through the open portal while still gathering: nothing to gather there, and no way back.
+    intoEnd(g, 33);
+    for (auto& slot : g.slots) if (slot.item == "arrow" || slot.item == "iron_pickaxe") slot = {};
+    g.command("beatgame");
+    CHECK(g.run(20, [&] { return g.said("Fighting the dragon"); })); CHECK(!g.said("Trying that again"));
 }
 SCENARIO(dragon_only_in_the_end) {
     endKit(g);

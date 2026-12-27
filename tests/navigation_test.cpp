@@ -86,7 +86,14 @@ static void waterTests() {
     CHECK(!w.tick() && w.executor.hasPath() && !w.neutral());
     w.at(2.5f,0,.5f); CHECK(!w.tick() && !w.executor.hasPath() && w.neutral());
 
-    for (auto change : {"flowing_water", "lava", "deep"}) {
+    // Running water is waded through like the still kind; it once ended the route.
+    testworld::put(stream,"flowing_water");
+    w.at(.5f,0,.5f);w.executor.setPath(path);
+    CHECK(!w.tick() && w.executor.hasPath() && !w.neutral());
+    w.at(1.5f,0,.5f); CHECK(!w.tick() && w.executor.hasPath() && !w.neutral());
+    w.at(2.5f,0,.5f); CHECK(!w.tick() && !w.executor.hasPath() && w.neutral());
+
+    for (auto change : {"lava", "deep"}) {
         testworld::put(stream,"water");testworld::put({1,-1,0},"stone");
         w.at(.5f,0,.5f);w.executor.setPath(path);CHECK(!w.tick());
         if (std::string_view(change)=="deep") testworld::put({1,-1,0},"water");

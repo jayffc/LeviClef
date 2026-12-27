@@ -176,8 +176,20 @@ int main(){
   assert(v12::equipped(slots,"iron_sword"));assert(!v12::equipped(slots,"iron_pickaxe"));
   v12::Stock ready{{"oak_log",16},{"diamond_pickaxe",1},{"iron_sword",1},{"shield",1},
    {"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},
-   {"bucket",1},{"flint_and_steel",1},{"golden_boots",1},{"cobblestone",64},{"cooked_beef",16}};
+   {"bucket",1},{"flint_and_steel",1},{"golden_boots",1},{"cobblestone",64},{"cooked_beef",v21::netherFoodLow}};
   assert(v21::next(ready,{},"nether_prep",1).action=="have"); // No coal or torch reserve required.
+  // Never into the Nether with little food, not even where animals are rare.
+  auto hungry=ready;hungry["cooked_beef"]=v21::netherFoodLow-1;
+  assert(v21::next(hungry,{},"nether_prep",1).item=="raw_food"&&v21::next(hungry,{},"nether_prep",1,0,false,false,true).action=="have");
+  hungry["cooked_beef"]=v21::netherFoodLeast-1;assert(v21::next(hungry,{},"nether_prep",1,0,false,false,true).item=="raw_food");
+  // One diamond pickaxe opens the way; the diamonds for the spares come along with the first.
+  auto pick=ready;pick.erase("diamond_pickaxe");pick["iron_pickaxe"]=1;pick["stick"]=8;pick["crafting_table"]=1;
+  v12::Hotbar held{};held[0]="iron_pickaxe";
+  assert(v21::next(pick,held,"nether_prep",1).item=="diamond_ore"&&v21::next(pick,held,"nether_prep",1).count==9);
+  pick["diamond"]=3;pick["diamond_pickaxe"]=1;assert(v21::next(pick,held,"nether_prep",1).item=="diamond_pickaxe");
+  // In the middle of the hunt for rods it does not turn back as long as there is a meal left.
+  auto rods=ready;rods["cooked_beef"]=2;rods["blaze_rod"]=3;assert(v21::next(rods,{},"end_prep",1,1).item=="blaze_rod");
+  rods["cooked_beef"]=1;assert(v21::next(rods,{},"end_prep",1,1).item!="blaze_rod");
   for(const auto* item:{"raw_iron","diamond","raw_gold","raw_copper","coal","flint","wood_log","obsidian","ancient_debris","cobblestone"})
       assert(v12::miningDrop(v12::mineBlock(item))==item);
   assert(v12::miningDrop("minecraft:deepslate_diamond_ore")=="diamond");
@@ -298,7 +310,7 @@ int main(){
  assert(v22::ingredient("netherite_scrap")=="ancient_debris");
  s.clear();s["diamond_pickaxe"]=1;s["torch"]=16;
  for(auto id:{"iron_sword","shield","iron_helmet","iron_chestplate","iron_leggings","iron_boots","bucket","flint_and_steel","golden_boots"})s[id]=1;
- s["cobblestone"]=128;s["cooked_mutton"]=16;s["oak_planks"]=8;
+ s["cobblestone"]=128;s["cooked_mutton"]=v21::netherFoodLow;s["oak_planks"]=8;
  assert(v21::next(s,h,"nether_prep",1).action=="have");
  s["diamond_sword"]=1;s["ender_eye"]=20;s["bow"]=1;s["arrow"]=64;
  assert(v21::next(s,h,"end_prep",1).action=="have");

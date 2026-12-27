@@ -3838,6 +3838,9 @@ bool Bot::holdOut(sdk::Player* player){
 }
 bool Bot::tickFlight(sdk::Player* player){
     auto& world=World::get();auto* dimension=player->dimension();
+    // First of all, in every dimension: it once stood still above ground, and the bot with it.
+    if(mFlightPoll>0)--mFlightPoll;
+    if(mFlightPause>0)--mFlightPause;
     if(!dimension||(dimension->id()!=1&&!(mFlight&&mFlight->hurt))){mFlight.reset();return false;}
     if(!core::attack::gameplay())return false;
     const auto me=feetPosition(player->position());
@@ -3847,7 +3850,6 @@ bool Bot::tickFlight(sdk::Player* player){
         if(mNests.size()>=12)mNests.erase(std::min_element(mNests.begin(),mNests.end(),[](const Danger& x,const Danger& y){return x.ticks<y.ticks;}));
         mNests.push_back({at,1800});
     };
-    if(mFlightPoll>0)--mFlightPoll;if(mFlightPause>0)--mFlightPause;
     if(!mFlight){
         const bool wanted=mV20Wait&&mV20Wait->action=="hunt"&&mV20Wait->item=="blaze_rod"&&!mBlazes.done;
         const bool travelling=mPortalReturning||(mV20Wait&&mV20Wait->action=="hunt");
@@ -4122,6 +4124,21 @@ int Bot::weaponSlot()const{
     int slot=-1;for(const char* kind:{"sword","axe","pickaxe"})if(slot<1)slot=v12::choose(mV12Hotbar,{kind,1});
     return slot;
 }
+// Whatever the bot is at: whoever stands still and is hit three times without hitting back has to get away.
+bool Bot::leavesFire(sdk::Player* player){
+    if(mPinnedAge>0&&--mPinnedAge==0)mPinned=0;
+    if(mStruck!=60)return false; // Set the moment a blow lands.
+    const auto me=feetPosition(player->position());
+    if(!mPinned||std::hypot(me.x-mPinnedAt.x,me.y-mPinnedAt.y,me.z-mPinnedAt.z)>2.5f){mPinned=0;mPinnedAt=me;}
+    ++mPinned;mPinnedAge=160;
+    if(mPinned<3||healthLost(player)<6||mFlight||mBlazes.active||mFort||mBurrow||mLiquidTicks||!core::attack::gameplay()||!mV13Live||
+       !player->dimension()||player->dimension()->id()==2||!sdk::nearbyAvailable()||!sdk::actorIsPlayer()||!World::get().refresh(player->dimension()->blockSource()))return false;
+    const auto seen=threats(player);
+    if(seen.empty())return false; // Fire, or a fall: running does not help.
+    const auto from=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.shoots;});
+    mPinned=0;mFlightPause=0;beginFlight(player,feetBlock((from==seen.end()?seen.front():*from).at),true);
+    log("Hit again and again on one spot; leaving");return true;
+}
 bool Bot::underAttack(sdk::Player* player){
     if(!player||!core::attack::gameplay()||!mV13Live||!player->dimension()||player->dimension()->id()==2||mBlazes.active||(!mV21Combat&&mStruck<=0)||
        !sdk::nearbyAvailable()||!sdk::actorIsPlayer()||!World::get().refresh(player->dimension()->blockSource()))return false;
@@ -4172,6 +4189,11 @@ bool Bot::tickV21Combat(sdk::Player* player){
         }))return false;
         std::string error;if(!refreshV13(player,error))return false;
         const int slot=weaponSlot();
+        // Archers keep their distance: with bare hands one alone can still be cornered, more only cost health.
+        if(const auto archer=std::find_if(seen.begin(),seen.end(),[](const auto& t){return t.shoots;});slot<1&&(seen.size()>1||healthLost(player)>=8)&&archer!=seen.end()&&archer->range>combat::kReach&&mFlightPause<=0){
+            beginFlight(player,feetBlock(archer->at),true);if(mDangers.size()<8)mDangers.push_back({standingBlock(player),1200});
+            log("Nothing to fight an archer with; running");return true;
+        }
         mExecutor.reset(player);core::attack::release();mV11Primed=false;mV11HeldTicks=0;
         if(!core::attack::selectSlot(std::max(slot,1)))return false; // Bare hands are better than ignoring it.
         mFight={};mFight.sword=mFight.held=std::max(slot,1);
@@ -4200,7 +4222,8 @@ bool Bot::tickV21Combat(sdk::Player* player){
     }
     // Several of them at once win sooner.
     const auto close=std::count_if(seen.begin(),seen.end(),[](const auto& t){return !t.shoots&&!t.tiny&&t.flat<5.f;});
-    if(healthLost(player)>=(close>=3?9:close==2?11:13)&&!seen.empty()&&!seen.front().creeper&&mFlightPause<=0){
+    const bool bare=mFight.sword==1&&weaponSlot()<1&&seen.size()>1&&std::any_of(seen.begin(),seen.end(),[](const auto& t){return t.shoots;});
+    if(healthLost(player)>=(bare?6:close>=3?9:close==2?11:13)&&!seen.empty()&&!seen.front().creeper&&mFlightPause<=0){
         beginFlight(player,feetBlock(seen.front().at),true);log("Too hurt to fight; running");return true;
     }
     if(mFight.pressed&&--mFight.hold<=0){core::attack::release();mFight.pressed=false;}
@@ -4209,7 +4232,7 @@ bool Bot::tickV21Combat(sdk::Player* player){
     if(mFight.jabTicks>0){ // Whatever a blow hits is thrown back and up.
         const auto it=std::find_if(seen.begin(),seen.end(),[&](const auto& t){return t.actor==mFight.jabbed;});
         if(it==seen.end()||it->flat>mFight.jabbedFlat+.35f||it->at.y>mFight.jabbedAt.y+.2f){
-            mFight.jabTicks=mFight.vain=0;if(mFight.thrusted)mSpearVain=0;
+            mFight.jabTicks=mFight.vain=mPinned=0;if(mFight.thrusted)mSpearVain=0;
         }else if(--mFight.jabTicks==0){
             ++mFight.vain;
             if(mFight.thrusted&&++mSpearVain>=4){mFight.spear=0;log("The spear hits nothing here; back to the sword");}
@@ -7645,6 +7668,7 @@ void Bot::tickImpl(sdk::Player *player) {
     if(mLarderPause>0)--mLarderPause;
     if(player){watchLarder(player);if(tickLarder(player))return;}
     trackWounds(player);
+    if(player&&leavesFire(player))return;
     if(player&&tickBuried(player))return;
     if(mCoverTicks>0)--mCoverTicks;
     for(auto* places:{&mDangers,&mNests})std::erase_if(*places,[](Danger& d){return --d.ticks<=0;});

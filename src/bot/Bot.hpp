@@ -573,6 +573,9 @@ private:
     bool holdInFight(int slot);
     int weaponSlot()const;               // the best there is on the hotbar, or none
     bool underAttack(sdk::Player*);      // just hit, and whoever did it is about
+    bool leavesFire(sdk::Player*);       // hit again and again on one spot with nothing to show for it
+    int mPinned=0,mPinnedAge=0;          // how often, and how long that still counts
+    sdk::Vec3 mPinnedAt{};
     int mHuntSlot=0;                     // the slot of the weapon in a hunt
     int mSpearVain=0;                    // thrusts in a row that moved nothing
     std::uint64_t mHidAt=0;              // when it last hid from an archer

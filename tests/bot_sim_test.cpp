@@ -270,6 +270,19 @@ SCENARIO(sword_breaks_on_an_enderman) { // It hits back hard, and does not wait 
     g.run(60, [&] { return g.near(64, Enderman).empty(); });
     CHECK(g.health >= 8); CHECK(g.near(64, Enderman).empty());
 }
+SCENARIO(runs_from_archers_unarmed) { // As after a death: nothing in the hands, and two of them shoot.
+    for (int x = -6; x <= 6; x += 4) g.fill({x, 64, -20}, {x, 66, -20}, "oak_log");
+    g.spawn(Skeleton, {.5, 64, 11.5}, 20); g.spawn(Skeleton, {4.5, 64, 12.5}, 20); g.command("mine oak_log 6");
+    g.run(60, [] { return false; }); CHECK(g.said("running")); CHECK(g.health >= 6);
+}
+SCENARIO(runs_again_after_a_flight_that_failed) { // Shut in with them at first; then a way opens.
+    g.fill({-4, 63, -4}, {4, 67, 4}, "bedrock"); g.fill({-3, 64, -3}, {3, 66, 3}, "air");
+    g.give("wooden_pickaxe"); g.command("goto 60 64 0"); g.health = 9; g.hunger = 10;
+    g.spawn(Zombie, {2.5, 64, 2.5}, 20); g.spawn(Zombie, {-1.5, 64, 2.5}, 20);
+    CHECK(g.run(30, [&] { g.health = std::max(g.health, 9.); return g.said("No way to run from here"); }));
+    g.fill({4, 64, -2}, {4, 66, 2}, "air"); g.health = 9;
+    CHECK(g.run(40, [&] { g.health = std::max(g.health, 7.); return std::abs(g.body.at.x) > 14; }));
+}
 SCENARIO(fights_before_it_tidies_up) { // A full bag, armor to put on, and an archer that shoots.
     fillBag(g); g.slots[0] = {"iron_sword", 1}; g.slots[1] = {"stone_pickaxe", 1}; g.slots[20] = {"iron_chestplate", 1}; g.slots[21] = {"iron_helmet", 1}; g.slots[22] = {"diamond_sword", 1};
     g.spawn(Skeleton, {9.5, 64, .5}, 20); g.command("supply end_prep 1");
@@ -656,7 +669,7 @@ SCENARIO(hunt_unreachable_first) { // The nearest one is walled in; the others a
 static void netherKit(Game& g) {
     for (const char* item : {"diamond_pickaxe", "iron_sword", "flint_and_steel", "shield", "iron_helmet", "iron_chestplate",
                              "iron_leggings", "iron_boots", "golden_boots", "bucket", "crafting_table", "furnace"}) g.give(item);
-    g.give("cobblestone", 128); g.give("cooked_beef", 24); g.give("oak_log", 24);
+    g.give("cobblestone", 128); g.give("cooked_beef", 28); g.give("oak_log", 24);
 }
 static void frame(Game& g, BlockPos p) { // Bottom left corner, along x.
     g.fill(p, {p.x + 3, p.y + 4, p.z}, "obsidian"); g.fill({p.x + 1, p.y + 1, p.z}, {p.x + 2, p.y + 3, p.z}, "air");

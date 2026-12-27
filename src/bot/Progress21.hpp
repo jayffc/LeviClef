@@ -13,7 +13,8 @@ inline bool satisfied(const v12::Stock& s,const v12::Hotbar& h,const std::string
 }
 inline bool buildingBlock(const std::string& i){return i=="cobblestone"||i=="cobbled_deepslate"||i=="stone"||i=="dirt"||i=="netherrack"||i=="blackstone"||v12::woodPlanks(i);}
 // Meals: a few for the start, a bag full for the Nether, where every wound costs some.
-inline constexpr int firstFoodTarget=8,netherFoodLow=16,netherFoodTarget=28;
+inline constexpr int firstFoodTarget=8,netherFoodLow=28,netherFoodTarget=36,
+ netherFoodLeast=14; // Even where animals are rare: with less the fight for the rods ends halfway.
 inline constexpr int endEyeTarget=16,endArrowTarget=64,endFoodTarget=16,endBlockTarget=128;
 inline int buildingStock(const v12::Stock& s,int cap=endBlockTarget){
  int count=0;
@@ -138,7 +139,8 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    // Once Nether loot is in hand, prioritize leaving instead of stopping to regear.
    if(!stillNeedRods&&(!ingredients.pearlsMissing||endPearlsOverworld))return returnHome;
    if(v12::availableTier(h,s,"sword")<3)return returnHome;
-   if(v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
+   // Once the first rods are in the bag it stays for the rest, down to the last meal.
+   if(v12::quantity(s,"cooked_food")<(stillNeedRods&&v12::quantity(s,"blaze_rod")>0?2:4))return next(s,h,"food",8,dimension);
    if(stillNeedRods)return v12::next(s,h,"blaze_rod",ingredients.rodsNeeded);
    return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
@@ -194,8 +196,8 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
  if(missing>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missing);
  // Now that there is armor to hunt in. Whatever is in the bag gets cooked, too.
  const int meals=v12::quantity(s,"cooked_food"),raw=v12::quantity(s,"raw_food");
- if((meals<netherFoodLow&&!frugal)||(meals<netherFoodTarget&&raw>=3))
-  return next(s,h,"food",frugal?std::min(netherFoodTarget,meals+raw):netherFoodTarget,dimension);
+ if(meals<(frugal?netherFoodLeast:netherFoodLow)||(meals<netherFoodTarget&&raw>=3))
+  return next(s,h,"food",frugal?std::clamp(meals+raw,netherFoodLeast,netherFoodTarget):netherFoodTarget,dimension);
  return {"have",goal,1,""};
 }
 inline std::string query(const std::string& i){

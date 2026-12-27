@@ -251,8 +251,9 @@ says "Cannot get on without help", put right what the last messages say and use 
 
 `!set carryOn false;` turns both off. `!stop;` ends everything, also while it is dead.
 
-**Food.** It eats more kinds of food, raw meat when there is nothing else, and collects 28
-cooked meals before the Nether. It looks once at what you wear before it makes armor.
+**Food.** It eats more kinds of food, raw meat when there is nothing else, and collects 36
+cooked meals before the Nether (28 before 1.6.44-dev). It does not go in with fewer than 28, or 14 where
+it finds no more animals, and once it has blaze rods it stays until the last meal but one. It looks once at what you wear before it makes armor.
 
 **Rest.** Badly hurt it also rests in the Overworld. Since 1.6.40-dev it digs three blocks
 straight down for that, puts a block above its head, eats and heals in there, and comes up

@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.39-dev**.
+This document describes the experimental development branch through **1.6.40-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,47 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.40-dev food, rest and one stop for all iron
+
+Tools now wear out in the simulated game, as they do in Minecraft. Before that change the
+numbers of 1.6.39 below were too good: with wearing tools the same 1.6.39 code failed one of
+its first six worlds.
+
+| `beatgame` from an empty inventory, tools wear out | Credits reached | Mean time of those | Deaths |
+|---|---|---|---|
+| 1.6.39, worlds 1 to 6 | 5 of 6 | 271 min | 24 |
+| 1.6.40, the same six worlds | 6 of 6 | 120 min | 2 |
+| 1.6.40, all 24 worlds in which faults were looked for | 23 of 24 | 135 min | 25 |
+| 1.6.40, eight worlds that were never used before | 8 of 8 | 142 min | 12 |
+
+A small change of the code changes the course of every game: the two builds before this one
+reached the credits in 24 and in 20 of the same 24 worlds. World 61 ran into the limit of
+eight hours of game time while it hunted blazes.
+
+| Fault | Correction | Test |
+|---|---|---|
+| It ran until it was hungry, stopped healing and ate what it had just found | It walks while there are fewer than three meals, and takes food in the middle of a long task | `runs_with_food_in_the_bag`, `walks_when_there_is_nothing_to_eat`, `gets_food_in_the_middle_of_a_long_task` |
+| It knew no melons or hay | It breaks them for food, bakes bread, and walks back up to 120 blocks to those it has seen | `eats_melons`, `bakes_bread_from_straw`, `goes_back_to_the_melons_it_passed` |
+| Raw meat was eaten although it could be cooked | Raw only when nothing else is left | `cooks_instead_of_eating_it_raw` |
+| It healed in the open | It digs three blocks down, closes the lid, heals and climbs out | `digs_in_to_recover`, `digs_in_without_a_block_in_the_bag` |
+| It waited four minutes in the hole with only raw meat, which it would not eat | Waiting and eating follow the same rule | `does_not_wait_in_the_hole_for_nothing` |
+| Every iron thing was a trip of its own | One trip for all iron and coal, one stop with up to four furnaces | `makes_all_iron_things_in_one_go`, `smelts_in_several_furnaces` |
+| A furnace set in front of another one made both useless | It places them so that every one can be reached | `furnaces_do_not_hide_each_other` |
+| A worn-out tool ended the task | It makes another one and goes on | `goes_on_mining_when_the_pickaxe_breaks` |
+| After a death in the hole it went on "resting" where it woke up, blind to everything: seven deaths in two minutes | A stop or a death ends the rest, and so does being anywhere else | `wakes_up_after_a_death_in_the_hole`, `stops_in_the_hole_when_told_to` |
+| It ate while digging the hole and went on with the food in its hand | The hole is closed first | `closes_the_hole_before_it_eats` |
+| A transfer that failed left the inventory screen open, and everything waited for it | The screen closes first | `goes_on_when_the_old_boots_have_no_place` |
+| A full bag with only good things on the hotbar waited for the player | It gives up a stone tool, the furnace or the table, which are soon made again | `gives_up_a_shovel_to_empty_the_bag` |
+| Above the room of the open End portal it found no way in | It may dig through the walls there as well | `goes_back_down_to_the_open_portal` |
+| When it got its things back after a death, the whole game could end there | It goes on with `beatgame` | `zero` bench, world 5 |
+
+What still costs the most time: ender pearls, blaze rods and flint. What still kills it most
+often: blazes and skeletons.
+
+Device check in a test world: `!mine iron_ore 4;` next to melons with an empty stomach, then
+take damage until it digs in, and see whether it closes the lid, eats and climbs out. Then
+`!netherprep;`, where it should place several furnaces at once.
 
 ## 1.6.39-dev the whole game in one go
 

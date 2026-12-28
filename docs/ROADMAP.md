@@ -52,6 +52,7 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 51 | Flint for the arrows took a quarter of an hour of looking for gravel | Put the same gravel down and dig it again | Done in 1.6.45 |
 | 52 | Pearls, string and feathers each had a hunt of their own | Take them along on any hunt | Done in 1.6.45 |
 | 53 | On a height in the Nether the bot builds bridges a hundred blocks long | Look for a way down first | Open |
+| 54 | What it throws away lands at its feet and comes back | Into lava, water or a hole that is closed | Done in 1.6.46 |
 | 46 | After a death without its things the bot goes on nearly unarmed and dies again | Get a sword and armor before going back to monsters | Open |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Read it from the player's own list of attributes, and go by an estimate only where that fails | The list is read as it is laid out in 1.26.60 since 1.6.42 (the first way, 1.6.34, looked for a linked list that is not there); needs a device check |

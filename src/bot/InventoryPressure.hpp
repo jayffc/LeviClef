@@ -134,6 +134,13 @@ inline std::optional<Candidate> stored(const v13::Snapshot& bag,std::string_view
  }
  return best;
 }
+// How many slots would be free if everything of no use were gone.
+inline int loads(const v13::Snapshot& bag,int buildingReserve,int cobbleReserve,const v12::Stock* kept=nullptr){
+ if(bag.size!=36)return 0;
+ auto stock=bag.stock;int n=0;
+ for(const auto& slot:bag.slots)if(slot.count>0&&spare(stock,slot.item,slot.count,buildingReserve,cobbleReserve,kept)){stock[slot.item]-=slot.count;++n;}
+ return n;
+}
 inline int freeSlots(const v13::Snapshot& bag){
  int n=0;for(int i=0;i<bag.size&&i<36;++i)n+=bag.slots[i].count<=0;
  return n;
@@ -148,7 +155,7 @@ struct Discard {
  Last last=Last::No;
  Candidate candidate;
  v12::Stock before;
- std::optional<float> heading;int turning=0; // thrown that way
+ std::optional<float> heading;float pitch=0;int turning=0; // thrown that way
  void reset(){*this={};}
  void waitManually(){phase=Phase::Manual;ticks=0;}
  int gone(const v13::Snapshot& after) const {

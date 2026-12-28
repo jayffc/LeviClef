@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.45-dev**.
+This guide describes the experimental development branch through **1.6.46-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -341,10 +341,10 @@ and tracks diamonds collected. A generic `wood_log` search includes Nether wood
 and stripped logs. A specific `spruce_log` request searches for that exact log.
 
 The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
-Since 1.6.35-dev it also cleans up in good time: with three or fewer free slots it
-throws junk away until seven are free, and brings junk from the rest of the bag to the
-hotbar for that. Since 1.6.40-dev it drops a stack in quick bursts of twelve and checks
-after each one. It throws away, in this order:
+Since 1.6.35-dev it also cleans up in good time, with three or fewer free slots, and brings
+junk from the rest of the bag to the hotbar for that. Since 1.6.46-dev it does so seldom and
+then thoroughly: it begins when at least three slots can be freed (or only one is left) and
+goes on until twelve are free. It throws away, in this order:
 
 1. spider eyes, poisonous potatoes, rotten flesh once there are eight meals, andesite, diorite, granite, tuff,
    calcite, dripstone and basalt, also when you had them before;
@@ -360,6 +360,11 @@ saplings or granite that you want to keep in a chest first.** It
 turns away from where it is going first and does not collect the thrown items again.
 It verifies the selected stack and keeps at least 128 building
 blocks in total. Supply goals also protect the cobblestone scaffold reserve.
+**Where to, since 1.6.46-dev.** So that nothing comes back, it throws things into lava or
+water up to 15 blocks away, from two or three blocks beside it and never right next to lava. Lava is
+preferred. With neither around it digs a hole two blocks deep beside its feet, throws everything
+in and puts a block on top; later routes keep away from it. It looks where the first piece lands
+and corrects its aim. `!set dumpInLiquid false;` goes back to throwing things on the ground.
 When it cannot free space, it waits and checks again after you free a slot.
 Use `!discardstone off;` to disable all automatic disposal. Merging remains available.
 Replacing worn armor still requires space for the old piece.

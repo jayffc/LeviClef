@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.45-dev**.
+This document describes the experimental development branch through **1.6.46-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,26 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.46-dev things thrown away stay away
+
+The simulator now counts what is thrown away and picked up again. In three whole games
+(worlds 304 to 306) of 1.6.45-dev it picked up 2897 of 6460 things again, 45 of 100. Now it is
+599 of 3755, 16 of 100. With a throw half as strong 79 of 100 came back. What still comes back is mostly
+dug up again right beside a hole, or thrown on the ground because the bag was full.
+
+| Fault | Correction | Test |
+|---|---|---|
+| Things landed a step away and were collected again | They go into lava or water nearby | `throws_things_into_lava`, `throws_things_into_water`, `full_bag_beside_lava` |
+| Neither lava nor water around, or a tunnel one block wide | A hole two deep, closed afterwards, if need be with a block from the bag | `throws_things_into_a_hole`, `throws_things_into_a_hole_in_a_tunnel`, `closes_the_hole_with_a_block_from_the_bag` |
+| How far a phone throws is not known | The first piece is watched; when it falls short a hole is used | `throws_only_half_as_far` |
+| It cleaned up again and again, one small stack at a time | Only when it is worth it, and then until twelve slots are free | `tidies_the_bag` |
+| Grass on top hid the ground, and it gave the hole up | Only on bare ground; it waits for such a place while there is room | `throws_nothing_down_in_the_meadow` |
+| A tool for the hole needed a free slot itself | It digs with what is at hand | `digs_the_hole_with_what_is_at_hand` |
+| In the middle of a recipe the throwing went on for ever | The hole is dug there as well | `digs_the_hole_while_something_is_made` |
+
+On the phone: fill the bag with granite, tuff and the like near lava or a lake and give any task. Look
+whether the things reach the lava or water, and whether a hole dug elsewhere is closed again.
 
 ## 1.6.45-dev less looking around
 

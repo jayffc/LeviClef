@@ -658,7 +658,8 @@ void Game::stepScreen() {
         else if (k=='Q'&&screen==Screen::None&&slots[selected].count>0) {
             const double yaw=player.facing.y*3.14159265358979/180;
             auto& e=drop({body.at.x,body.at.y+1.3,body.at.z},{slots[selected].item,1});
-            e.age=-40;e.body.speed={-std::sin(yaw)*.3,.1,std::cos(yaw)*.3};
+            const double pitch=player.facing.x*3.14159265358979/180;e.thrown=true;++thrown;
+            e.age=-40;e.body.speed={-std::sin(yaw)*std::cos(pitch)*throwSpeed,.1-std::sin(pitch)*throwSpeed,std::cos(yaw)*std::cos(pitch)*throwSpeed};
             if (!--slots[selected].count) slots[selected]={};
         }
         if (screen==Screen::None) screenBlock.reset();
@@ -759,7 +760,8 @@ void Game::stepEntities() {
             const double f=b.grounded?.588:.98;b.speed={b.speed.x*f,b.speed.y*.98,b.speed.z*f};
             const auto me=boxOf(body);
             if (e.age>=10&&health>0&&overlap({me.x0-1,me.y0-.5,me.z0-1,me.x1+1,me.y1+.5,me.z1+1},boxOf(b))) {
-                e.stack.count=add(e.stack);if (!e.stack.count) e.health=0;
+                const int had=e.stack.count;e.stack.count=add(e.stack);if (!e.stack.count) e.health=0;
+                if (e.thrown) { returned+=had-e.stack.count; if (std::getenv("SIM_BACK")) std::printf("BACK %.1f age %d item %.1f %.1f %.1f feet %.1f %.1f %.1f\n",tick*.05,e.age,e.body.at.x,e.body.at.y,e.body.at.z,body.at.x,body.at.y,body.at.z); }
             }
         } else {
             const double dx=body.at.x-b.at.x,dz=body.at.z-b.at.z,flat=std::hypot(dx,dz);

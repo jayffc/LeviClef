@@ -123,6 +123,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     Game g(seed); g.verbose = watch;
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     if (std::getenv("SIM_ABSENT_AIR")) g.absentAir = true;
+    if (const char* speed = std::getenv("SIM_THROW")) g.throwSpeed = std::atof(speed); // How far a phone throws is not known for sure.
     if (const char* set = std::getenv("SIM_SET")) g.command(std::string("set ") + set); // "huntAside false"
     const bool night = !std::strncmp(task.name, "night", 5);
     nature::enter(g, seed, task.done || night, std::strstr(task.name, "_scarce") != nullptr);
@@ -159,6 +160,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) {
+        std::printf("  %d things thrown away, %d of them picked up again\n", g.thrown, g.returned);
         surroundings(g);
         std::printf("  carries, hunger %d, dimension %d:", g.hunger, g.dimension);
         for (const auto& slot : g.slots) if (slot.count > 0) std::printf(" %s x%d,", slot.item.c_str(), slot.count);

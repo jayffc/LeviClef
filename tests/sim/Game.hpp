@@ -35,6 +35,7 @@ struct Body {
 struct Entity : levibatone::sdk::Actor {
     int type = 0, age = 0, cooldown = 0, panic = 0, immune = 0, fuse = 0;
     bool angry = false; // a neutral mob that was hit
+    bool thrown = false; // by the player, with Q
     double health = 10, heading = 0, rise = .5; // how far a blaze stays below the player's eyes
     Stack stack;
     Body body;
@@ -123,6 +124,8 @@ public:
     BlockPos endPortal{};
     Dragon dragon;
     int arrowsShot = 0, arrowsLanded = 0, crystalsShot = 0, landings = 0, fireballs = 0, rammed = 0, stared = 0, dragonsKilled = 0;
+    int thrown = 0, returned = 0;   // items thrown away with Q, and how many of them the player picked up again
+    double throwSpeed = .3;         // not known for sure on a phone
     bool won = false;
     void buildEnd();
     // Death ends the run, or the player wakes up at the start again and everything lies where it happened.

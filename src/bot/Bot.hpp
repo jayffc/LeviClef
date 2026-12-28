@@ -28,6 +28,7 @@
 #include "DragonFight.hpp"
 #include "NetherPortal.hpp"
 #include "InventoryPressure.hpp"
+#include "Disposal.hpp"
 #include "InventoryProbe.hpp"
 #include "Pathfinder.hpp"
 #include "RoutePlanner.hpp"
@@ -247,6 +248,28 @@ private:
     std::string mLastBrought; // to the hotbar
     std::string mTidyItem; // on its way to the hotbar
     bool tickTidy(sdk::Player*);
+    // Where things are thrown so that they do not come back: into lava or water nearby, or else
+    // into a hole that is closed afterwards.
+    struct Dump {
+        disposal::Place place;
+        enum class Stage { Go, Dig, Ready, Close } stage=Stage::Go;
+        int ticks=0,idle=0,slips=0;
+        bool lid=false;                                   // a block to close it with was asked for
+        int shifts=0;bool proven=false;                   // seen to land where it should
+        int seen=-1;                                      // the last tick it was looked after
+        int room=-1,stale=0;                              // most free slots so far, and since when
+        float pitch=0;                                    // corrected by what was seen
+        std::string wanted;bool pressing=false,hotbarOnly=false; // the bag is full: a slot for this one first
+        bool pit()const{return place.aim.sink==disposal::Sink::Deep;}
+    };
+    std::optional<Dump> mDump;int mNoDump=0;
+    bool mShortThrows=false;                              // never got as far as a pool
+    std::vector<BlockPos> mBadDumps;
+    std::vector<BlockPos> mPits;                          // where things lie under a lid: not to be dug up again
+    bool beginDump(sdk::Player*,double within=400);
+    bool tickDump(sdk::Player*);
+    bool dumpMissed(sdk::Player*);
+    void leaveDump(sdk::Player*,int pause,const char* why=nullptr);
     std::optional<v12::Stock> keptStock(bool meat=false)const;
     bool mPortalRested=false; // before going through
     std::optional<inventorypressure::Candidate> pickDiscard(const std::string& wanted,inventorypressure::Last& last)const;
@@ -440,7 +463,7 @@ private:
     bool pauseCast(const std::string&);
     void searchLiquid(sdk::Player*,bool lava);
     int useBucket(sdk::Player*,const std::string& item,const BlockPos& cell,bool fill); // 0 at it, 1 done, -1 failed
-    bool digCell(sdk::Player*,const BlockPos&); // false when that does not work from here
+    bool digCell(sdk::Player*,const BlockPos&,bool bring=true); // bring: a better tool out of the bag // false when that does not work from here
     void digForge(sdk::Player*,const BlockPos&);
     bool mHuntWeaponReady=false;
     int mHuntEquipWait=0,mHuntEquipRetries=0;

@@ -5137,9 +5137,10 @@ bool Bot::beginDump(sdk::Player* player,double within){
     };
     std::optional<disposal::Place> place;
     auto ahead=mExecutor.ahead(12);
-    if(ahead.empty()&&mGoal){
-        const float dx=float(mGoal->x-here.x),dz=float(mGoal->z-here.z),far=std::hypot(dx,dz);
-        if(far>1.f)ahead={{here.x+int(std::lround(dx/far)),here.y,here.z+int(std::lround(dz/far))}};
+    if(mGoal)for(BlockPos at=ahead.empty()?here:ahead.back();ahead.size()<12&&at!=BlockPos{mGoal->x,mGoal->y,mGoal->z};ahead.push_back(at)){ // From there on straight, by stairs or a shaft.
+        const int dx=mGoal->x-at.x,dz=mGoal->z-at.z;
+        if(std::abs(dx)>=std::abs(dz))at.x+=(dx>0)-(dx<0);else at.z+=(dz>0)-(dz<0);
+        at.y+=(mGoal->y>at.y)-(mGoal->y<at.y);
     }
     if(!mShortThrows)place=disposal::pool(world,here);
     if(!fit(place)&&Settings::get().getBool("allowBreak",true)&&Settings::get().getBool("allowPlace",true))
@@ -5288,6 +5289,7 @@ bool Bot::tickTidy(sdk::Player* player){
     const std::string wanted=mDump?mDump->wanted:std::string{};
     const auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before);
     if(!mDump&&(c||(room>0&&stored(mV13Inventory,"",v21::endBlockTarget,scaffold,before)))){
+        if(room>=2&&!mExecutor.hasPath()){mTidyPoll=20;return false;} // Where it goes next is not known yet.
         const bool looked=mNoDump<=0;
         if(beginDump(player))return true;
         if(!looked){mTidyPoll=20;return false;}

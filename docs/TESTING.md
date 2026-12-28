@@ -629,6 +629,11 @@ passage where no hole can be dug.
 | One thing at a time took over a minute per stop | Whole stacks with Ctrl+Q, checked by the result | `throws_one_at_a_time_when_it_must`, `throws_without_the_control_key`, `input_release_test` |
 | While mining it dug a new hole for every stack | It stays at the hole until enough slots are free | `throws_things_into_the_wall_of_the_stairs` |
 
+Three whole games (worlds 304 to 306): nothing came back in two of them, 0 of 2648 things. In the third
+555 of 1670 did, stacks lying near a later way, none of them in a loop. In 40 stops for throwing the bot
+was not hit once. That third game took 6.5 hours with seven deaths, one of them at the bottom of a narrow shaft
+where it went back and forth between fighting and digging; this is older and still open.
+
 Not known from here: whether Bedrock on a phone accepts Ctrl+Q from the launcher. The code for Ctrl (17)
 is the one LeviLauncher's own `KeyMapper` uses.
 

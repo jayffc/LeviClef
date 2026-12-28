@@ -88,7 +88,7 @@ public:
     // Every step within `radius` costs `wall` on top, and up to 40 more in the middle.
     struct Shun {
         BlockPos at;
-        int radius = 0, wall = 0;
+        int radius = 0, wall = 0; // radius 0: wherever things lying there would be picked up
         bool operator==(const Shun&) const = default;
     };
     struct Budget {

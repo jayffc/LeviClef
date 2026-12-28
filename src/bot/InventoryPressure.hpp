@@ -150,6 +150,7 @@ struct Discard {
  Phase phase=Phase::Idle;
  int ticks=0,attempts=0;
  int sent=0,burst=1;bool proven=false; // presses since the last look; once one has worked several go without a look in between
+  bool whole=false,control=false; // the stack in one go, with Ctrl held one tick before
  bool retryWhenStoneMoves=false;
  bool tidy=false; // in good time, and the whole stack
  Last last=Last::No;

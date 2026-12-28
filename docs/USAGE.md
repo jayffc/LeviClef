@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.46-dev**.
+This guide describes the experimental development branch through **1.6.47-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -365,6 +365,14 @@ water up to 15 blocks away, from two or three blocks beside it and never right n
 preferred. With neither around it digs a hole two blocks deep beside its feet, throws everything
 in and puts a block on top; later routes keep away from it. It looks where the first piece lands
 and corrects its aim. `!set dumpInLiquid false;` goes back to throwing things on the ground.
+
+**In narrow tunnels, since 1.6.47-dev.** Things are picked up through a wall as well, so the hole is
+where the way ahead does not pass: in the wall of a tunnel, or behind the bot on the way down
+some stairs. In a shaft straight down, and wherever no hole can be dug, it goes on with a full bag instead
+of throwing things at its own feet. When half of what it throws on the ground comes back, it stops
+doing so for two minutes. It throws whole stacks with Ctrl+Q; if that throws a single thing or
+nothing, it goes back to one at a time by itself. `!set dropStacks false;` turns Ctrl+Q off.
+
 When it cannot free space, it waits and checks again after you free a slot.
 Use `!discardstone off;` to disable all automatic disposal. Merging remains available.
 Replacing worn armor still requires space for the old piece.

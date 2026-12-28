@@ -125,6 +125,8 @@ public:
     Dragon dragon;
     int arrowsShot = 0, arrowsLanded = 0, crystalsShot = 0, landings = 0, fireballs = 0, rammed = 0, stared = 0, dragonsKilled = 0;
     int thrown = 0, returned = 0;   // items thrown away with Q, and how many of them the player picked up again
+    int stackDrop = 2;              // what Ctrl+Q throws: the whole stack, one thing (1) or nothing (0)
+    bool control = false;
     double throwSpeed = .3;         // not known for sure on a phone
     bool won = false;
     void buildEnd();

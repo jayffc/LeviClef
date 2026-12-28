@@ -90,6 +90,12 @@ int switchedLauncher(JavaVM* vm){
  CHECK(pressUse()&&buttonsDown.contains(2));releaseUse();ticks(40);CHECK(!inputOn);
  CHECK(selectSlot(3)&&keysDown.contains('3'));ticks(2);CHECK(keysDown.empty());ticks(40);CHECK(!inputOn);
  CHECK(keyDown('E')&&keysDown.contains('E')&&keyUp()&&keysDown.empty());ticks(40);CHECK(!inputOn);
+ // Ctrl+Q: Ctrl first, both lifted together, and never left down when nobody follows up.
+ CHECK(!keyWithControl('Q')&&keysDown.empty());
+ CHECK(controlDown()&&keysDown.contains(17)&&keyWithControl('Q')&&keysDown.contains('Q')&&keysDown.contains(17));
+ CHECK(keyUp()&&keysDown.empty());ticks(40);CHECK(!inputOn);
+ CHECK(controlDown());ticks(8);CHECK(keysDown.empty());ticks(40);CHECK(!inputOn);
+ CHECK(controlDown()&&keyDown('E')&&!keysDown.contains(17)&&keyUp()&&keysDown.empty());ticks(40);CHECK(!inputOn);
  inMenu=true;
  CHECK(uiPointer(12,34)&&pointerMoves==1);ticks(40);CHECK(!inputOn);
  CHECK(uiPress()&&buttonsDown.contains(1));release();ticks(40);CHECK(!inputOn);

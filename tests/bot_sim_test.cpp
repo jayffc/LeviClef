@@ -1158,6 +1158,29 @@ SCENARIO(throws_nothing_down_in_the_meadow) { // Grass everywhere hides the grou
     g.command("goto 60 64 0"); finish(g, 150); CHECK(atXZ(g, 60, 0));
     CHECK(g.said("into a hole") && junkLeft(g) == 0 && g.returned <= 1); unharmed(g);
 }
+// On the way down through solid stone the bag fills up in the middle of the stairs.
+static void fullOnTheStairs(Game& g) {
+    g.fill({-10, 20, -20}, {60, 110, 20}, "stone"); g.fill({-1, 64, 0}, {2, 65, 0}, "air"); g.fill({14, 34, 0}, {15, 35, 1}, "diamond_ore");
+    g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("cobblestone", 30, 3);
+    g.command("mine diamond 4"); CHECK(g.run(60, [&] { return g.feet().y <= 54; }));
+    const char* junk[] = {"andesite", "tuff", "granite", "diorite", "cobbled_deepslate", "dirt", "netherrack", "calcite"};
+    for (int slot = 4; slot < 36; ++slot) if (!g.slots[slot].count) g.slots[slot] = {slot >= 9 && slot < 22 ? "paper" : junk[slot % 8], 24 + slot};
+}
+SCENARIO(throws_things_into_the_wall_of_the_stairs) { // No level ground for a hole: a niche beside the stairs, and whole stacks at once.
+    fullOnTheStairs(g); const double from = g.seconds(); finish(g, 60);
+    CHECK(g.count("diamond") >= 4 && g.said("into a hole") && g.said("throws the whole stack")); CHECK(g.returned == 0 && g.thrown > 200 && g.seconds() - from < 60); unharmed(g);
+}
+SCENARIO(throws_one_at_a_time_when_it_must) { // Ctrl+Q throws one thing only, as Q does.
+    g.stackDrop = 1; fullOnTheStairs(g); finish(g, 150); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 2 && g.thrown > 200); unharmed(g);
+}
+SCENARIO(throws_without_the_control_key) { // Or nothing at all.
+    g.stackDrop = 0; fullOnTheStairs(g); finish(g, 150); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 2 && g.thrown > 200); unharmed(g);
+}
+SCENARIO(goes_on_when_nothing_can_be_thrown) { // A narrow passage somebody built, and no pickaxe: whatever is thrown lands at the feet.
+    g.throwSpeed = .15; g.fill({-10, 60, -5}, {60, 70, 5}, "oak_planks"); g.fill({-1, 64, 0}, {45, 65, 0}, "air"); g.fill({44, 64, 0}, {44, 65, 0}, "oak_log");
+    for (int slot = 0; slot < 35; ++slot) g.give(slot % 3 ? "paper" : "cobblestone", 64, slot);
+    g.command("mine oak_log 2"); finish(g, 60); CHECK(g.count("oak_log") >= 2); unharmed(g);
+}
 SCENARIO(throws_only_half_as_far) { // It lands before the lava. Seen once or twice, then a hole will do.
     g.throwSpeed = .15; junkBag(g); g.fill({10, 63, 4}, {13, 63, 7}, "lava"); g.fill({9, 62, 3}, {14, 62, 8}, "stone");
     g.command("goto 60 64 0"); finish(g, 200); CHECK(atXZ(g, 60, 0)); CHECK(junkLeft(g) <= 4 && g.returned <= 6); unharmed(g);

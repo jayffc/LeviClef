@@ -657,10 +657,12 @@ void Game::stepScreen() {
         else if (k>='1'&&k<='9'&&screen==Screen::None) selected=k-'1';
         else if (k=='Q'&&screen==Screen::None&&slots[selected].count>0) {
             const double yaw=player.facing.y*3.14159265358979/180;
-            auto& e=drop({body.at.x,body.at.y+1.3,body.at.z},{slots[selected].item,1});
-            const double pitch=player.facing.x*3.14159265358979/180;e.thrown=true;++thrown;
+            const int count=!control?1:stackDrop==2?slots[selected].count:stackDrop;
+            if (!count) return;
+            auto& e=drop({body.at.x,body.at.y+1.3,body.at.z},{slots[selected].item,count});
+            const double pitch=player.facing.x*3.14159265358979/180;e.thrown=true;thrown+=count;
             e.age=-40;e.body.speed={-std::sin(yaw)*std::cos(pitch)*throwSpeed,.1-std::sin(pitch)*throwSpeed,std::cos(yaw)*std::cos(pitch)*throwSpeed};
-            if (!--slots[selected].count) slots[selected]={};
+            if (!(slots[selected].count-=count)) slots[selected]={};
         }
         if (screen==Screen::None) screenBlock.reset();
     }
@@ -1050,7 +1052,9 @@ bool keyDown(int code, bool inUi) {
     if (game->key != code) game->key = game->keyEdge = code;
     return true;
 }
-bool keyUp() { game->key = 0; return true; }
+bool keyUp() { game->key = 0; game->control = false; return true; }
+bool controlDown() { if (!gameplay()) return false; game->control = true; return true; }
+bool keyWithControl(int code) { if (!gameplay() || !game->control) return false; game->key = game->keyEdge = code; return true; }
 bool selectSlot(int slot) {
     if (slot < 1 || slot > 9 || !gameplay()) return false;
     game->left = false; game->slotKey = 2; game->keyEdge = '0' + slot; return true;

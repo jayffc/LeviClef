@@ -1264,7 +1264,7 @@ void Bot::requestPath(sdk::Player *player) {
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;budget.shun=nests(player);for(const auto& d:mDangers)budget.shun.push_back({d.at,5});
-    for(const auto& p:mPits)budget.shun.push_back({p,2});
+    for(const auto& p:mPits)budget.shun.push_back({p,0,60}); // What lies in there comes back to whoever goes down right beside it.
     budget.shun.insert(budget.shun.end(),mBerth.begin(),mBerth.end());
     if(mV20Wait&&mV20Wait->item=="end_portal")budget.shun.insert(budget.shun.end(),mRoomDangers.begin(),mRoomDangers.end());
     if((player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
@@ -5135,12 +5135,15 @@ bool Bot::beginDump(sdk::Player* player,double within){
     const auto fit=[&](const std::optional<disposal::Place>& p){
         return p&&distSq(p->stand,here)<=within&&std::none_of(mBadDumps.begin(),mBadDumps.end(),[&](const auto& b){return distSq(b,p->stand)<=2;});
     };
-    std::optional<disposal::Place> place;std::optional<sdk::Vec3> onward;
-    if(mGoal){const float dx=float(mGoal->x-here.x),dz=float(mGoal->z-here.z),far=std::hypot(dx,dz);if(far>1.f)onward=sdk::Vec3{dx/far,0,dz/far};}
+    std::optional<disposal::Place> place;
+    auto ahead=mExecutor.ahead(12);
+    if(ahead.empty()&&mGoal){
+        const float dx=float(mGoal->x-here.x),dz=float(mGoal->z-here.z),far=std::hypot(dx,dz);
+        if(far>1.f)ahead={{here.x+int(std::lround(dx/far)),here.y,here.z+int(std::lround(dz/far))}};
+    }
     if(!mShortThrows)place=disposal::pool(world,here);
     if(!fit(place)&&Settings::get().getBool("allowBreak",true)&&Settings::get().getBool("allowPlace",true))
-        place=disposal::pit(world,here,[&](const BlockPos& p){
-            if(onward&&(p.x-here.x)*onward->x+(p.z-here.z)*onward->z>.5f)return false; // It would only climb in itself.
+        place=disposal::pit(world,here,ahead,[&](const BlockPos& p){
             const auto need=v12::requirement(std::string(terrain14::name(world,p)));
             return need.minimum<=0||v12::choose(mV12Hotbar,need)>0; // By hand that takes too long.
         });
@@ -5164,8 +5167,8 @@ void Bot::leaveDump(sdk::Player* player,int pause,const char* why){
 bool Bot::dumpMissed(sdk::Player* player){
     auto& d=*mDump;const auto& world=World::get();const auto feet=feetPosition(player->position());
     std::optional<sdk::Vec3> lies;
-    for(const auto& thing:mDebris)if(thing.ticks>5960)lies=thing.at;
-    if(!lies){d.proven=true;return false;} // Gone, or not to be seen.
+    for(const auto& thing:mDebris)if(thing.ticks>=5998)lies=thing.at;
+    if(!lies){d.proven=true;return false;} // Gone, one with another that lies there, or not to be seen.
     const auto cell=feetBlock(*lies);const float flat=std::hypot(lies->x-feet.x,lies->z-feet.z);
     const auto liquid=[&](const BlockPos& p){const auto n=terrain14::name(world,p);return disposal::lava(n)||disposal::water(n);};
     const bool there=d.pit()?lies->y<feet.y-.9f:liquid(cell)||liquid({cell.x,cell.y-1,cell.z});
@@ -5182,6 +5185,7 @@ bool Bot::dumpMissed(sdk::Player* player){
 bool Bot::tickDump(sdk::Player* player){
     using Stage=Dump::Stage;
     if(mNoDump>0)--mNoDump;
+    if(mNoThrow>0)--mNoThrow;
     if(!mDump||!core::attack::gameplay())return false;
     auto& d=*mDump;auto& world=World::get();d.seen=mTicks;
     const auto end=[&](int pause,bool bad){if(bad)mBadDumps.push_back(mDump->place.stand);leaveDump(player,pause);return false;};
@@ -5210,7 +5214,7 @@ bool Bot::tickDump(sdk::Player* player){
     case Stage::Dig:{
         if(++d.ticks>500)return end(200,true);
         const auto& top=d.place.aim.at;
-        for(const BlockPos& p:{top,BlockPos{top.x,top.y-1,top.z}})if(world.canWalkOn(p)){
+        for(int up=disposal::above(stand,top);up>=-1;--up)if(const BlockPos p{top.x,top.y+up,top.z};world.canWalkOn(p)){
             if(!digCell(player,p,false))return end(100,true); // With what is at hand: a tool from the bag would need a free slot itself.
             return true;
         }
@@ -5234,7 +5238,7 @@ bool Bot::tickDump(sdk::Player* player){
         const auto lid=[](const std::string& id){return v21::buildingBlock(id)&&!v12::woodPlanks(id);};
         const auto block=std::find_if(mV12Hotbar.begin(),mV12Hotbar.end(),lid);
         if(!d.pit()||world.canWalkOn(top)||++d.ticks>60){
-            if(d.pit()){if(mPits.size()>=24)mPits.erase(mPits.begin());mPits.push_back(top);mPits.push_back({top.x,top.y-1,top.z});}
+            if(d.pit()){if(mPits.size()>=24)mPits.erase(mPits.begin());mPits.push_back({top.x,top.y-1,top.z});}
             leaveDump(player,100);return false;
         }
         if(block==mV12Hotbar.end()){ // All of them went in; some are left further down in the bag.
@@ -5247,6 +5251,15 @@ bool Bot::tickDump(sdk::Player* player){
     }
     return false;
 }
+// On the ground, that is. Half of it back in the bag: then not again for a while, whatever the reason.
+bool Bot::thrownForNothing(sdk::Player* player,int count){
+    int held=0;for(const auto& slot:mV13Inventory.slots)held+=std::max(0,slot.count);
+    auto& t=mThrift;const auto here=standingBlock(player);
+    if(!t.thrown||distSq(t.at,here)>64)t={0,held+count,here};
+    t.thrown+=count;
+    if(t.thrown<40||t.held-held>t.thrown/2){if(t.thrown>=200)t={};return false;}
+    t={};mNoThrow=2400;log("What is thrown away comes back here; going on with a full bag");return true;
+}
 bool Bot::tickTidy(sdk::Player* player){
     using namespace inventorypressure;
     if(mTidyPoll>0){--mTidyPoll;return false;}
@@ -5254,9 +5267,10 @@ bool Bot::tickTidy(sdk::Player* player){
     if(player->dimension()&&player->dimension()->id()==2)return false; // The dragon does not wait, and there blocks are worth having.
     if(mDiscard.phase!=Discard::Phase::Idle||!mInventoryRequired.empty())return false;
     const bool waiting=mMode==Mode::Idle&&roaming()&&!mSeek.thrown&&!mSeek.settle;
-    if(!waiting&&mMode!=Mode::Mine&&mMode!=Mode::Goto&&mMode!=Mode::Explore)return false;
+    const bool standing=mDump&&mDump->stage==Dump::Stage::Ready; // Everything else waits meanwhile.
+    if(!waiting&&!standing&&mMode!=Mode::Mine&&mMode!=Mode::Goto&&mMode!=Mode::Explore)return false;
     if(!core::attack::gameplay()||!Settings::get().getBool("discardExcessStone",true)||!Settings::get().getBool("tidyInventory",true))return false;
-    if(mPickup||mDirectBreakTarget||mV21Place||mV12Slot||mV18TorchPos||mTower.left||mEndPhase||mEndTravelling||mPortalReturning||mV26LandingWait>0||mLiquidTicks||
+    if((!standing&&(mPickup||mDirectBreakTarget))||mV21Place||mV12Slot||mV18TorchPos||mTower.left||mEndPhase||mEndTravelling||mPortalReturning||mV26LandingWait>0||mLiquidTicks||
        mV21Combat||mFort||mFlight||!mBlazes.safe||mHunt.pressed||mCast.digging||mCast.sent||mCast.gather>0||mCast.breaking||mCast.job||!mEatItem.empty()||!mEatTransfer.empty()||
        inDeepWater(player))return false; // The next moment will do.
     mTidyPoll=mTidying?8:100;
@@ -5271,11 +5285,15 @@ bool Bot::tickTidy(sdk::Player* player){
         if(!mTidying)return false;
     }else if(room>=12){mTidying=false;return false;} // Enough for a good while.
     if(mForge&&mV20Wait&&mV20Wait->action=="cast"&&room>1&&distSq(mForge->stand,standingBlock(player))<=144)return false; // It would only pick them up again.
-    const auto c=choose(mV13Inventory,"",v21::endBlockTarget,scaffold,before);
+    const std::string wanted=mDump?mDump->wanted:std::string{};
+    const auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before);
     if(!mDump&&(c||(room>0&&stored(mV13Inventory,"",v21::endBlockTarget,scaffold,before)))){
+        const bool looked=mNoDump<=0;
         if(beginDump(player))return true;
+        if(!looked){mTidyPoll=20;return false;}
         // No good place for it: there is one further on, and still some room until then.
         if(room>=2&&Settings::get().getBool("dumpInLiquid",true)&&player->dimension()&&player->dimension()->id()!=2){mTidyPoll=40;return false;}
+        if(mNoThrow>0){mTidyPoll=100;return false;}
     }
     if(c){
         mExecutor.pause(player);core::attack::release();
@@ -5284,7 +5302,7 @@ bool Bot::tickTidy(sdk::Player* player){
         mDiscard.reset();mDiscard.tidy=true;mDiscard.candidate=*c;mDiscard.phase=Discard::Phase::Selecting;
         log("Throwing away "+std::to_string(c->count)+" "+c->item);return true;
     }
-    if(const auto c=stored(mV13Inventory,"",v21::endBlockTarget,scaffold,before);c&&room>0){
+    if(const auto c=stored(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before);c&&room>0){
         mExecutor.pause(player);core::attack::release();
         mTidyItem=mInventoryRequired=c->item;mEquippingArmor=false;mV37HotbarPhase=0;return true;
     }
@@ -5362,7 +5380,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
                 }
                 if(found)break;
             }
-            if(mDiscard.tidy&&mThrowCramped&&freeSlots(mV13Inventory)>1){mDiscard.reset();mTidyPoll=100;return false;} // It would only come back; there is time.
+            if(mDiscard.tidy&&mThrowCramped){mDiscard.reset();mTidyPoll=100;return false;} // It would only come back; there is time.
             mDiscardHeading=mDiscard.heading;
         }
         ++mDiscard.turning;
@@ -5391,10 +5409,17 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         const auto outcome=mDiscard.verify(bag);
         if(outcome==Discard::Outcome::Pending){
             if(mDiscard.ticks<12)return true;
+            if(mDiscard.whole&&mStackDrops==0&&++mStackMisses>=2){mStackDrops=-1;log("Ctrl+Q throws nothing here; one at a time");}
             return again("Q did not drop the selected stone"); // Or another one was picked up in the same moment.
         }
         if(outcome==Discard::Outcome::Changed)return again("inventory changed while dropping stone");
-        if(mDiscard.gone(bag)<mDiscard.sent&&mDiscard.ticks<10)return true;
+        if(mDiscard.gone(bag)<(mDiscard.whole?mDiscard.candidate.count:mDiscard.sent)&&mDiscard.ticks<10)return true;
+        if(mDiscard.whole){
+            const int gone=mDiscard.gone(bag);
+            if(gone>=mDiscard.candidate.count){if(mStackDrops==0)log("Ctrl+Q throws the whole stack");mStackDrops=1;mStackMisses=0;}
+            else if(gone==1&&++mStackMisses>=2){mStackDrops=-1;log("Ctrl+Q throws only one; one at a time");}
+            mDiscard.sent=std::max(1,gone);mDiscard.whole=false;
+        }
         if(mDump&&!mDump->proven){
             if(mDiscard.ticks<26)return true; // It is still flying.
             if(dumpMissed(player)){
@@ -5404,6 +5429,10 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         }
         mDiscard.proven=(!mDump||mDump->proven)&&mDiscard.gone(bag)>=mDiscard.sent; // Otherwise one at a time again.
         mDiscardPlace=standingBlock(player);
+        if(!mDump&&thrownForNothing(player,mDiscard.sent)){
+            if(mDiscard.tidy){mDiscard.reset();mTidying=false;mTidyPoll=600;return false;}
+            mThrownHere=1000; // Somewhere else, then.
+        }
         if(comesBack())return true;
         mDiscard.candidate.count=bag.slots[mDiscard.candidate.slot].count;
         mDiscard.phase=Phase::Selecting;
@@ -5458,10 +5487,20 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
     mDiscard.before=bag.stock;
     // Q is the default Bedrock drop binding. Verify before every key-down and
     // again afterward. Do not assume a key-down created space.
+    // Ctrl+Q throws the whole stack. Whether it does so here shows the first time.
+    mDiscard.whole=(mDiscard.proven||(!mDump&&mStackDrops>0))&&mDiscard.candidate.count>1&&mStackDrops>=0&&Settings::get().getBool("dropStacks",true);
+    if(mDiscard.whole&&!mDiscard.control){
+        if(!core::attack::controlDown())return manual("drop key unavailable");
+        mDiscard.control=true;return true;
+    }
+    mDiscard.control=false;
     beginDebrisWatch(player);
-    if(!core::attack::keyDown('Q'))return manual("drop key unavailable");
+    if(!(mDiscard.whole?core::attack::keyWithControl('Q'):core::attack::keyDown('Q'))){
+        if(mDiscard.whole){core::attack::keyUp();return again("the stack could not be thrown");}
+        return manual("drop key unavailable");
+    }
     ++mDiscard.attempts;mDiscard.phase=Phase::Held;
-    mDiscard.sent=1;mDiscard.burst=mDiscard.proven?std::clamp(mDiscard.candidate.count,1,mDump?64:12):1;
+    mDiscard.sent=1;mDiscard.burst=mDiscard.proven&&!mDiscard.whole?std::clamp(mDiscard.candidate.count,1,mDump?64:12):1;
     return true;
 }
 

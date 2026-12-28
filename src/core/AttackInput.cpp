@@ -13,6 +13,9 @@ jmethodID init=nullptr, send=nullptr, hud=nullptr, menu=nullptr, pause=nullptr, 
 jmethodID enable=nullptr, overlayInUse=nullptr;
 bool held=false, useHeld=false, initialized=false, inputOn=false;
 int heldKey=0,keyTicks=0,extraKey=0,quietTicks=0;
+bool control=false;
+int controlTicks=0;
+constexpr int kControl=17; // As the launcher's KeyMapper::toBedrock has it.
 Clock::time_point lastAlive{};
 struct Env {
     JNIEnv* e=nullptr; JavaVM* owner=nullptr; bool attached=false;
@@ -44,11 +47,18 @@ void releaseSlotLocked(JNIEnv* e){
     if(!clear(e)){heldKey=0;keyTicks=0;}
 }
 bool extraUp(JNIEnv* e){
-    if(!extraKey)return true;
+    if(!extraKey&&!control)return true;
     if(!e||!key||!controls)return false;
-    e->CallStaticVoidMethod(controls,key,jint(extraKey),jboolean(JNI_FALSE));
-    if(clear(e))return false;
-    extraKey=0;
+    if(extraKey){
+        e->CallStaticVoidMethod(controls,key,jint(extraKey),jboolean(JNI_FALSE));
+        if(clear(e))return false;
+        extraKey=0;
+    }
+    if(control){
+        e->CallStaticVoidMethod(controls,key,jint(kControl),jboolean(JNI_FALSE));
+        if(clear(e))return false;
+        control=false;
+    }
     return true;
 }
 bool ready(){return vm&&controls&&screen&&init&&send&&hud&&menu&&pause;}
@@ -75,7 +85,7 @@ void releaseLocked(JNIEnv* e){
     e->CallStaticVoidMethod(controls,send,jint(1),jboolean(JNI_FALSE));
     if(!clear(e))held=false;
 }
-bool anythingHeld(){return held||useHeld||heldKey||extraKey;}
+bool anythingHeld(){return held||useHeld||heldKey||extraKey||control;}
 // Everything the bot presses passes through here first. Since LeviLauncher 1.7.3
 // buttons, keys and the pointer are silently dropped while its Pojav input is off,
 // and the launcher itself turns that on only for a player who uses its Pojav Controls.
@@ -104,7 +114,7 @@ void closeInput(JNIEnv* e){
     }
     e->CallStaticBooleanMethod(controls,enable,jboolean(JNI_FALSE));
     if(clear(e))return;
-    inputOn=held=useHeld=false;heldKey=keyTicks=extraKey=0; // The launcher lifts whatever was still down.
+    inputOn=held=useHeld=control=false;heldKey=keyTicks=extraKey=0; // The launcher lifts whatever was still down.
     diagnosticEvent("input","launcher input off");
 }
 void letGoLocked(JNIEnv* e){releaseLocked(e);releaseUseLocked(e);releaseSlotLocked(e);extraUp(e);closeInput(e);}
@@ -169,6 +179,18 @@ bool keyDown(int code,bool inUi) try {
     if(!openInput(e)||!extraUp(e))return false;
     e->CallStaticVoidMethod(controls,key,jint(code),jboolean(JNI_TRUE));if(clear(e))return false;extraKey=code;return true;
 }catch(...){return false;}
+bool controlDown() try {
+    std::lock_guard guard(lock);Env env(vm);auto e=env.e;
+    if(!key||!active(e))return false;
+    if(control)return true;
+    if(!openInput(e)||!extraUp(e))return false;
+    e->CallStaticVoidMethod(controls,key,jint(kControl),jboolean(JNI_TRUE));if(clear(e))return false;control=true;controlTicks=0;return true;
+}catch(...){return false;}
+bool keyWithControl(int code) try {
+    std::lock_guard guard(lock);Env env(vm);auto e=env.e;
+    if(!key||!control||!active(e)||extraKey||!openInput(e))return false;
+    e->CallStaticVoidMethod(controls,key,jint(code),jboolean(JNI_TRUE));if(clear(e))return false;extraKey=code;return true;
+}catch(...){return false;}
 bool keyUp() try {std::lock_guard guard(lock);Env env(vm);return extraUp(env.e);}catch(...){return false;}
 bool pressUse() try {
     std::lock_guard guard(lock); Env env(vm); auto e=env.e;
@@ -196,6 +218,7 @@ bool selectSlot(int slot) try {
 void tickSlot() try {
     std::lock_guard guard(lock);lastAlive=Clock::now();
     if(heldKey){Env env(vm);if(!active(env.e)||--keyTicks<=0)releaseSlotLocked(env.e);}
+    if(control&&++controlTicks>6){Env env(vm);extraUp(env.e);} // Whoever pressed it was interrupted.
     if(!inputOn)return;
     if(anythingHeld())quietTicks=0;
     else if(++quietTicks>=kQuietTicks){Env env(vm);closeInput(env.e);}
@@ -211,6 +234,6 @@ void release() try {std::lock_guard guard(lock);Env env(vm);releaseLocked(env.e)
 void unbind(){std::lock_guard guard(lock);Env env(vm);auto e=env.e;letGoLocked(e);
     if(e)for(auto c:{controls,screen,overlay})if(c)e->DeleteGlobalRef(c);
     controls=screen=overlay=nullptr;init=send=hud=menu=pause=key=pointer=enable=overlayInUse=nullptr;
-    initialized=held=useHeld=inputOn=false;heldKey=keyTicks=extraKey=quietTicks=0;vm=nullptr;
+    initialized=held=useHeld=inputOn=control=false;heldKey=keyTicks=extraKey=quietTicks=0;vm=nullptr;
 }
 }

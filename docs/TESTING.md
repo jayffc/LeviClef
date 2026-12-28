@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.46-dev**.
+This document describes the experimental development branch through **1.6.47-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,27 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.47-dev throwing away in narrow tunnels
+
+Reported from a phone: on the way through a narrow tunnel things were thrown ahead and behind,
+came back, and it never ended. In the simulator most came back in three places: on stairs,
+beside a closed hole that the route then passed (things are picked up through walls), and in a
+passage where no hole can be dug.
+
+| Fault | Correction | Test |
+|---|---|---|
+| No level ground on stairs, so things went to the feet | A niche in the wall, or a hole in the step behind | `throws_things_into_the_wall_of_the_stairs` |
+| The way down led past the hole and everything came back | The hole is where the next steps cannot reach, and routes keep away from that reach | the same |
+| Without a place for a hole it threw and collected for ever | It goes on with a full bag, and stops when half of it comes back | `goes_on_when_nothing_can_be_thrown` |
+| One thing at a time took over a minute per stop | Whole stacks with Ctrl+Q, checked by the result | `throws_one_at_a_time_when_it_must`, `throws_without_the_control_key`, `input_release_test` |
+| While mining it dug a new hole for every stack | It stays at the hole until enough slots are free | `throws_things_into_the_wall_of_the_stairs` |
+
+Not known from here: whether Bedrock on a phone accepts Ctrl+Q from the launcher. The code for Ctrl (17)
+is the one LeviLauncher's own `KeyMapper` uses.
+
+On the phone: let the bag fill up on the way down to `!mine diamond_ore 4;`. The message "Ctrl+Q throws the
+whole stack" or "one at a time" tells which of the two works.
 
 ## 1.6.46-dev things thrown away stay away
 

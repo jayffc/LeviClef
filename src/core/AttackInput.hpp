@@ -14,6 +14,9 @@ bool uiPointer(int x,int y);
 bool uiPress();
 bool keyDown(int code,bool inUi=false);
 bool keyUp();
+// Ctrl first, and the key itself no sooner than with the next call; keyUp() lifts both.
+bool controlDown();
+bool keyWithControl(int code);
 void releaseUse();
 bool selectSlot(int slot);
 // Once per player tick: ends a slot key and, after a quiet stretch, the launcher's input.

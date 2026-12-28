@@ -263,6 +263,11 @@ private:
         bool pit()const{return place.aim.sink==disposal::Sink::Deep;}
     };
     std::optional<Dump> mDump;int mNoDump=0;
+    // Whether throwing on the ground helps at all: what was thrown, and what the bag held before.
+    struct Thrift { int thrown=0,held=0;BlockPos at{}; } mThrift;
+    int mNoThrow=0;
+    int mStackDrops=0,mStackMisses=0; // Ctrl+Q: 0 not tried yet, 1 throws the whole stack, -1 does not
+    bool thrownForNothing(sdk::Player*,int count);
     bool mShortThrows=false;                              // never got as far as a pool
     std::vector<BlockPos> mBadDumps;
     std::vector<BlockPos> mPits;                          // where things lie under a lid: not to be dug up again

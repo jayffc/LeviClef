@@ -3400,9 +3400,13 @@ bool Bot::holdFort(sdk::Player* player,std::vector<combat::Threat> seen,const st
     if(b.resting&&lost>=12){fort.fetch=0;front(bunker::Front::Shut,kRest);return true;}
     // What fell outside is worth a quick trip while nothing is near: they take three seconds to aim.
     if(fort.rest>0)--fort.rest;
+    // Among many blazes there is always one beside some of it: then what lies free.
+    auto loose=drops;
+    std::erase_if(loose,[&](const auto& d){return std::any_of(around.begin(),around.end(),[&](const auto& p){return std::hypot(p.x-d.x,p.y-d.y,p.z-d.z)<3.f;});});
+    const int pause=around.size()>=kCrowd?400:100;
     if(fort.fetch>0){
-        const auto nearest=std::min_element(drops.begin(),drops.end(),[&](const auto& a,const auto& c){return std::hypot(a.x-me.x,a.z-me.z)<std::hypot(c.x-me.x,c.z-me.z);});
-        if(--fort.fetch==0||drops.empty()||lost>10){fort.fetch=0;fort.rest=100;}
+        const auto nearest=std::min_element(loose.begin(),loose.end(),[&](const auto& a,const auto& c){return std::hypot(a.x-me.x,a.z-me.z)<std::hypot(c.x-me.x,c.z-me.z);});
+        if(--fort.fetch==0||loose.empty()||lost>10){fort.fetch=0;fort.rest=pause;}
         else if(insideFort(player)&&front(bunker::Front::Open,kAhead)<=0)return true;
         else{ // From cell to cell, around whatever burns out there.
             const auto from=standingBlock(player),goal=feetBlock(*nearest);
@@ -3410,10 +3414,9 @@ bool Bot::holdFort(sdk::Player* player,std::vector<combat::Threat> seen,const st
             core::attack::keyUp();b.safe=false;
             if(from==goal){mExecutor.pause(player);return true;}
             if(way){mExecutor.steer(player,sdk::blockCenter(way->first.cell),way->first.jump,false);return true;}
-            fort.fetch=0;fort.rest=100;
+            fort.fetch=0;fort.rest=pause;
         }
-    }else if(!drops.empty()&&!fort.rest&&lost<=6&&b.guard<=0&&std::none_of(around.begin(),around.end(),[&](const auto& p){
-        return std::any_of(drops.begin(),drops.end(),[&](const auto& d){return std::hypot(p.x-d.x,p.y-d.y,p.z-d.z)<3.f;});})){fort.fetch=140;return true;}
+    }else if(!loose.empty()&&!fort.rest&&lost<=(loose.size()<drops.size()?3:6)&&b.guard<=0){fort.fetch=140;return true;}
     if(!insideFort(player))return false;
     if(!fort.last&&fort.vain>1600&&(clear||fort.vain>2400)){ // They sit on the walls, or are stuck somewhere.
         if(const int state=front(bunker::Front::Back,kRest);state>0||!mFort){

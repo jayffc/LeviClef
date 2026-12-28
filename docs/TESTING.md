@@ -626,6 +626,7 @@ Eight whole simulated games of 1.6.44-dev were taken apart to see where the time
 | It cleared a place for the portal beside a pool, and the lava ran in | Such places come last, and it looks further away first, three times at most | `portal_keeps_away_from_lava` |
 | `!set useSpear false;` of 1.6.44-dev answered "unknown setting" | It is known, and so is every other setting the code reads or the guide names | `tests/test_settings_known.py` |
 | With the dragon dead it gave up one step before the exit, a foot on the corner of the rim | It knows the inner cells of the exit, too, and gets down beside a leftover block | `gets_into_the_exit_after_a_shove` |
+| In the shelter at the spawner it struck blazes, but never went for the rods while a blaze was beside any of them | It gets those that lie free | whole games (natural world 303) |
 | Beef, mutton and chicken were cooked one kind after another | Each kind gets a furnace at the same stop | `cooks_every_kind_of_meat_at_once` |
 | After the Nether it gathered for half an hour without looking at its food, and starved while hurt | With fewer than seven meals it gets those for the End first | whole games |
 

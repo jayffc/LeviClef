@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.44-dev**.
+This guide describes the experimental development branch through **1.6.45-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -114,6 +114,17 @@ the first wears out), bucket, flint and steel, golden boots and building blocks.
 It requests a batch of 16 logs when wood drops below eight plank equivalents,
 and does not request a torch reserve. Automatic torch placement is disabled,
 including when an older configuration enabled it.
+
+**Flint since 1.6.45-dev.** One piece of gravel in ten holds flint, and the others come back
+as gravel. The bot now gathers only as many pieces as it needs flint, puts one down beside
+itself and digs it again until the flint comes out, instead of looking for ten times as much
+gravel. It needs a shovel and a level place, and says "Flint: ..." when that does not work
+where it stands; it then looks for more gravel as before. `!set siftGravel false;` turns it off.
+
+**Along the way since 1.6.45-dev.** During `!endprep;` and `!beatgame;` a hunt also takes what is
+needed later when it stands within 24 blocks: chickens for feathers, and, with three pieces of
+armor, an iron sword and little health lost, endermen and spiders. It leaves them alone where one
+could fall into lava within ten blocks. `!set huntAside false;` turns it off.
 
 **Iron since 1.6.40-dev.** The bot gathers all the iron it still needs, and the coal for it,
 with the stone pickaxe in one go: 36 iron from an empty inventory, two of it for a second
@@ -254,7 +265,7 @@ shows whether it can.
 seconds, then walks to other places nearby and tries it there, seven times at most. If it
 says "Cannot get on without help", put right what the last messages say and use `!resume;`.
 
-`!set carryOn false;` turns both off. `!stop;` ends everything, also while it is dead.
+Since 1.6.45-dev it does not walk back when only stone tools and the like were lost. `!set carryOn false;` turns both off. `!stop;` ends everything, also while it is dead.
 
 **Food.** It eats more kinds of food, raw meat when there is nothing else, and collects 36
 cooked meals before the Nether (28 before 1.6.44-dev). It does not go in with fewer than 28, or 14 where

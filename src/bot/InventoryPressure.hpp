@@ -8,6 +8,16 @@ namespace levibatone::bot::inventorypressure {
 inline constexpr bool expendable(std::string_view item){
  return item=="cobblestone"||item=="stone"||item=="cobbled_deepslate"||item=="dirt"||item=="netherrack";
 }
+// Whether anything in there is worth walking back into the monsters that took it.
+inline bool precious(const v12::Stock& stock){
+ int iron=0;
+ for(const auto& [item,n]:stock)if(n>0){
+  if(item.starts_with("iron_")||item=="raw_iron"||item=="gold_ingot"||item.starts_with("golden_"))iron+=item.ends_with("_ingot")||item=="raw_iron"?n:3;
+  if(item.starts_with("diamond")||item.starts_with("netherite")||item=="obsidian"||item=="ender_pearl"||item=="ender_eye"||item=="blaze_rod"||item=="blaze_powder"||
+     item=="shield"||item=="bow"||item=="bucket"||item=="water_bucket"||item=="lava_bucket"||item=="flint_and_steel")return true;
+ }
+ return iron>=3||v12::quantity(stock,"cooked_food")>=12;
+}
 // Of no use whatsoever: goes even if the player had it before.
 inline bool rubbish(std::string_view item){
  for(const auto name:{"spider_eye","poisonous_potato","andesite","diorite","granite","tuff","calcite","dripstone_block","pointed_dripstone",

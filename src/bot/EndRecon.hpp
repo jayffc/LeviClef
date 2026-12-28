@@ -76,6 +76,16 @@ inline std::optional<PathEdge> endExitStep(const World& world,const BlockPos& fe
     return {};
 }
 
+// Whether the exit is right below, up to three blocks down with nothing in between.
+inline bool overExit(const World& world,const BlockPos& feet){
+    for(int down=0;down<=3;++down){
+        const BlockPos p{feet.x,feet.y-down,feet.z};
+        if(terrain14::name(world,p)=="end_portal")return true; // The inner cells do not touch the rim.
+        if(!world.canWalkThrough(p))return false;
+    }
+    return false;
+}
+
 class EndRecon {
 public:
     explicit EndRecon(sdk::Vec3 origin) : from(origin) {}

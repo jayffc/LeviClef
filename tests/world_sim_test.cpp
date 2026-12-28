@@ -39,6 +39,7 @@ const std::vector<Task> tasks{
     {"night_iron", {{"stone_sword",1},{"stone_pickaxe",1},{"cobblestone",32},{"cooked_beef",8},{"torch",16}}, "mine iron_ore 8", "raw_iron", 8, 700},
     // Long ones, with animals and monsters; only when asked for by name.
     {"nether_prep", {}, "netherprep", "", 0, 10800, "Nether supplies ready"},
+    {"arrows", {{"diamond_pickaxe",1},{"iron_sword",1},{"iron_shovel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"cobblestone",64},{"stick",16},{"feather",16},{"cooked_beef",16},{"crafting_table",1}}, "supply arrow 64", "arrow", 64, 2400},
     {"portal", {{"diamond_pickaxe",1},{"iron_sword",1},{"flint_and_steel",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},
                 {"iron_boots",1},{"golden_boots",1},{"bucket",1},{"obsidian",10},{"cobblestone",64},{"cobblestone",32},{"cooked_beef",24},{"oak_log",24},{"torch",16}},
                "endprep", "", 0, 900, "Nether portal transition verified"},
@@ -122,6 +123,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     Game g(seed); g.verbose = watch;
     if (const char* lag = std::getenv("SIM_LAG")) g.inputLag = std::atoi(lag);
     if (std::getenv("SIM_ABSENT_AIR")) g.absentAir = true;
+    if (const char* set = std::getenv("SIM_SET")) g.command(std::string("set ") + set); // "huntAside false"
     const bool night = !std::strncmp(task.name, "night", 5);
     nature::enter(g, seed, task.done || night, std::strstr(task.name, "_scarce") != nullptr);
     if (night) g.tick = 13200;

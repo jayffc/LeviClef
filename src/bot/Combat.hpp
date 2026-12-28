@@ -81,6 +81,17 @@ inline bool lavaBeside(const World& world, const BlockPos& p) {
     return false;
 }
 
+// A lake of it anywhere around: no place to pick a fight that can wait.
+inline bool lavaAround(const World& world, const BlockPos& p) {
+    for (int dx = -10; dx <= 10; dx += 2) for (int dz = -10; dz <= 10; dz += 2) for (int down = -1; down <= 32; ++down) {
+        const BlockPos cell{p.x + dx, p.y - down, p.z + dz};
+        const auto n = terrain14::name(world, cell);
+        if (n == "lava" || n == "flowing_lava") return true; // Nothing on the way down to it.
+        if (!world.canWalkThrough(cell)) break;
+    }
+    return false;
+}
+
 // Whether a hard blow that throws the player that way ends in lava or in a long
 // fall: nothing in the way for four blocks, and either of them below.
 inline bool thrownDown(const World& world, const BlockPos& p, float dx, float dz) {

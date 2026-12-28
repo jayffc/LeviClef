@@ -24,6 +24,7 @@ inline int buildingStock(const v12::Stock& s,int cap=endBlockTarget){
 struct EndIngredients {
  int eyesMissing,powderMissing,rodsNeeded,pearlsMissing;
 };
+inline int feathersMissing(const v12::Stock& s){return (std::max(0,endArrowTarget-v12::quantity(s,"arrow"))+3)/4-v12::quantity(s,"feather");}
 inline EndIngredients endIngredients(const v12::Stock& s){
  const int eyes=std::max(0,endEyeTarget-v12::quantity(s,"ender_eye"));
  const int powder=std::max(0,eyes-v12::quantity(s,"blaze_powder"));
@@ -45,6 +46,7 @@ inline std::optional<v12::Need> diamondPick(const v12::Stock& s,const v12::Hotba
 inline bool relevantEndPrepTool(const v12::Need& step,std::string_view kind){
  if(step.action=="hunt")return kind=="sword";
  if(step.action=="cast")return kind=="pickaxe";
+ if(step.action=="sift")return kind=="shovel";
  if(step.action=="mine")return v12::requirement(step.item).kind==kind;
  return false;
 }
@@ -157,6 +159,8 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
   if(ingredients.eyesMissing)return v12::next(s,h,"ender_eye",endEyeTarget);
+  // The meals for the End are due anyway: not on the last bites through half an hour of gathering.
+  if(v12::quantity(s,"cooked_food")<(frugal?3:7))return next(s,h,"food",frugal?4:endFoodTarget,dimension);
   if(const auto step=ironBatch(s,h,true))return *step;
   const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
        {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};

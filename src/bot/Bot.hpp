@@ -267,6 +267,7 @@ private:
     bool recoverHuntRoute(sdk::Player*,const std::string&);
     // Looking for, chasing and collecting from animals or monsters.
     struct Hunt {
+        bool side=false;                    // the one it is after is not what the hunt is for
         enum class Leg { Search, Prey, Loot };
         Leg leg=Leg::Search;                 // what the current walk is for
         int idle=0;                          // ticks since the last gain
@@ -289,7 +290,8 @@ private:
         int camp=0;                          // ticks spent waiting at a spawner
         int apart=0;                         // until then no chase after what nobody can walk to
     } mHunt;
-    struct Prey { void* actor; sdk::Vec3 at; float flat; };
+    struct Prey { void* actor; sdk::Vec3 at; float flat; bool side=false,hostile=false; }; // side: not what the hunt is for
+    std::vector<HuntTarget> sideline(sdk::Player*)const;
     HuntTarget huntProfile(sdk::Player*)const;
     std::optional<Prey> findPrey(sdk::Player*,const HuntTarget&);
     std::optional<sdk::Vec3> huntDrop(sdk::Player*);
@@ -335,8 +337,10 @@ private:
         std::optional<BlockPos> last;       // walked to last
         bool arming=false;int armed=0,armTicks=0; // a pickaxe and a sword of stone first
         SupplySession session;              // waits meanwhile
+        bool cheap=false;                   // nothing was lost that is hard to come by
         bool errand=false;                  // nobody died: only on the way to `place`, then `next`
     } mFall;
+    bool mPrecious=true;                    // what it carried when it was last seen alive is worth a walk
     std::optional<BlockPos> mEndOpenAt;     // beside the End portal that was opened
     bool tickStandstill(sdk::Player*);
     std::optional<BlockPos> mStillAt;unsigned mStillLogged=0;int mStillTicks=0;
@@ -419,6 +423,10 @@ private:
         std::optional<BlockPos> filling;const void* block=nullptr;int refused=0; // the bucket was just dipped in there; what that was; springs in vain
     } mCast;
     bool mNoObsidian=false;                          // none ready-made in sight
+    struct Sift { std::optional<BlockPos> cell; int wait=0,failed=0; } mSift; // gravel put down and dug again for its flint
+    int mSiftWanted=0,mSiftVain=0;std::uint64_t mSiftAgain=0; // pieces that will do; how often it came to nothing; not before then
+    bool tickSift(sdk::Player*);
+    std::optional<BlockPos> siftCell(sdk::Player*)const;
     std::optional<foundry::Site> mForge;             // stays in the world when the task is interrupted
     std::vector<BlockPos> mLavaSeen,mWaterSeen;      // pools in the Overworld
     foundry::Springs mSprings;
@@ -440,6 +448,7 @@ private:
     void finishPortal();
     bool mPortalBuilding=false; // the building under way is the frame of a portal
     int mPortalTries=0,mPortalBuildDimension=-1;
+    int mPortalShy=0;                        // times it went elsewhere because of lava beside the site
     std::optional<netherportal::Frame> mPortalBuildFrame;
     bool tickNetherPortal(sdk::Player*);
     std::array<std::optional<netherportal::Frame>,2> mPortalBookmarks;

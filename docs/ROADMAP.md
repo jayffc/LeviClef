@@ -49,6 +49,9 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 48 | Running water carried the bot away from its work | Step against the current; both names of water | Done in 1.6.44 |
 | 49 | The bot stood still in a fight without cover | Notice blows in vain, leave archers it cannot reach, rest between walls, a spear to keep monsters off | Done in 1.6.44; the bow is still only used against the dragon |
 | 50 | The search for ores and mobs went back and forth | Keep the direction, and stay with one animal | Done in 1.6.44 |
+| 51 | Flint for the arrows took a quarter of an hour of looking for gravel | Put the same gravel down and dig it again | Done in 1.6.45 |
+| 52 | Pearls, string and feathers each had a hunt of their own | Take them along on any hunt | Done in 1.6.45 |
+| 53 | On a height in the Nether the bot builds bridges a hundred blocks long | Look for a way down first | Open |
 | 46 | After a death without its things the bot goes on nearly unarmed and dies again | Get a sword and armor before going back to monsters | Open |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Read it from the player's own list of attributes, and go by an estimate only where that fails | The list is read as it is laid out in 1.26.60 since 1.6.42 (the first way, 1.6.34, looked for a linked list that is not there); needs a device check |

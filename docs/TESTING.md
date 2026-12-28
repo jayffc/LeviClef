@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.44-dev**.
+This document describes the experimental development branch through **1.6.45-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,25 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.45-dev less looking around
+
+Eight whole simulated games of 1.6.44-dev were taken apart to see where the time goes.
+
+| Fault | Correction | Test |
+|---|---|---|
+| 974 s per game went into looking for gravel, for its flint | The same piece is put down and dug again | `gets_flint_out_of_the_same_gravel` |
+| Endermen, spiders and chickens it passed on a hunt were hunted for later | It takes them along | `takes_a_pearl_along_on_another_hunt`, `leaves_an_enderman_by_the_lava_alone` |
+| It walked back unarmed, twice, into the monsters that had killed it, for a stone pickaxe | Nothing of value lost: it makes new tools where it woke up | `does_not_go_back_for_stone_tools` |
+| It cleared a place for the portal beside a pool, and the lava ran in | Such places come last, and it looks further away first, three times at most | `portal_keeps_away_from_lava` |
+| `!set useSpear false;` of 1.6.44-dev answered "unknown setting" | It is known, and so is every other setting the code reads or the guide names | `tests/test_settings_known.py` |
+| With the dragon dead it gave up one step before the exit, a foot on the corner of the rim | It knows the inner cells of the exit, too, and gets down beside a leftover block | `gets_into_the_exit_after_a_shove` |
+| Beef, mutton and chicken were cooked one kind after another | Each kind gets a furnace at the same stop | `cooks_every_kind_of_meat_at_once` |
+| After the Nether it gathered for half an hour without looking at its food, and starved while hurt | With fewer than seven meals it gets those for the End first | whole games |
+
+On the phone: with a shovel and a few pieces of gravel in the bag, `!supply flint 2;`. The bot
+has to put the gravel down beside itself and dig it, over and over. If it stops with
+"Flint: gravel cannot be put down here", send the last lines on the screen.
 
 ## 1.6.44-dev running water, fights and the search for ores and mobs
 

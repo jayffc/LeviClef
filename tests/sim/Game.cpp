@@ -499,17 +499,18 @@ bool Game::useOn(const Hit& hit) {
         return true;
     }
     const auto block=held.count>0?placedBlock(held.item):std::string{};
-    if (block.empty()) return false;
+    if (block.empty()) {if (verbose&&held.count>0) std::printf("  %gs %s in hand is nothing to place\n",tick*.05,held.item.c_str());return false;}
     BlockPos to=hit.cell;
     if (!replaceable(at(to))||isAir(at(to))) to={to.x+faces[hit.face][0],to.y+faces[hit.face][1],to.z+faces[hit.face][2]};
-    if (!replaceable(at(to))) return false;
+    const auto refuse=[&](const char* why){if (verbose) std::printf("  %gs %s not placed at %d %d %d from %g %g %g: %s\n",tick*.05,held.item.c_str(),to.x,to.y,to.z,body.at.x,body.at.y,body.at.z,why);return false;};
+    if (!replaceable(at(to))) return refuse("not free");
     const auto support=at({to.x,to.y-1,to.z});
     if (isCrop(block)&&support!=(block=="nether_wart"?"soul_sand":"farmland")) return false;
     if (isFlat(block)&&!isCrop(block)&&collision(at(hit.cell)).empty()) return false;
     for (const auto& b:collision(block)) {
         const auto m=moved(b,{double(to.x),double(to.y),double(to.z)});
-        if (overlap(m,boxOf(body))) return false;
-        for (auto& e:entities) if (e->type!=ItemType&&overlap(m,boxOf(e->body))) return false;
+        if (overlap(m,boxOf(body))) return refuse("the player is in the way");
+        for (auto& e:entities) if (e->type!=ItemType&&overlap(m,boxOf(e->body))) return refuse("somebody is in the way");
     }
     put(to,block);update(to,2);++placed;
     if (verbose) std::cout<<"  "<<tick/20.<<"s "<<block<<" placed at "<<to.x<<' '<<to.y<<' '<<to.z<<" from "<<body.at.x<<' '<<body.at.y<<' '<<body.at.z<<'\n';

@@ -163,7 +163,7 @@ inline std::string placedBlock(std::string_view item) {
     if (item == "potato") return "potatoes";
     if (item == "beetroot_seeds") return "beetroot";
     if (item == "nether_wart") return "nether_wart";
-    if (any(item, {"cobblestone", "stone", "dirt", "sand", "gravel", "netherrack", "cobbled_deepslate", "deepslate", "glass",
+    if (any(item, {"cobblestone", "stone", "dirt", "sand", "gravel", "netherrack", "blackstone", "basalt", "soul_sand", "soul_soil", "cobbled_deepslate", "deepslate", "glass",
                    "crafting_table", "furnace", "torch", "obsidian", "stone_bricks", "sandstone", "chest", "ladder", "tuff",
                    "andesite", "diorite", "granite", "hay_block"}) ||
         ends(item, {"_planks", "_log", "_wool", "_slab", "_stairs", "_concrete", "_terracotta", "_leaves", "_fence", "_sapling"}))

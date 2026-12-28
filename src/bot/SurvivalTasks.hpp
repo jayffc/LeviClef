@@ -261,6 +261,7 @@ inline bool equipped(const Hotbar& hotbar,const std::string& item){
 }
 // One item takes ten seconds: a big batch goes into several furnaces at once.
 inline constexpr int kFurnaces=4;
+inline int rawMeat(const Stock& s){int n=0;for(const char* raw:{"beef","porkchop","mutton","chicken"})n+=quantity(s,raw);return n;}
 inline int furnacesFor(int n){return std::clamp((n+3)/5,1,kFurnaces);}
 // Return one actionable dependency, using a scratch copy to avoid double-counting inputs.
 inline bool resolve(Stock& s,const Hotbar& h,const std::string& item,int n,Need& out,int depth=0){

@@ -140,6 +140,13 @@ inline std::optional<Works> works(const World& w,const Frame& f,int most=1000){
  return result;
 }
 inline int missingObsidian(const World& w,const Frame& f){int n=0;for(auto c:construction(f))if(c.item=="obsidian"&&!cellReady(w,c))++n;return n;}
+inline bool lavaNear(const World& w,const Frame& f){
+ for(int along=-2;along<=5;++along)for(int across=-3;across<=3;++across)for(int up=-2;up<=5;++up){
+  const auto n=terrain14::name(w,{f.origin.x+(f.alongX?along:across),f.origin.y+up,f.origin.z+(f.alongX?across:along)});
+  if(n=="lava"||n=="flowing_lava")return true;
+ }
+ return false;
+}
 // The place near the player that takes the least work.
 inline std::optional<Frame> site(const World& w,const BlockPos& feet){
  std::vector<BlockPos> offsets;
@@ -153,6 +160,7 @@ inline std::optional<Frame> site(const World& w,const BlockPos& feet){
   auto found=works(w,f,least-far(d));if(!found)continue;
   int cost=found->cost+far(d);
   for(const auto& c:construction(f))if(c.position==feet||c.position==BlockPos{feet.x,feet.y+1,feet.z})cost+=3; // It has to step aside.
+  if(cost<least&&lavaNear(w,f))cost+=60; // Any block that is cleared may let it in.
   if(cost<least){least=cost;best=f;}
  }
  return best;

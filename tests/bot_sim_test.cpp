@@ -288,6 +288,37 @@ SCENARIO(fights_before_it_tidies_up) { // A full bag, armor to put on, and an ar
     g.spawn(Skeleton, {9.5, 64, .5}, 20); g.command("supply end_prep 1");
     g.run(25, [&] { return g.near(64, Skeleton).empty(); }); CHECK(g.near(64, Skeleton).empty()); CHECK(g.health >= 10);
 }
+SCENARIO(gets_flint_out_of_the_same_gravel) { // There is no more of it far and wide.
+    g.give("stone_pickaxe"); g.give("stone_shovel"); g.give("feather", 6); g.give("stick", 8); g.give("crafting_table"); g.give("cooked_beef", 8);
+    for (int x = 4; x < 7; ++x) for (int z = 0; z < 3; ++z) g.put({x, 63, z}, "gravel");
+    g.command("supply arrow 20");
+    CHECK(g.run(150, [&] { return g.count("arrow") >= 20; })); CHECK(std::abs(g.body.at.x) < 30);
+}
+SCENARIO(takes_a_pearl_along_on_another_hunt) { // One stands by the way to the cows.
+    for (const char* item : {"iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield", "iron_sword", "bucket", "flint_and_steel"}) g.give(item);
+    g.give("golden_boots"); for (int i = 0; i < 3; ++i) g.give("diamond_pickaxe");
+    g.give("obsidian", 14); g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("iron_ingot", 6); g.give("oak_log", 8); g.give("coal", 16); g.give("cooked_beef", 6);
+    for (int i = 0; i < 6; ++i) g.spawn(Enderman, {9.5 + 2 * i, 64, 5.5}, 40);
+    g.command("endprep"); CHECK(g.run(200, [&] { return g.count("ender_pearl") >= 1; })); CHECK(g.dimension == 0);
+}
+SCENARIO(cooks_every_kind_of_meat_at_once) {
+    g.give("stone_pickaxe"); g.give("stone_sword"); g.give("furnace", 4); g.give("coal", 16); g.give("cobblestone", 32);
+    g.give("beef", 16); g.give("mutton", 8); g.give("chicken", 8);
+    g.command("food 32"); CHECK(g.run(120, [&] { return g.said("food reserve ready"); }));
+    CHECK(g.count("cooked_beef") == 16 && g.count("cooked_mutton") == 8 && g.count("cooked_chicken") == 8);
+}
+SCENARIO(leaves_an_enderman_by_the_lava_alone) { // It hits hard, and this is not what the hunt is for.
+    for (const char* item : {"iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "shield", "iron_sword", "bucket", "flint_and_steel"}) g.give(item);
+    g.give("golden_boots"); for (int i = 0; i < 3; ++i) g.give("diamond_pickaxe");
+    g.give("obsidian", 14); g.give("cobblestone", 64); g.give("cobblestone", 64); g.give("iron_ingot", 6); g.give("oak_log", 8); g.give("coal", 16); g.give("cooked_beef", 6);
+    g.fill({4, 63, 8}, {28, 63, 14}, "lava"); g.spawn(Enderman, {12.5, 64, 5.5}, 40);
+    g.command("endprep"); CHECK(g.run(60, [&] { return g.said("Hunt: none in sight"); })); g.run(8, [] { return false; });
+    CHECK(g.count("ender_pearl") == 0); CHECK(g.health == 20);
+}
+SCENARIO(gets_flint_when_asked_for_it) { // With gravel in the bag there is nothing to look for.
+    g.give("wooden_shovel"); g.give("gravel", 3); g.command("supply flint 2");
+    CHECK(g.run(90, [&] { return g.count("flint") >= 2; })); CHECK(std::hypot(g.body.at.x, g.body.at.z) < 4);
+}
 SCENARIO(three_diamond_pickaxes) {
     g.give("iron_pickaxe"); g.give("iron_pickaxe"); for (const char* item : {"iron_sword", "shield", "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots", "bucket", "flint_and_steel", "golden_boots", "crafting_table"}) g.give(item);
     g.give("iron_sword"); g.give("oak_log", 16); g.give("stick", 8); g.give("cooked_beef", 40); g.give("cobblestone", 64); g.give("iron_ingot", 8);
@@ -783,6 +814,15 @@ SCENARIO(dragon_falls_and_the_bot_stays) { // The exit is only taken when asked 
     CHECK(g.dimension == 2 && !g.won);
     g.command("dragon exit");
     CHECK(g.run(120, [&] { return g.won; }));
+}
+SCENARIO(gets_into_the_exit_after_a_shove) { // It gave up one step before the credits.
+    intoEnd(g, 33);
+    g.command("dragon"); CHECK(g.run(1500, [&] { return g.dragon.phase == Dragon::Dead && g.said("The dragon is dead!"); })); g.run(20, [] { return false; });
+    g.command("dragon exit"); CHECK(g.run(120, [&] { return g.said("going home") || g.won; }));
+    if (!g.won) { // One foot on the corner of the rim, the rest over the portal.
+        int y = 80; while (y > 50 && g.at({-1, y, -1}) != "end_portal") --y;
+        g.place(-.77, y + 1, -.81); CHECK(g.run(60, [&] { return g.won; }));
+    }
 }
 SCENARIO(finishes_the_dragon_without_food) { // Hurt, and nothing to heal with: waiting would never end.
     intoEnd(g, 33);
@@ -1319,6 +1359,19 @@ SCENARIO(comes_back_for_its_things) { // It dies on the way: back there, everyth
     CHECK(g.run(90, [&] { return g.said("Your things are back"); }));
     CHECK(g.count("iron_sword") == 1); CHECK(g.count("cooked_beef") == 9); CHECK(g.count("oak_log") >= had);
     CHECK(g.run(120, [&] { return g.count("oak_log") >= 12; })); CHECK(g.deaths == 1);
+}
+SCENARIO(does_not_go_back_for_stone_tools) { // Two archers wait there; new ones are made sooner.
+    g.respawns = true;
+    for (int x = 0; x < 4; ++x) g.fill({-9 - x * 3, 64, 2}, {-9 - x * 3, 68, 2}, "oak_log");
+    g.give("stone_pickaxe"); g.give("stone_sword"); g.give("cobblestone", 20); g.command("goto 60 64 0"); g.run(12, [] { return false; });
+    g.command("supply iron_pickaxe 1"); g.run(3, [] { return false; });
+    g.health = 0; g.step(); CHECK(g.deaths == 1); for (int i = 0; i < 2; ++i) g.spawn(Skeleton, {g.body.at.x + 55, 64, 3.5 + 4 * i}, 20);
+    CHECK(g.run(30, [&] { return g.said("Nothing of value was lost"); })); CHECK(g.run(120, [&] { return g.count("stone_pickaxe") >= 1; })); CHECK(g.deaths == 1);
+}
+SCENARIO(portal_keeps_away_from_lava) { // A lake right behind the rock that would have to go.
+    netherKit(g); g.give("obsidian", 10);
+    g.fill({-12, 64, -12}, {12, 72, 12}, "stone"); g.fill({-1, 64, 0}, {1, 65, 0}, "air"); g.fill({-3, 64, 2}, {3, 66, 5}, "lava");
+    g.command("endprep"); CHECK(g.run(150, [&] { return g.dimension == 1; })); unharmed(g);
 }
 SCENARIO(is_not_shot_again_and_again_where_it_wakes_up) { // Bare hands, and an archer who sees the place.
     g.respawns = true;

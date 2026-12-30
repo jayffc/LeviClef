@@ -625,13 +625,15 @@ the player: never while mining or on the way. The holes of 1.6.46 and 1.6.47 are
 | In the Nether into lava, and not at all without lava | `empties_the_bag_into_the_lava_of_the_nether`, `keeps_everything_in_the_nether_without_lava` |
 | On the surface while hunting | `empties_the_bag_while_hunting` |
 | At the lava for the obsidian | `empties_the_bag_where_obsidian_is_made` |
-| No slot for what the task needs: up to the surface once, then back | `climbs_out_to_empty_the_bag`, `throws_one_at_a_time_when_it_must`, `throws_without_the_control_key` |
+| No slot for the ore in reach or for what is made: up to the surface once, all of it, then back | `empties_the_bag_for_the_ore`, `climbs_out_to_empty_the_bag`, `gets_at_the_junk_below` |
+| Ctrl+Q throws one thing or nothing | `throws_one_at_a_time_when_it_must`, `throws_without_the_control_key` |
+| It may not go up: a few throws, then a message | `never_throws_for_ever_in_a_tunnel` |
 | A few throws in vain and it stops for five minutes | `leaves_lava_it_cannot_reach` |
 
-Whole games (worlds 304 to 306, played before with 1.6.47, so not new ones): 305 and 306 ended with the
-credits after 6017 and 8333 seconds, with one death each; 112 of 1489 things thrown away came back, none of
-them in a loop. 304 had not ended when this was written, after more than three hours of play.
-A full bag sent the bot up to the surface once in each of 305 and 306.
+Whole games (worlds 304 to 306, played before with 1.6.47, so not new ones): all three ended with the
+credits, after 11593, 6362 and 8516 seconds, with two deaths together. 281 of 3438 things thrown away
+came back, none in a loop. The bot went up to empty the bag four times in the three games. The last
+change after that, throwing away from the mouth of the tunnel, was tested in the scenarios only.
 
 On the phone: with a nearly full bag, `!mine diamond_ore 4;` must not throw anything on the way down.
 

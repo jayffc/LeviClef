@@ -252,7 +252,7 @@ void Bot::onWorldLeft() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
-    resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mDump.reset();mBadDumps.clear();mNoDump=mClearOut=mClimbs=0;mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
+    resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mDump.reset();mBadDumps.clear();mNoDump=mClearOut=mClimbs=mNextClimb=0;mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
     mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mSprings.clear();mNether.clear();mLookedAt.clear();mOnward=mBeat=false;mFall={};mRescue={};mEndOpenAt.reset();
     mPortalBookmarks={};mLastDimensionId=-1;mTrail.clear();mTrailDimension=-1;mPortalLook=0;
@@ -5219,11 +5219,11 @@ bool Bot::thrownForNothing(sdk::Player* player,int count){
 }
 // Underground whatever is thrown lands at the feet. Rather up into the open, everything out there, and back to the task.
 bool Bot::climbOut(sdk::Player* player){
-    if(mClimbs>=2||!player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("carryOn",true))return false;
+    if(mClimbs>=2||mTicks<mNextClimb||!player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("carryOn",true))return false;
     const bool session=!mSupplySession.goal.empty();const auto task=session?std::string{}:currentTask();
     if(!session&&task.empty())return false;
     const auto out=wayUp(World::get(),standingBlock(player),{});if(!out)return false;
-    ++mClimbs;stop();mSupplySession.waitingItem.clear();mClearOut=6000;
+    const int climbs=mClimbs+1;stop();mClimbs=climbs;mNextClimb=mTicks+6000;mSupplySession.waitingItem.clear();mClearOut=9000;
     mRescue.next=task;mRescue.to=*out;mRescue.walking=false;
     log("The bag is full; up to the surface to empty it, then on with the task");return true;
 }
@@ -5234,8 +5234,9 @@ bool Bot::tickTidy(sdk::Player* player){
     if(mDiscard.phase!=Discard::Phase::Idle||!mInventoryRequired.empty())return false;
     const auto waste=wasteHere(player,false);
     if(!mDump&&(waste==Waste::No||mNoThrow>0)){mTidying=false;mTidyPoll=mClearOut>0?0:20;return false;}
-    const bool waiting=mMode==Mode::Idle&&roaming()&&!mSeek.thrown&&!mSeek.settle;
+    const bool waiting=mMode==Mode::Idle&&((roaming()&&!mSeek.thrown&&!mSeek.settle)||(mRescue.walking&&mClearOut>0));
     const bool standing=mDump&&mDump->stage==Dump::Stage::Ready; // Everything else waits meanwhile.
+    if(mClearOut>0&&mRescue.walking&&mMode!=Mode::Idle&&!standing)return false; // Not in the mouth of the tunnel: it has to go back in there.
     if(!waiting&&!standing&&mMode!=Mode::Mine&&mMode!=Mode::Goto&&mMode!=Mode::Explore)return false;
     if(!core::attack::gameplay()||!Settings::get().getBool("discardExcessStone",true)||!Settings::get().getBool("tidyInventory",true))return false;
     if((!standing&&(mPickup||mDirectBreakTarget))||mV21Place||mV12Slot||mV18TorchPos||mTower.left||mEndPhase||mEndTravelling||mPortalReturning||mV26LandingWait>0||mLiquidTicks||
@@ -5269,7 +5270,12 @@ bool Bot::tickTidy(sdk::Player* player){
         mExecutor.pause(player);core::attack::release();
         mTidyItem=mInventoryRequired=c->item;mEquippingArmor=false;mV37HotbarPhase=0;return true;
     }
-    mTidying=false;mTidyPoll=2400;mClearOut=mClimbs=0;return false;
+    // Not one slot, and the junk is in the rows below: a stack from the hotbar first, or none of it can be got at.
+    if(Last last;room<=0&&!mDump&&waste==Waste::Open&&stored(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before)&&pickDiscard(wanted,last)){
+        mPressurePoll=0;if(tickInventoryPressure(player,wanted,false))return true;
+    }
+    if(room>=3)mClimbs=0;
+    mTidying=false;mTidyPoll=2400;mClearOut=0;return false;
 }
 bool Bot::tickInventoryPressure(sdk::Player* player,const std::string& wanted,bool hotbarOnly){
     using namespace inventorypressure;
@@ -5303,7 +5309,7 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
     const auto noMore=[&]{
         core::attack::keyUp();mVain=0;mNoThrow=6000;mDiscard.reset();
         if(mDump)leaveDump(player,6000);
-        mTidying=false;mTidyPoll=2400;log("What is thrown away does not stay away; going on with the bag as it is");return false;
+        mTidying=false;mTidyPoll=2400;mClearOut=0;log("What is thrown away does not stay away; going on with the bag as it is");return false;
     };
     const auto again=[&](const char* reason){
         if(mDiscard.tidy&&++mVain>=4)return noMore();
@@ -5339,6 +5345,8 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
             float ahead=mDiscardHeading?*mDiscardHeading+180.f:rotation.y;
             if(const auto at=player->position();mGoal&&std::hypot(mGoal->x+.5f-at.x,mGoal->z+.5f-at.z)>2.f)
                 ahead=AimController::angles(eye,{mGoal->x+.5f,eye.y,mGoal->z+.5f}).y;
+            else if(mClearOut>0&&mRescue.mouth&&distSq(*mRescue.mouth,standingBlock(player))>0)
+                ahead=AimController::angles(eye,{mRescue.mouth->x+.5f,eye.y,mRescue.mouth->z+.5f}).y;
             mDiscardAim.resetTarget();mDiscard.heading=ahead+180.f;
             mThrowCramped=true;
             // In the open it has to get past the blocks at the feet as well.
@@ -5701,11 +5709,14 @@ bool Bot::tickRescue(sdk::Player* player){
         if(mBeat&&!next.empty()&&mMode==Mode::Idle&&!mV20Wait&&mSupplySession.goal.empty())run("beatgame"); // Something is missing for it now.
     };
     if(r.walking){
+        if(mClearOut>0&&!r.mouth)if(const auto here=standingBlock(player);openToSky(World::get(),here))r.mouth=here;
         if(mMode!=Mode::Idle){
-            if(++r.still<1200||mV21Combat||mV12Fight||mV12Slot)return false;
+            if(++r.still<(mClearOut>0?6000:1200)||mV21Combat||mV12Fight||mV12Slot)return false;
             core::attack::release();resetV21Place();endHuntLeg(player); // Far enough. No task begins while another walk is under way.
         }
-        r.walking=false;r.still=0;
+        // Came up to empty the bag: that first, and all of it.
+        if(mMode==Mode::Idle&&mClearOut>0&&wasteHere(player,false)==Waste::Open&&r.clearing<1200){if(!r.clearing++)mTidyPoll=0;return false;}
+        r.walking=false;r.still=r.clearing=0;r.mouth.reset();
         const auto next=std::exchange(r.next,{});go(next);return true;
     }
     if(r.off||mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||(r.next.empty()&&(mSupplySession.goal.empty()||!mSupplySession.paused))){r.still=0;return false;}
@@ -7687,6 +7698,14 @@ bool Bot::tickCrystalAim(sdk::Player* player,int dimension){
     return true;
 }
 
+// On the way there a full bag is no trouble.
+bool Bot::atTheOre(sdk::Player* player){
+    if(mPickup)return true;
+    if(mV16Explore||!mGoal||mGoal->type!=Goal::Type::Near)return false;
+    const BlockPos ore{mGoal->x,mGoal->y,mGoal->z};
+    if(mDirectBreakTarget)return *mDirectBreakTarget==ore;
+    return distSq(standingBlock(player),ore)<=36&&World::get().isSolid(ore)&&directBreakInReach(player,ore);
+}
 // The block wanted, if it can be broken from here.
 bool Bot::mineInReach(sdk::Player* player){
     if(mMode!=Mode::Mine||mV16Explore||!mGoal||mGoal->type!=Goal::Type::Near||mDirectBreakTarget||mV16PathDelay>0)return false;
@@ -8022,7 +8041,7 @@ void Bot::tickImpl(sdk::Player *player) {
             std::find(mV12Hotbar.begin(),mV12Hotbar.end(),mInventoryRequired)==mV12Hotbar.end()&&
             !v13::hotbarRoom(mV13Inventory)&&!v13::inventoryRoom(mV13Inventory);
         const bool managing=mDiscard.phase!=inventorypressure::Discard::Phase::Idle;
-        if((mInventoryRequired.empty() && (mining||hunt||managing)) ||
+        if((mInventoryRequired.empty() && ((mining&&atTheOre(player))||hunt||managing)) ||
            (transfer && (transferPressure||managing))){
             const bool hotbarOnly=transfer;
             const auto& wanted=hotbarOnly?mInventoryRequired:hunt?mV20Wait->item:crafting?mCraftRecipeItem:

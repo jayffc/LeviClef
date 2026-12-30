@@ -272,8 +272,10 @@ private:
     // the surface while hunting or when the full bag brought the bot up there. `pressed`: something needs a slot.
     enum class Waste { No, Lava, Open };
     Waste wasteHere(sdk::Player*,bool pressed)const;
+    int mNextClimb=0;                                     // the tick from which it may come up again
     int mClearOut=0,mClimbs=0;                            // came up to empty the bag, for that many ticks; how often without success
     bool climbOut(sdk::Player*);
+    bool atTheOre(sdk::Player*);                          // within reach, being broken or lying there: now it needs a slot
     bool beginDump(sdk::Player*,Waste,double within=400);
     bool tickDump(sdk::Player*);
     bool dumpMissed(sdk::Player*);
@@ -357,6 +359,8 @@ private:
         bool walking=false,off=false;   // on the way to another place; the player does something else
         std::string next;               // instead of `resume`
         std::optional<BlockPos> to;     // there first
+        int clearing=0;                 // ticks spent there emptying the bag
+        std::optional<BlockPos> mouth;  // where it came out into the open, and goes back in
     } mRescue;
     bool tickRescue(sdk::Player*);
     // The player died: what they carried lies there. The bot goes back for it, then on with the task.

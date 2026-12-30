@@ -365,10 +365,11 @@ saplings or granite that you want to keep in a chest first.**
 It verifies the selected stack and keeps at least 128 building
 blocks in total. Supply goals also protect the cobblestone scaffold reserve.
 
-**When something has no slot at all.** If the task needs a slot and every one is taken, say for the
-diamond it digs for, it goes up to the surface once, empties the bag there and returns to the task.
-At most two such trips in a row bring nothing; then, and where there is no way up (the End, a
-stronghold), it throws one stack on the spot. This needs `carryOn`, which is on unless you turned it off.
+**When something has no slot at all.** On the way a full bag does not matter. Only when the ore is
+within reach and has no slot, or what is being made has none, does it go up to the surface, empty the
+whole bag there and return to the task, at most once in five minutes. Where there is no way up (the
+End, a stronghold), or with `!set carryOn false;`, it throws one stack on the spot, and stops with a
+message if that keeps coming back.
 
 **It cannot go on for ever.** Four throws in a row that free nothing, or half of what it threw on the
 ground coming back, and it throws nothing more on purpose for five minutes and goes on with the bag as it is.

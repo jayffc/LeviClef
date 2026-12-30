@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.47-dev**.
+This document describes the experimental development branch through **1.6.48-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,27 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.48-dev throwing away only where it works
+
+Reported from a phone: 1.6.47 still threw things and got them back. The rule is a new one, asked for by
+the player: never while mining or on the way. The holes of 1.6.46 and 1.6.47 are gone.
+
+| Rule | Test |
+|---|---|
+| Nothing is thrown on the way or while mining, whatever lies beside it | `keeps_everything_on_the_way`, `keeps_everything_while_mining` |
+| In the Nether into lava, and not at all without lava | `empties_the_bag_into_the_lava_of_the_nether`, `keeps_everything_in_the_nether_without_lava` |
+| On the surface while hunting | `empties_the_bag_while_hunting` |
+| At the lava for the obsidian | `empties_the_bag_where_obsidian_is_made` |
+| No slot for what the task needs: up to the surface once, then back | `climbs_out_to_empty_the_bag`, `throws_one_at_a_time_when_it_must`, `throws_without_the_control_key` |
+| A few throws in vain and it stops for five minutes | `leaves_lava_it_cannot_reach` |
+
+Whole games (worlds 304 to 306, played before with 1.6.47, so not new ones): 305 and 306 ended with the
+credits after 6017 and 8333 seconds, with one death each; 112 of 1489 things thrown away came back, none of
+them in a loop. 304 had not ended when this was written, after more than three hours of play.
+A full bag sent the bot up to the surface once in each of 305 and 306.
+
+On the phone: with a nearly full bag, `!mine diamond_ore 4;` must not throw anything on the way down.
 
 ## 1.6.47-dev throwing away in narrow tunnels
 

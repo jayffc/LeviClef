@@ -44,12 +44,6 @@ public:
     // Moves straight towards a point without a path: swimming, centring, reaching for a drop.
     void steer(sdk::Player *player, const sdk::Vec3 &towards, bool jump, bool sprint = false, bool sneak = false);
     bool hasPath() const { return mPath != nullptr; }
-    // The cells it goes through next.
-    std::vector<BlockPos> ahead(std::size_t count) const {
-        std::vector<BlockPos> cells;
-        for (std::size_t i = mEdgeIndex; mPath && i < mPath->edges.size() && cells.size() < count; ++i) cells.push_back(mPath->edges[i].dest);
-        return cells;
-    }
     // How far down it looks on the way, in degrees: endermen mind being looked in the face.
     void look(float down) { mGaze = down; }
     // Whether it has pressed jump since the last time somebody asked.

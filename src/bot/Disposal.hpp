@@ -100,8 +100,9 @@ inline std::vector<BlockPos> pools(const World& world, const BlockPos& here) {
 
 struct Place { BlockPos stand; Throw aim; };
 // A place to throw from, two or three blocks from the liquid, a short walk away.
-inline std::optional<Place> pool(const World& world, const BlockPos& here) {
-    const auto liquid = pools(world, here);
+inline std::optional<Place> pool(const World& world, const BlockPos& here, bool lavaOnly) {
+    auto liquid = pools(world, here);
+    if (lavaOnly) std::erase_if(liquid, [&](const BlockPos& p) { return !lava(terrain14::name(world, p)); });
     if (liquid.empty()) return {};
     int looks = 0; std::optional<Throw> aim;
     const auto good = [&](const BlockPos& cell) {
@@ -112,68 +113,11 @@ inline std::optional<Place> pool(const World& world, const BlockPos& here) {
             })) return false;
         ++looks;
         const auto to = best(world, {cell.x + .5f, float(cell.y), cell.z + .5f});
-        if (!to || to->sink == Sink::Deep) return false;
+        if (!to || to->sink == Sink::Deep || (lavaOnly && to->sink != Sink::Lava)) return false;
         aim = to; return true;
     };
     if (good(here)) return Place{here, *aim};
     if (const auto way = combat::nearest(world, here, 500, good, [&](const BlockPos& cell) { return besideLava(world, cell); })) return Place{way->end, *aim};
     return {};
-}
-
-inline constexpr std::array<std::array<int, 2>, 4> kSides{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-// Things are picked up through a wall as well. Whether what lies in this cell comes back to somebody
-// whose feet are in that one.
-inline bool reaches(const BlockPos& feet, const BlockPos& lies) {
-    return std::abs(feet.x - lies.x) <= 1 && std::abs(feet.z - lies.z) <= 1 && lies.y >= feet.y && lies.y <= feet.y + 2;
-}
-// How many cells above the top of the hole have to be free for the throw.
-inline int above(const BlockPos& feet, const BlockPos& top) { return feet.y + 1 - top.y; }
-// What has to be dug for a hole two blocks deep right beside the feet, from the top; nothing when
-// it cannot be there. In a narrow tunnel it is a niche in the wall, on the way down some stairs the
-// step behind the feet: there it begins at their height.
-inline std::vector<BlockPos> pitCells(const World& world, const BlockPos& feet, const BlockPos& top, bool niche) {
-    if (above(feet, top) < 1 || above(feet, top) > 2 || world.classify(feet) != World::Class::Air) return {};
-    std::vector<BlockPos> dig;
-    for (int up = above(feet, top); up >= 1; --up) {
-        const BlockPos p{top.x, top.y + up, top.z};
-        // No grass or flowers either: the look at the ground would end there.
-        if (world.classify(p) == World::Class::Air || (p.y > feet.y && world.canWalkThrough(p))) continue;
-        if (!niche || !terrain14::diggable(world, p) || terrain14::looseAbove(world, p) != 0) return {};
-        dig.push_back(p);
-    }
-    for (int d = 0; d < 2; ++d) {
-        const BlockPos p{top.x, top.y - d, top.z};
-        if (!terrain14::diggable(world, p)) return {};
-        for (const auto& [dx, dz] : kSides) if (const BlockPos side{p.x + dx, p.y, p.z + dz}; side != feet && !world.canWalkOn(side)) return {};
-        dig.push_back(p);
-    }
-    if (!world.canWalkOn({top.x, top.y - 2, top.z})) return {};
-    return dig;
-}
-// `ahead`: the cells the bot goes through next. The hole is where nothing comes back from there.
-inline std::optional<Place> pit(const World& world, const BlockPos& here, const std::vector<BlockPos>& ahead, auto&& quick) {
-    std::optional<BlockPos> top;
-    const auto good = [&](const BlockPos& cell) {
-        if (!combat::standable(world, cell) || besideLava(world, cell)) return false;
-        for (const bool niche : {false, true}) for (const int up : {-1, 0}) for (const auto& [dx, dz] : kSides) {
-            const BlockPos p{cell.x + dx, cell.y + up, cell.z + dz}, bottom{p.x, p.y - 1, p.z};
-            // From another place it comes past here first.
-            if (cell != here && dx * (here.x - cell.x) + dz * (here.z - cell.z) > (here.y < cell.y ? -1 : 0)) continue;
-            if (std::any_of(ahead.begin(), ahead.end(), [&](const BlockPos& next) {
-                    return reaches(next, bottom) || (next.x == p.x && next.z == p.z && std::abs(next.y - p.y) <= 1); })) continue;
-            const auto dig = pitCells(world, cell, p, niche);
-            if (!dig.empty() && std::all_of(dig.begin(), dig.end(), quick)) { top = p; return true; }
-        }
-        return false;
-    };
-    BlockPos stand = here;
-    if (!good(here)) {
-        const auto way = combat::nearest(world, here, 150, good);
-        if (!way) return {};
-        stand = way->end;
-    }
-    // The look at which it drops into the middle of the hole.
-    const float yaw = std::atan2(-float(top->x - stand.x), float(top->z - stand.z)) * 180.f / 3.14159265f;
-    return Place{stand, {yaw, 52.f, Sink::Deep, *top}};
 }
 }

@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.47-dev**.
+This guide describes the experimental development branch through **1.6.48-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -341,10 +341,15 @@ and tracks diamonds collected. A generic `wood_log` search includes Nether wood
 and stripped logs. A specific `spruce_log` request searches for that exact log.
 
 The bot checks all 36 slots for room to collect a tracked mining or hunting drop.
-Since 1.6.35-dev it also cleans up in good time, with three or fewer free slots, and brings
-junk from the rest of the bag to the hotbar for that. Since 1.6.46-dev it does so seldom and
-then thoroughly: it begins when at least three slots can be freed (or only one is left) and
-goes on until twelve are free. It throws away, in this order:
+Since 1.6.48-dev it never stops to throw things away while it mines or walks to a goal: a full
+bag just takes nothing more. It empties the bag, thoroughly, in these places only:
+
+- **in the Nether**, into lava, on the way to the blazes for example;
+- **on the surface while hunting**, into lava or water nearby, otherwise on open ground;
+- **at the lava where it makes obsidian**, before it pours water there.
+
+There it starts when at least four slots can be freed, or one if five or fewer are free, and
+throws away, in this order:
 
 1. spider eyes, poisonous potatoes, rotten flesh once there are eight meals, andesite, diorite, granite, tuff,
    calcite, dripstone and basalt, also when you had them before;
@@ -356,22 +361,20 @@ goes on until twelve are free. It throws away, in this order:
 What you owned of 2 and 4 when the task began stays. Only when the bag is full and the
 task would stand still does it also throw away your own junk of 2, and as a last resort
 one stack of building blocks from the hotbar. Whatever the task needs stays. **Put wool,
-saplings or granite that you want to keep in a chest first.** It
-turns away from where it is going first and does not collect the thrown items again.
+saplings or granite that you want to keep in a chest first.**
 It verifies the selected stack and keeps at least 128 building
 blocks in total. Supply goals also protect the cobblestone scaffold reserve.
-**Where to, since 1.6.46-dev.** So that nothing comes back, it throws things into lava or
-water up to 15 blocks away, from two or three blocks beside it and never right next to lava. Lava is
-preferred. With neither around it digs a hole two blocks deep beside its feet, throws everything
-in and puts a block on top; later routes keep away from it. It looks where the first piece lands
-and corrects its aim. `!set dumpInLiquid false;` goes back to throwing things on the ground.
 
-**In narrow tunnels, since 1.6.47-dev.** Things are picked up through a wall as well, so the hole is
-where the way ahead does not pass: in the wall of a tunnel, or behind the bot on the way down
-some stairs. In a shaft straight down, and wherever no hole can be dug, it goes on with a full bag instead
-of throwing things at its own feet. When half of what it throws on the ground comes back, it stops
-doing so for two minutes. It throws whole stacks with Ctrl+Q; if that throws a single thing or
-nothing, it goes back to one at a time by itself. `!set dropStacks false;` turns Ctrl+Q off.
+**When something has no slot at all.** If the task needs a slot and every one is taken, say for the
+diamond it digs for, it goes up to the surface once, empties the bag there and returns to the task.
+At most two such trips in a row bring nothing; then, and where there is no way up (the End, a
+stronghold), it throws one stack on the spot. This needs `carryOn`, which is on unless you turned it off.
+
+**It cannot go on for ever.** Four throws in a row that free nothing, or half of what it threw on the
+ground coming back, and it throws nothing more on purpose for five minutes and goes on with the bag as it is.
+Lava and water are used up to 15 blocks away, never from right next to lava. `!set dumpInLiquid false;`
+turns that off, `!set tidyInventory false;` the emptying on its own account. It throws whole stacks with
+Ctrl+Q, or one at a time where that does not work; `!set dropStacks false;` turns Ctrl+Q off.
 
 When it cannot free space, it waits and checks again after you free a slot.
 Use `!discardstone off;` to disable all automatic disposal. Merging remains available.

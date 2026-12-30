@@ -252,26 +252,29 @@ private:
     // into a hole that is closed afterwards.
     struct Dump {
         disposal::Place place;
-        enum class Stage { Go, Dig, Ready, Close } stage=Stage::Go;
+        enum class Stage { Go, Ready } stage=Stage::Go;
         int ticks=0,idle=0,slips=0;
-        bool lid=false;                                   // a block to close it with was asked for
         int shifts=0;bool proven=false;                   // seen to land where it should
         int seen=-1;                                      // the last tick it was looked after
         int room=-1,stale=0;                              // most free slots so far, and since when
         float pitch=0;                                    // corrected by what was seen
         std::string wanted;bool pressing=false,hotbarOnly=false; // the bag is full: a slot for this one first
-        bool pit()const{return place.aim.sink==disposal::Sink::Deep;}
     };
     std::optional<Dump> mDump;int mNoDump=0;
     // Whether throwing on the ground helps at all: what was thrown, and what the bag held before.
     struct Thrift { int thrown=0,held=0;BlockPos at{}; } mThrift;
-    int mNoThrow=0;
+    int mNoThrow=0,mVain=0;                               // nothing is thrown away for so long; throws in a row that freed nothing
     int mStackDrops=0,mStackMisses=0; // Ctrl+Q: 0 not tried yet, 1 throws the whole stack, -1 does not
     bool thrownForNothing(sdk::Player*,int count);
-    bool mShortThrows=false;                              // never got as far as a pool
     std::vector<BlockPos> mBadDumps;
-    std::vector<BlockPos> mPits;                          // where things lie under a lid: not to be dug up again
-    bool beginDump(sdk::Player*,double within=400);
+    std::vector<BlockPos> mHeaps;                         // where things thrown away lie about: routes go around
+    // Never while mining or on the way: into lava in the Nether and where obsidian is made, on
+    // the surface while hunting or when the full bag brought the bot up there. `pressed`: something needs a slot.
+    enum class Waste { No, Lava, Open };
+    Waste wasteHere(sdk::Player*,bool pressed)const;
+    int mClearOut=0,mClimbs=0;                            // came up to empty the bag, for that many ticks; how often without success
+    bool climbOut(sdk::Player*);
+    bool beginDump(sdk::Player*,Waste,double within=400);
     bool tickDump(sdk::Player*);
     bool dumpMissed(sdk::Player*);
     void leaveDump(sdk::Player*,int pause,const char* why=nullptr);
@@ -353,6 +356,7 @@ private:
         int still=0,tries=0,heading=0;  // ticks at a standstill; attempts since the last gain
         bool walking=false,off=false;   // on the way to another place; the player does something else
         std::string next;               // instead of `resume`
+        std::optional<BlockPos> to;     // there first
     } mRescue;
     bool tickRescue(sdk::Player*);
     // The player died: what they carried lies there. The bot goes back for it, then on with the task.

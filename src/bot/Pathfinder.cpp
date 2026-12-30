@@ -13,7 +13,6 @@
 #include "World.hpp"
 #include "Terrain14.hpp"
 #include "MovementClearance.hpp"
-#include "Disposal.hpp"
 
 namespace levibatone::bot {
 
@@ -682,7 +681,6 @@ struct Pathfinder::Search::State {
     double unwelcome(const BlockPos& pos) const {
         double extra = 0;
         for (const auto& [at, radius, wall] : budget.shun) {
-            if (!radius) { if (disposal::reaches(pos, at)) extra += wall; continue; }
             const double x = pos.x - at.x, y = pos.y - at.y, z = pos.z - at.z;
             if (const double away = std::sqrt(x * x + y * y + z * z); away < radius) extra += wall + (1 - away / radius) * 40;
         }

@@ -54,6 +54,7 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 53 | On a height in the Nether the bot builds bridges a hundred blocks long | Look for a way down first | Open |
 | 54 | What it throws away lands at its feet and comes back | Into lava, water or a hole that is closed | Done in 1.6.46 |
 | 55 | In narrow tunnels and on stairs it throws and collects for ever | A hole out of reach of the way ahead, whole stacks, or on with a full bag | Done in 1.6.47 |
+| 56 | It still throws and collects on the way to a goal | Never while mining or walking: only into lava in the Nether, on the surface while hunting, and at the lava for obsidian | Done in 1.6.48 |
 | 46 | After a death without its things the bot goes on nearly unarmed and dies again | Get a sword and armor before going back to monsters | Open |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |
 | 8 | Player health was unknown, so the bot could not retreat | Read it from the player's own list of attributes, and go by an estimate only where that fails | The list is read as it is laid out in 1.26.60 since 1.6.42 (the first way, 1.6.34, looked for a linked list that is not there); needs a device check |

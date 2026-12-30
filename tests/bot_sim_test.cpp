@@ -1084,22 +1084,6 @@ SCENARIO(drops_junk_for_room) { // Picked up along the way; what was there befor
 }
 
 static void stuff(Game& g, const std::vector<const char*>& items, int from) { for (const char* item : items) g.give(item, 5, from++); }
-SCENARIO(tidies_the_bag) { // In good time, also what lies further down, and nothing of value.
-    g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("torch", 9, 3); g.give("cobblestone", 40, 4);
-    g.give("diamond", 5, 5); g.give("bucket", 1, 6); g.give("oak_log", 9, 7); g.give("shield", 1, 8);
-    for (int slot = 9; slot < 24; ++slot) g.give("paper", 64, slot);
-    stuff(g, {"rotten_flesh", "granite", "andesite", "tuff", "spider_eye", "diorite"}, 24); // There before.
-    g.give("white_wool", 3, 30); g.give("ender_pearl", 3, 31);
-    g.command("goto 60 64 0");
-    g.run(1, [] { return false; });
-    stuff(g, {"gravel", "leather"}, 32);
-    finish(g, 120);
-    CHECK(atXZ(g, 60, 0));
-    int left = 0; for (const char* item : {"rotten_flesh", "granite", "andesite", "tuff", "spider_eye", "diorite", "gravel", "leather"}) left += g.count(item) > 0;
-    CHECK(left <= 3);
-    CHECK(g.count("diamond") == 5 && g.count("ender_pearl") == 3 && g.count("white_wool") == 3 && g.count("paper") == 15 * 64 && g.count("cobblestone") >= 39); // One may close the hole.
-    unharmed(g);
-}
 // Three free slots, and seven that hold nothing of use.
 static void junkBag(Game& g) {
     g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("cobblestone", 40, 3); g.give("diamond", 5, 4);
@@ -1108,55 +1092,20 @@ static void junkBag(Game& g) {
     slot = 31; for (const char* item : {"calcite", "basalt"}) g.give(item, 12, slot++);
 }
 static int junkLeft(Game& g) { int n = 0; for (const char* item : {"andesite", "tuff", "granite", "diorite", "calcite", "basalt"}) n += g.count(item); return n; }
-SCENARIO(throws_things_into_lava) { // A pool a few steps off the way: from two blocks away, and all of it at once.
-    junkBag(g); g.fill({10, 63, 4}, {13, 63, 7}, "lava"); g.fill({9, 62, 3}, {14, 62, 8}, "stone");
-    g.command("goto 60 64 0"); finish(g, 150); CHECK(atXZ(g, 60, 0));
-    CHECK(g.said("into the lava") && junkLeft(g) == 0 && g.returned == 0); CHECK(g.count("diamond") == 5 && g.count("cobblestone") == 40); unharmed(g);
-}
-SCENARIO(throws_things_into_water) {
-    junkBag(g); g.fill({10, 62, 4}, {14, 63, 9}, "water");
-    g.command("goto 60 64 0"); finish(g, 150); CHECK(atXZ(g, 60, 0));
-    CHECK(g.said("into the water") && junkLeft(g) == 0 && g.returned <= 2); unharmed(g);
-}
-SCENARIO(throws_things_into_a_hole) { // Neither lava nor water: two blocks deep, and closed again.
-    junkBag(g); g.command("goto 60 64 0"); finish(g, 150); CHECK(atXZ(g, 60, 0));
-    CHECK(g.said("into a hole") && junkLeft(g) == 0 && g.returned <= 1); unharmed(g);
-    int open = 0; for (int x = -5; x < 65; ++x) for (int z = -5; z <= 5; ++z) open += g.at({x, 63, z}) == "air";
-    CHECK(open == 0);
-}
-SCENARIO(throws_things_into_a_hole_in_a_tunnel) { // One wide and two high: whatever falls at the feet comes back.
-    junkBag(g); g.fill({-6, 60, -20}, {90, 80, 20}, "stone"); g.fill({-3, 64, 0}, {30, 65, 0}, "air"); g.fill({45, 64, 0}, {45, 64, 2}, "coal_ore");
-    g.command("mine coal_ore 3"); finish(g, 200);
-    CHECK(g.count("coal") == 3 && g.said("into a hole") && junkLeft(g) == 0 && g.returned <= 1); unharmed(g);
-}
-SCENARIO(closes_the_hole_with_a_block_from_the_bag) { // The only cobblestone at hand is thrown in as well.
-    g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("diamond", 5, 3);
-    for (int slot = 9; slot < 28; ++slot) g.give("paper", 64, slot);
-    for (int slot = 28; slot < 34; ++slot) g.slots[slot] = {"cobblestone", 64};
-    g.give("andesite", 9, 4); g.give("tuff", 9, 5); g.give("granite", 9, 6); g.slots[7] = {"cobblestone", 30};
-    g.command("goto 60 64 0"); finish(g, 200); CHECK(atXZ(g, 60, 0));
-    int open = 0; for (int x = -5; x < 65; ++x) for (int z = -5; z <= 5; ++z) open += g.at({x, 63, z}) == "air";
-    CHECK(g.said("into a hole") && open == 0 && g.returned <= 2); unharmed(g);
-}
-SCENARIO(digs_the_hole_while_something_is_made) { // Every slot taken in the middle of a recipe: first the hole, then the throwing.
+SCENARIO(makes_room_while_something_is_made) { // Every slot taken in the middle of a recipe.
     g.give("iron_pickaxe", 1, 0); g.give("iron_sword", 1, 1); g.give("cooked_beef", 9, 2); g.give("diamond", 5, 3);
     g.give("flint", 4, 4); g.give("stick", 4, 5); g.give("feather", 4, 6); g.give("crafting_table", 1, 7);
     g.command("supply arrow 8"); CHECK(g.run(30, [&] { return g.count("crafting_table") == 0; }));
     for (int slot = 0; slot < 36; ++slot) if (!g.slots[slot].count) g.slots[slot] = {slot >= 8 && slot < 25 ? "paper" : "cobblestone", 64};
     CHECK(g.run(60, [&] { return g.count("arrow") >= 8; })); CHECK(g.returned <= 4); unharmed(g);
 }
-SCENARIO(digs_the_hole_with_what_is_at_hand) { // The shovel lies in the bag and would need a slot itself.
+SCENARIO(makes_room_for_a_tool_in_the_bag) { // The axe lies in the bag and would need a slot itself.
     for (const char* item : {"iron_sword", "bow", "shield", "bucket", "flint_and_steel", "diamond", "cooked_beef", "iron_pickaxe"}) g.give(item);
     g.fill({20, 64, 0}, {20, 68, 0}, "oak_log"); g.command("supply oak_log 1"); g.step();
     g.slots[8] = {"cobblestone", 64};
     for (int slot = 9; slot < 36; ++slot) g.slots[slot] = {slot < 26 ? "paper" : "cobblestone", 64};
     g.slots[20] = {"iron_shovel", 1}; g.slots[21] = {"iron_axe", 1};
     CHECK(g.run(150, [&] { return g.count("oak_log") >= 1; })); CHECK(g.returned <= 4); unharmed(g);
-}
-SCENARIO(throws_nothing_down_in_the_meadow) { // Grass everywhere hides the ground: it waits for a bare spot.
-    junkBag(g); g.fill({-6, 64, -20}, {34, 64, 20}, "short_grass"); g.put({0, 64, 0}, "air");
-    g.command("goto 60 64 0"); finish(g, 150); CHECK(atXZ(g, 60, 0));
-    CHECK(g.said("into a hole") && junkLeft(g) == 0 && g.returned <= 1); unharmed(g);
 }
 // On the way down through solid stone the bag fills up in the middle of the stairs.
 static void fullOnTheStairs(Game& g) {
@@ -1166,24 +1115,52 @@ static void fullOnTheStairs(Game& g) {
     const char* junk[] = {"andesite", "tuff", "granite", "diorite", "cobbled_deepslate", "dirt", "netherrack", "calcite"};
     for (int slot = 4; slot < 36; ++slot) if (!g.slots[slot].count) g.slots[slot] = {slot >= 9 && slot < 22 ? "paper" : junk[slot % 8], 24 + slot};
 }
-SCENARIO(throws_things_into_the_wall_of_the_stairs) { // No level ground for a hole: a niche beside the stairs, and whole stacks at once.
-    fullOnTheStairs(g); const double from = g.seconds(); finish(g, 60);
-    CHECK(g.count("diamond") >= 4 && g.said("into a hole") && g.said("throws the whole stack")); CHECK(g.returned == 0 && g.thrown > 200 && g.seconds() - from < 60); unharmed(g);
+SCENARIO(keeps_everything_on_the_way) { // Lava, water and open ground beside the way: it neither stops nor throws.
+    junkBag(g); pool(g, {10, 0, 4}, {13, 0, 7}, "lava"); pool(g, {24, 0, 4}, {28, 0, 8}, "water");
+    g.command("goto 60 64 0"); finish(g, 25); CHECK(atXZ(g, 60, 0)); CHECK(g.thrown == 0); unharmed(g);
+}
+SCENARIO(keeps_everything_while_mining) { // Every slot is taken on the way down, but the diamonds have their place.
+    fullOnTheStairs(g); g.slots[8] = {"diamond", 5}; const double from = g.seconds(); finish(g, 60);
+    CHECK(g.count("diamond") >= 9 && g.thrown == 0 && g.seconds() - from < 35); unharmed(g);
+}
+SCENARIO(climbs_out_to_empty_the_bag) { // Not one slot for the diamonds: up, everything out there, and down again.
+    fullOnTheStairs(g); g.run(200, [&] { return g.count("diamond") >= 4; }); CHECK(g.count("diamond") >= 4 && g.said("up to the surface to empty it") && g.said("throws the whole stack"));
+    CHECK(g.thrown > 200 && g.returned <= 4); CHECK(g.lowestThrow > 63.5); unharmed(g);
 }
 SCENARIO(throws_one_at_a_time_when_it_must) { // Ctrl+Q throws one thing only, as Q does.
-    g.stackDrop = 1; fullOnTheStairs(g); finish(g, 150); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 2 && g.thrown > 200); unharmed(g);
+    g.stackDrop = 1; fullOnTheStairs(g); g.run(300, [&] { return g.count("diamond") >= 4; }); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 4 && g.thrown > 200 && g.lowestThrow > 63.5); unharmed(g);
 }
 SCENARIO(throws_without_the_control_key) { // Or nothing at all.
-    g.stackDrop = 0; fullOnTheStairs(g); finish(g, 150); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 2 && g.thrown > 200); unharmed(g);
+    g.stackDrop = 0; fullOnTheStairs(g); g.run(300, [&] { return g.count("diamond") >= 4; }); CHECK(g.count("diamond") >= 4 && g.said("one at a time") && g.returned <= 4 && g.thrown > 200 && g.lowestThrow > 63.5); unharmed(g);
+}
+SCENARIO(empties_the_bag_while_hunting) { // On the surface, all of it at once, and nothing of value.
+    junkBag(g); g.give("rotten_flesh", 7, 33); for (int i = 0; i < 3; ++i) g.spawn(Cow, {24.5 + 3 * i, 64, 8.5}, 10);
+    g.command("hunt raw_food 3"); CHECK(g.run(150, [&] { return g.count("beef") >= 3 && junkLeft(g) == 0; }));
+    CHECK(g.count("diamond") == 5 && g.count("cobblestone") == 40 && g.count("paper") == 22 * 64 && g.count("rotten_flesh") == 0 && g.returned <= 1); unharmed(g);
+}
+SCENARIO(empties_the_bag_into_the_lava_of_the_nether) {
+    intoNether(g, [](int x, int y, int z) { return x >= 10 && x <= 15 && z >= 4 && z <= 9 && y == 63 ? "lava" : (const char*)nullptr; });
+    junkBag(g); g.command("goto 60 64 0"); finish(g, 120); CHECK(atXZ(g, 60, 0));
+    CHECK(g.said("into the lava") && junkLeft(g) == 0 && g.returned == 0 && g.count("cobblestone") == 40); unharmed(g);
+}
+SCENARIO(keeps_everything_in_the_nether_without_lava) {
+    intoNether(g, [](int, int, int) { return (const char*)nullptr; });
+    junkBag(g); g.command("goto 60 64 0"); finish(g, 30); CHECK(atXZ(g, 60, 0)); CHECK(g.thrown == 0); unharmed(g);
+}
+SCENARIO(leaves_lava_it_cannot_reach) { // It throws half as far: a few pieces, then no more of that.
+    intoNether(g, [](int x, int y, int z) { return x >= 10 && x <= 15 && z >= 4 && z <= 9 && y == 63 ? "lava" : (const char*)nullptr; });
+    g.throwSpeed = .1; junkBag(g); g.command("goto 60 64 0"); finish(g, 60); CHECK(atXZ(g, 60, 0)); CHECK(g.thrown <= 8); unharmed(g);
+}
+SCENARIO(empties_the_bag_where_obsidian_is_made) {
+    pool(g, {14, 0, -3}, {17, 0, 0}, "water"); pool(g, {2, 0, 14}, {8, 0, 19}, "lava"); castKit(g);
+    for (const char* item : {"andesite", "tuff", "granite", "diorite", "calcite", "basalt"}) g.give(item, 30);
+    g.command("supply obsidian 3"); CHECK(g.run(300, [&] { return g.count("obsidian") >= 3; }));
+    CHECK(g.said("into the lava") && junkLeft(g) == 0 && g.returned <= 1); unharmed(g);
 }
 SCENARIO(goes_on_when_nothing_can_be_thrown) { // A narrow passage somebody built, and no pickaxe: whatever is thrown lands at the feet.
     g.throwSpeed = .15; g.fill({-10, 60, -5}, {60, 70, 5}, "oak_planks"); g.fill({-1, 64, 0}, {45, 65, 0}, "air"); g.fill({44, 64, 0}, {44, 65, 0}, "oak_log");
     for (int slot = 0; slot < 35; ++slot) g.give(slot % 3 ? "paper" : "cobblestone", 64, slot);
     g.command("mine oak_log 2"); finish(g, 60); CHECK(g.count("oak_log") >= 2); unharmed(g);
-}
-SCENARIO(throws_only_half_as_far) { // It lands before the lava. Seen once or twice, then a hole will do.
-    g.throwSpeed = .15; junkBag(g); g.fill({10, 63, 4}, {13, 63, 7}, "lava"); g.fill({9, 62, 3}, {14, 62, 8}, "stone");
-    g.command("goto 60 64 0"); finish(g, 200); CHECK(atXZ(g, 60, 0)); CHECK(junkLeft(g) <= 4 && g.returned <= 6); unharmed(g);
 }
 SCENARIO(full_bag_beside_lava) { // Not one slot free: the ore has to wait for it.
     junkBag(g); for (int slot = 33; slot < 36; ++slot) g.give("paper", 64, slot);

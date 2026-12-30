@@ -252,7 +252,7 @@ void Bot::onWorldLeft() {
     mCrystalAimActive=false;mCrystalAimAnchor.reset();mCrystalAimTarget.reset();
     mRingSurvey.cancel();mSurveyEndCenter.reset();mEyeSurvey={};mSurveySide=1;mEyeThrowQueued=mEyeThrowRelease=mStrongholdTravelling=mStrongholdLateral=false;
     mEatItem.clear();mEatTransfer.clear();mTidyItem.clear();mTidying=false;mTidyPoll=60;mEatTicks=0;mEatHeld=false;mEatCooldown=20;
-    resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mDump.reset();mBadDumps.clear();mShortThrows=false;mNoDump=0;mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
+    resetPickup();mRecoveringPortableStation=false;mDiscard.reset();mDump.reset();mBadDumps.clear();mNoDump=mClearOut=mClimbs=0;mPressurePoll=mMadeUpFor=0;mDiscardPlace.reset();
     mPortalBuildFrame.reset();mPortalBuildDimension=-1;mPortalBuilding=false;mPortalTries=0;
     mForge.reset();mLavaSeen.clear();mWaterSeen.clear();mSprings.clear();mNether.clear();mLookedAt.clear();mOnward=mBeat=false;mFall={};mRescue={};mEndOpenAt.reset();
     mPortalBookmarks={};mLastDimensionId=-1;mTrail.clear();mTrailDimension=-1;mPortalLook=0;
@@ -369,7 +369,7 @@ std::vector<std::string> Bot::executeCommand(const std::string &line) {
 
     if (command == "stop" || command == "cancel") {
         const bool wasActive = mCrystalAimActive || mRingSurvey.active() || mEyeSurvey.active() || mEyeThrowQueued || mMode != Mode::Idle || mLiquidTicks>0 || mV20Wait.has_value() || mV12Fight>0 || !mSupplySession.goal.empty();
-        mSupplySession.clear();stop();mUserStopped=true;mAfterFood.clear();mBackToWork=false;mOnward=mBeat=false;mRescue={};mFall={};
+        mSupplySession.clear();stop();mUserStopped=true;mAfterFood.clear();mBackToWork=false;mOnward=mBeat=false;mRescue={};mFall={};mClearOut=mClimbs=0;
         return {wasActive ? "cancelled" : "nothing to cancel"};
     }
 
@@ -1264,7 +1264,7 @@ void Bot::requestPath(sdk::Player *player) {
     if(mV16AvoidStart && *mV16AvoidStart==start)budget.avoidFirst=mV16AvoidDest;
     else {mV16AvoidStart.reset();mV16AvoidDest.reset();}
     budget.avoidEdges=mV36BlockedEdges;budget.shun=nests(player);for(const auto& d:mDangers)budget.shun.push_back({d.at,5});
-    for(const auto& p:mPits)budget.shun.push_back({p,0,60}); // What lies in there comes back to whoever goes down right beside it.
+    for(const auto& p:mHeaps)budget.shun.push_back({p,3});
     budget.shun.insert(budget.shun.end(),mBerth.begin(),mBerth.end());
     if(mV20Wait&&mV20Wait->item=="end_portal")budget.shun.insert(budget.shun.end(),mRoomDangers.begin(),mRoomDangers.end());
     if((player->dimension()&&player->dimension()->id()!=0)||(mV20Wait&&(mV20Wait->action=="cast"||(mV20Wait->action=="seek"&&mSeek.leg==Seek::Leg::Room)||mEndTravelling)))budget.ledges=kLedge;
@@ -5124,42 +5124,36 @@ std::optional<inventorypressure::Candidate> Bot::pickDiscard(const std::string& 
     if(auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last))return c;
     last=Last::Cheap;return choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before,last);
 }
-bool Bot::beginDump(sdk::Player* player,double within){
+Bot::Waste Bot::wasteHere(sdk::Player* player,bool pressed)const{
+    if(!player||!player->dimension()||player->dimension()->id()==2)return Waste::No; // The dragon does not wait, and there blocks are worth having.
+    if(player->dimension()->id()!=0)return Waste::Lava;
+    const auto here=standingBlock(player);
+    const auto sky=[&](int dx,int dz){return openToSky(World::get(),{here.x+dx,here.y,here.z+dz});};
+    const bool open=sky(0,0)||(mTidying&&(sky(1,0)||sky(-1,0)||sky(0,1)||sky(0,-1))); // One step under a roof is no reason to break off.
+    if(open&&(pressed||mClearOut>0||(mV20Wait&&mV20Wait->action=="hunt")))return Waste::Open;
+    const bool dry=mV20Wait&&mV20Wait->action=="cast"&&!(mForge&&mForge->wet); // The water would carry it back.
+    return pressed||dry?Waste::Lava:Waste::No;
+}
+bool Bot::beginDump(sdk::Player* player,Waste waste,double within){
     if(mDump)return true;
     auto* dimension=player->dimension();auto& world=World::get();
-    if(mNoDump>0||!dimension||dimension->id()==2||mBurrow||mFort||mTower.left||mV21Place||inDeepWater(player)||disturbed(player)||
+    if(waste==Waste::No||mNoDump>0||mNoThrow>0||!dimension||mBurrow||mFort||mTower.left||mV21Place||inDeepWater(player)||disturbed(player)||
        !Settings::get().getBool("dumpInLiquid",true)||!world.refresh(dimension->blockSource()))return false;
     const auto here=standingBlock(player);
     if(!combat::standable(world,here)||std::abs(feetPosition(player->position()).y-here.y)>.2f)return false; // In the middle of a jump.
     if(mBadDumps.size()>32)mBadDumps.erase(mBadDumps.begin());
-    const auto fit=[&](const std::optional<disposal::Place>& p){
-        return p&&distSq(p->stand,here)<=within&&std::none_of(mBadDumps.begin(),mBadDumps.end(),[&](const auto& b){return distSq(b,p->stand)<=2;});
-    };
-    std::optional<disposal::Place> place;
-    auto ahead=mExecutor.ahead(12);
-    if(mGoal)for(BlockPos at=ahead.empty()?here:ahead.back();ahead.size()<12&&at!=BlockPos{mGoal->x,mGoal->y,mGoal->z};ahead.push_back(at)){ // From there on straight, by stairs or a shaft.
-        const int dx=mGoal->x-at.x,dz=mGoal->z-at.z;
-        if(std::abs(dx)>=std::abs(dz))at.x+=(dx>0)-(dx<0);else at.z+=(dz>0)-(dz<0);
-        at.y+=(mGoal->y>at.y)-(mGoal->y<at.y);
+    const auto place=disposal::pool(world,here,waste==Waste::Lava);
+    if(!place||distSq(place->stand,here)>within||std::any_of(mBadDumps.begin(),mBadDumps.end(),[&](const auto& b){return distSq(b,place->stand)<=2;})){
+        mNoDump=100;return false;
     }
-    if(!mShortThrows)place=disposal::pool(world,here);
-    if(!fit(place)&&Settings::get().getBool("allowBreak",true)&&Settings::get().getBool("allowPlace",true))
-        place=disposal::pit(world,here,ahead,[&](const BlockPos& p){
-            const auto need=v12::requirement(std::string(terrain14::name(world,p)));
-            return need.minimum<=0||v12::choose(mV12Hotbar,need)>0; // By hand that takes too long.
-        });
-    if(!fit(place)){mNoDump=100;return false;}
     core::attack::release();mV11Primed=false;mV11Warmup=mV11HeldTicks=0;
     mDump=Dump{};mDump->place=*place;mDump->pitch=place->aim.pitch;
-    const auto& at=place->aim.at;const auto spot=" at "+std::to_string(at.x)+" "+std::to_string(at.y)+" "+std::to_string(at.z);
-    log(mDump->pit()?"Throwing things away into a hole"+spot:std::string("Throwing things away into the ")+(place->aim.sink==disposal::Sink::Lava?"lava":"water")+spot);
+    const auto& at=place->aim.at;
+    log(std::string("Throwing things away into the ")+(place->aim.sink==disposal::Sink::Lava?"lava":"water")+" at "+std::to_string(at.x)+" "+std::to_string(at.y)+" "+std::to_string(at.z));
     mExecutor.pause(player);return true;
 }
 void Bot::leaveDump(sdk::Player* player,int pause,const char* why){
     if(!mDump)return;
-    if(mDump->stage==Dump::Stage::Dig&&mCast.digging)core::attack::release();
-    if(mDump->stage==Dump::Stage::Close&&mV21Place)resetV21Place();
-    if(mDump->stage==Dump::Stage::Dig){mCast.digging=false;mCast.dug.reset();}
     mDump.reset();mNoDump=pause;mTidying=false;mBlazes.held=0;mV12Selected=false;mHuntWeaponReady=false;mV12ToolDelay=0;
     mV7Aim.resetTarget();mRoutePlanner.clear();mExecutor.reset(player);
     if(why)log(why);
@@ -5172,14 +5166,10 @@ bool Bot::dumpMissed(sdk::Player* player){
     if(!lies){d.proven=true;return false;} // Gone, one with another that lies there, or not to be seen.
     const auto cell=feetBlock(*lies);const float flat=std::hypot(lies->x-feet.x,lies->z-feet.z);
     const auto liquid=[&](const BlockPos& p){const auto n=terrain14::name(world,p);return disposal::lava(n)||disposal::water(n);};
-    const bool there=d.pit()?lies->y<feet.y-.9f:liquid(cell)||liquid({cell.x,cell.y-1,cell.z});
-    if(there){d.proven=true;return false;}
+    if(liquid(cell)||liquid({cell.x,cell.y-1,cell.z})){d.proven=true;return false;}
     const float wanted=std::hypot(d.place.aim.at.x+.5f-feet.x,d.place.aim.at.z+.5f-feet.z);
     if(++d.shifts>3){
-        // Too weak for any pool: from now on holes, and the first one may be right here.
-        const bool weak=!d.pit()&&flat<wanted;
-        if(weak)mShortThrows=true;else mBadDumps.push_back(d.place.stand);
-        leaveDump(player,weak?0:600,"What is thrown does not get there; trying it otherwise");mTidying=weak;mTidyPoll=0;return true;
+        mBadDumps.push_back(d.place.stand);leaveDump(player,2400,"What is thrown does not get there; leaving it for now");mTidyPoll=2400;return true;
     }
     d.pitch=std::clamp(d.pitch+(flat<wanted?-13.f:13.f),-35.f,80.f);return true;
 }
@@ -5187,6 +5177,7 @@ bool Bot::tickDump(sdk::Player* player){
     using Stage=Dump::Stage;
     if(mNoDump>0)--mNoDump;
     if(mNoThrow>0)--mNoThrow;
+    if(mClearOut>0)--mClearOut;
     if(!mDump||!core::attack::gameplay())return false;
     auto& d=*mDump;auto& world=World::get();d.seen=mTicks;
     const auto end=[&](int pause,bool bad){if(bad)mBadDumps.push_back(mDump->place.stand);leaveDump(player,pause);return false;};
@@ -5196,11 +5187,9 @@ bool Bot::tickDump(sdk::Player* player){
     if(!busy&&disturbed(player))return end(200,false);
     if(d.stage!=Stage::Go&&here!=stand&&!busy){
         if(distSq(here,stand)>9||++d.slips>3)return end(200,false);
-        if(d.stage==Stage::Dig&&mCast.digging){core::attack::release();mCast.digging=false;}
-        if(d.stage!=Stage::Close){d.stage=Stage::Go;d.ticks=0;}
+        d.stage=Stage::Go;d.ticks=0;
     }
-    switch(d.stage){
-    case Stage::Go:{
+    if(d.stage==Stage::Go){
         if(++d.ticks>300)return end(200,true);
         if(here!=stand){
             const auto way=combat::nearest(world,here,600,[&](const BlockPos& cell){return cell==stand;},[&](const BlockPos& cell){return disposal::besideLava(world,cell);});
@@ -5209,47 +5198,14 @@ bool Bot::tickDump(sdk::Player* player){
         }
         auto middle=sdk::blockCenter(stand);middle.y=feet.y;
         if(std::hypot(feet.x-middle.x,feet.z-middle.z)>.16f){mExecutor.steer(player,middle,false,false,true);return true;}
-        mExecutor.pause(player);
-        d.stage=d.pit()?Stage::Dig:Stage::Ready;d.ticks=d.idle=mTidyPoll=0;return true;
-    }
-    case Stage::Dig:{
-        if(++d.ticks>500)return end(200,true);
-        const auto& top=d.place.aim.at;
-        for(int up=disposal::above(stand,top);up>=-1;--up)if(const BlockPos p{top.x,top.y+up,top.z};world.canWalkOn(p)){
-            if(!digCell(player,p,false))return end(100,true); // With what is at hand: a tool from the bag would need a free slot itself.
-            return true;
-        }
-        if(mCast.digging)core::attack::release();
-        mCast.digging=false;mCast.dug.reset();mBlazes.held=0;mV12Selected=false;mHuntWeaponReady=false;
         mExecutor.pause(player);d.stage=Stage::Ready;d.ticks=d.idle=mTidyPoll=0;return true;
     }
-    case Stage::Ready:
-        if(const int room=inventorypressure::freeSlots(mV13Inventory);room>d.room){d.room=room;d.stale=0;}
-        else if(++d.stale>400&&(d.pressing||mInventoryRequired.empty())){ // Something else jumps into every slot that is freed.
-            core::attack::keyUp();mDiscard.reset();mPressurePoll=0;return end(2400,true);
-        }
-        if(busy||d.pressing){d.idle=0;return false;}
-        if(++d.idle<=16)return false;
-        d.stage=Stage::Close;d.ticks=0;return true;
-    case Stage::Close:{
-        if(!mInventoryRequired.empty())return false;
-        mExecutor.pause(player);
-        if(mV21Place){if(tickV21Place(player)){mBlazes.held=0;resetV21Place();}return true;}
-        const auto top=d.place.aim.at;
-        const auto lid=[](const std::string& id){return v21::buildingBlock(id)&&!v12::woodPlanks(id);};
-        const auto block=std::find_if(mV12Hotbar.begin(),mV12Hotbar.end(),lid);
-        if(!d.pit()||world.canWalkOn(top)||++d.ticks>60){
-            if(d.pit()){if(mPits.size()>=24)mPits.erase(mPits.begin());mPits.push_back({top.x,top.y-1,top.z});}
-            leaveDump(player,100);return false;
-        }
-        if(block==mV12Hotbar.end()){ // All of them went in; some are left further down in the bag.
-            if(!d.lid)for(const auto& [id,n]:mV13Inventory.stock)if(n>0&&lid(id)){d.lid=true;mInventoryRequired=id;mEquippingArmor=false;mV37HotbarPhase=0;return true;}
-            d.ticks=60;return true;
-        }
-        beginV21Place(player,{top,{top.x,top.y-1,top.z},1},*block,PlaceKind::Blueprint);
-        return true;
+    if(const int room=inventorypressure::freeSlots(mV13Inventory);room>d.room){d.room=room;d.stale=0;}
+    else if(++d.stale>400&&(d.pressing||mInventoryRequired.empty())){ // Something else jumps into every slot that is freed.
+        core::attack::keyUp();mDiscard.reset();mPressurePoll=0;return end(2400,true);
     }
-    }
+    if(busy||d.pressing)d.idle=0;
+    else if(++d.idle>16){mTidyPoll=2400;return end(600,false);}
     return false;
 }
 // On the ground, that is. Half of it back in the bag: then not again for a while, whatever the reason.
@@ -5259,14 +5215,25 @@ bool Bot::thrownForNothing(sdk::Player* player,int count){
     if(!t.thrown||distSq(t.at,here)>64)t={0,held+count,here};
     t.thrown+=count;
     if(t.thrown<40||t.held-held>t.thrown/2){if(t.thrown>=200)t={};return false;}
-    t={};mNoThrow=2400;log("What is thrown away comes back here; going on with a full bag");return true;
+    t={};return true;
+}
+// Underground whatever is thrown lands at the feet. Rather up into the open, everything out there, and back to the task.
+bool Bot::climbOut(sdk::Player* player){
+    if(mClimbs>=2||!player->dimension()||player->dimension()->id()!=0||!Settings::get().getBool("carryOn",true))return false;
+    const bool session=!mSupplySession.goal.empty();const auto task=session?std::string{}:currentTask();
+    if(!session&&task.empty())return false;
+    const auto out=wayUp(World::get(),standingBlock(player),{});if(!out)return false;
+    ++mClimbs;stop();mSupplySession.waitingItem.clear();mClearOut=6000;
+    mRescue.next=task;mRescue.to=*out;mRescue.walking=false;
+    log("The bag is full; up to the surface to empty it, then on with the task");return true;
 }
 bool Bot::tickTidy(sdk::Player* player){
     using namespace inventorypressure;
     if(mTidyPoll>0){--mTidyPoll;return false;}
     if(mBurrow)return false;
-    if(player->dimension()&&player->dimension()->id()==2)return false; // The dragon does not wait, and there blocks are worth having.
     if(mDiscard.phase!=Discard::Phase::Idle||!mInventoryRequired.empty())return false;
+    const auto waste=wasteHere(player,false);
+    if(!mDump&&(waste==Waste::No||mNoThrow>0)){mTidying=false;mTidyPoll=mClearOut>0?0:20;return false;}
     const bool waiting=mMode==Mode::Idle&&roaming()&&!mSeek.thrown&&!mSeek.settle;
     const bool standing=mDump&&mDump->stage==Dump::Stage::Ready; // Everything else waits meanwhile.
     if(!waiting&&!standing&&mMode!=Mode::Mine&&mMode!=Mode::Goto&&mMode!=Mode::Explore)return false;
@@ -5274,28 +5241,22 @@ bool Bot::tickTidy(sdk::Player* player){
     if((!standing&&(mPickup||mDirectBreakTarget))||mV21Place||mV12Slot||mV18TorchPos||mTower.left||mEndPhase||mEndTravelling||mPortalReturning||mV26LandingWait>0||mLiquidTicks||
        mV21Combat||mFort||mFlight||!mBlazes.safe||mHunt.pressed||mCast.digging||mCast.sent||mCast.gather>0||mCast.breaking||mCast.job||!mEatItem.empty()||!mEatTransfer.empty()||
        inDeepWater(player))return false; // The next moment will do.
-    mTidyPoll=mTidying?8:100;
+    mTidyPoll=mTidying?0:40; // One stack after the other, without a step in between.
     if(disturbed(player))return false;
     std::string error;if(!refreshV13(player,error))return false;
     const int room=freeSlots(mV13Inventory);
     const auto kept=keptStock(true);const auto* before=kept?&*kept:nullptr;const int scaffold=mSupplySession.goal.empty()?0:24;
-    // Seldom, and then everything at once: not one stack every other minute.
-    if(!mDump){
-        if(room>=7)mTidying=false;
-        else if(!mTidying&&room<=3&&(room<=1||loads(mV13Inventory,v21::endBlockTarget,scaffold,before)>=3))mTidying=true;
-        if(!mTidying)return false;
-    }else if(room>=12){mTidying=false;return false;} // Enough for a good while.
-    if(mForge&&mV20Wait&&mV20Wait->action=="cast"&&room>1&&distSq(mForge->stand,standingBlock(player))<=144)return false; // It would only pick them up again.
+    // Seldom, and then all of it: until the next such place the bag has to do.
+    if(!mTidying){
+        const int freed=loads(mV13Inventory,v21::endBlockTarget,scaffold,before);
+        if(freed<(mClearOut>0||room<=5?1:4))return false;
+        mTidying=true;
+    }
     const std::string wanted=mDump?mDump->wanted:std::string{};
     const auto c=choose(mV13Inventory,wanted,v21::endBlockTarget,scaffold,before);
     if(!mDump&&(c||(room>0&&stored(mV13Inventory,"",v21::endBlockTarget,scaffold,before)))){
-        if(room>=2&&!mExecutor.hasPath()){mTidyPoll=20;return false;} // Where it goes next is not known yet.
-        const bool looked=mNoDump<=0;
-        if(beginDump(player))return true;
-        if(!looked){mTidyPoll=20;return false;}
-        // No good place for it: there is one further on, and still some room until then.
-        if(room>=2&&Settings::get().getBool("dumpInLiquid",true)&&player->dimension()&&player->dimension()->id()!=2){mTidyPoll=40;return false;}
-        if(mNoThrow>0){mTidyPoll=100;return false;}
+        if(beginDump(player,waste,waste==Waste::Open?64:400))return true;
+        if(waste!=Waste::Open){mTidying=false;mTidyPoll=100;return false;} // Further on, perhaps.
     }
     if(c){
         mExecutor.pause(player);core::attack::release();
@@ -5308,7 +5269,7 @@ bool Bot::tickTidy(sdk::Player* player){
         mExecutor.pause(player);core::attack::release();
         mTidyItem=mInventoryRequired=c->item;mEquippingArmor=false;mV37HotbarPhase=0;return true;
     }
-    mTidying=false;mTidyPoll=600;return false;
+    mTidying=false;mTidyPoll=2400;mClearOut=mClimbs=0;return false;
 }
 bool Bot::tickInventoryPressure(sdk::Player* player,const std::string& wanted,bool hotbarOnly){
     using namespace inventorypressure;
@@ -5338,7 +5299,14 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         stop();log("What is thrown away comes back here; "+std::string(own?"going where there is more room":"go where there is more room"));
         mSupplySession.waitingItem.clear();mRescue.tries=std::max(mRescue.tries,1);mRescue.still=180;return true;
     };
+    // Whatever the reason: a few throws that free nothing are enough, and the task goes on with the bag as it is.
+    const auto noMore=[&]{
+        core::attack::keyUp();mVain=0;mNoThrow=6000;mDiscard.reset();
+        if(mDump)leaveDump(player,6000);
+        mTidying=false;mTidyPoll=2400;log("What is thrown away does not stay away; going on with the bag as it is");return false;
+    };
     const auto again=[&](const char* reason){
+        if(mDiscard.tidy&&++mVain>=4)return noMore();
         mThrownHere+=8; // A sign of it.
         if(comesBack())return true;
         const bool tired=++mDiscardSurprises>8;
@@ -5373,11 +5341,17 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
                 ahead=AimController::angles(eye,{mGoal->x+.5f,eye.y,mGoal->z+.5f}).y;
             mDiscardAim.resetTarget();mDiscard.heading=ahead+180.f;
             mThrowCramped=true;
-            for(float reach=4.f;reach>=2.f;--reach){
+            // In the open it has to get past the blocks at the feet as well.
+            const bool open=mDiscard.tidy||wasteHere(player,true)==Waste::Open;
+            for(float reach=4.f;reach>=(open?3.f:2.f);--reach){
                 bool found=false;
                 for(const float turn:{180.f,135.f,-135.f,90.f,-90.f,45.f,-45.f,0.f}){ // Rather not in its own way.
                     const auto hit=v18::ray(eye,{0.f,ahead+turn},[](const BlockPos& p){return World::get().canWalkThrough(p);},reach);
                     if(hit.valid||hit.uncertain)continue;
+                    if(open){
+                        const auto low=v18::ray({eye.x,eye.y-1.2f,eye.z},{0.f,ahead+turn},[](const BlockPos& p){return World::get().canWalkThrough(p);},reach);
+                        if(low.valid||low.uncertain)continue;
+                    }
                     mDiscard.heading=ahead+turn;found=true;mThrowCramped=false;break;
                 }
                 if(found)break;
@@ -5431,8 +5405,13 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         }
         mDiscard.proven=(!mDump||mDump->proven)&&mDiscard.gone(bag)>=mDiscard.sent; // Otherwise one at a time again.
         mDiscardPlace=standingBlock(player);
-        if(!mDump&&thrownForNothing(player,mDiscard.sent)){
-            if(mDiscard.tidy){mDiscard.reset();mTidying=false;mTidyPoll=600;return false;}
+        if(!mDump&&mDiscard.heading&&!mThrowCramped){
+            const float yaw=*mDiscard.heading*3.14159265f/180.f;const auto& from=*mDiscardPlace;
+            const BlockPos at{from.x-int(std::lround(std::sin(yaw)*3)),from.y,from.z+int(std::lround(std::cos(yaw)*3))};
+            if(std::none_of(mHeaps.begin(),mHeaps.end(),[&](const auto& old){return distSq(old,at)<=2;})){if(mHeaps.size()>=16)mHeaps.erase(mHeaps.begin());mHeaps.push_back(at);}
+        }
+        if(thrownForNothing(player,mDiscard.sent)&&!(mDump&&mDump->pressing)){
+            if(mDiscard.tidy)return noMore();
             mThrownHere=1000; // Somewhere else, then.
         }
         if(comesBack())return true;
@@ -5440,14 +5419,18 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         mDiscard.phase=Phase::Selecting;
         mDiscard.ticks=3;
     }
-    if(mDiscard.tidy&&bag.slots[mDiscard.candidate.slot].count<=0){mDiscard.reset();mDiscardSurprises=0;mTidyPoll=0;return false;}
+    if(mDiscard.tidy&&bag.slots[mDiscard.candidate.slot].count<=0){mVain=0;mDiscard.reset();mDiscardSurprises=0;mTidyPoll=0;mExecutor.pause(player);return true;} // The next stack without a step in between.
     // Once a compatible stack or slot is available, no throw is necessary.
     const bool collected=!hotbarOnly&&mMode==Mode::Mine&&mPickup&&mPickupBaseline>=0&&
                           v12::quantity(bag.stock,wanted)>mPickupBaseline;
     if(!mDiscard.tidy&&(collected||(mV20Wait&&mV20Wait->action=="hunt"&&!hotbarOnly&&v12::quantity(bag.stock,wanted)>=mV20Expected)||
        (hotbarOnly&&v13::inventoryRoom(bag))||hasRoom(bag,wanted,hotbarOnly))){
         if(mDiscard.phase!=Phase::Idle)log("Inventory space verified; continuing the current task");
-        if(mDump){mDump->pressing=false;mTidying=true;mTidyPoll=0;} // The rest of it, now that the bot stands here.
+        if(mDump||(mDiscard.phase!=Phase::Idle&&!mDiscard.tidy&&wasteHere(player,true)==Waste::Open)){ // The rest of it, now that the bot stands here.
+            if(mDump)mDump->pressing=false;
+            else mClearOut=std::max(mClearOut,1200);
+            mTidying=true;mTidyPoll=0;
+        }
         mDiscard.reset();mDiscardSurprises=mThrownHere=0;mPressurePoll=15;return false;
     }
     // Use one verified storage transfer before spending any blocks. The transfer
@@ -5476,7 +5459,11 @@ mDiscard.waitManually();mDiscard.retryWhenStoneMoves=retryWhenStoneMoves;
         Last last;const auto candidate=pickDiscard(wanted,last);
         if(!candidate)return manual("nothing on the hotbar can be thrown away safely",true);
         // Beside a table or a furnace only right here.
-        if(!mDump&&beginDump(player,mCraftRecipeItem.empty()&&mV22Phase<=0?400:4)){mDump->wanted=wanted;mDump->hotbarOnly=hotbarOnly;mDump->pressing=true;return true;}
+        if(!mDump){
+            const auto waste=wasteHere(player,true);
+            if(beginDump(player,waste,mCraftRecipeItem.empty()&&mV22Phase<=0?400:4)){mDump->wanted=wanted;mDump->hotbarOnly=hotbarOnly;mDump->pressing=true;return true;}
+            if(waste!=Waste::Open&&climbOut(player))return true;
+        }
         pauseInputs();
         if(!core::attack::selectSlot(candidate->slot+1))return manual("could not select the stone slot");
         mDiscard.candidate=*candidate;mDiscard.last=last;mDiscard.phase=Phase::Selecting;mDiscard.ticks=0;
@@ -5705,9 +5692,9 @@ bool Bot::tickRescue(sdk::Player* player){
     auto& r=mRescue;
     if(!mV13Live||!core::attack::gameplay()||!Settings::get().getBool("carryOn",true))return false;
     const auto run=[&](const std::string& command){
-        mV13CommandPlayer=player;
+        mV13CommandPlayer=player;const auto owned=mOwnedBefore; // Still the same task: what was dug since is not the player's own.
         try{for(const auto& line:executeCommand(command))log(line);}catch(const std::exception& e){stop();log(std::string("V11 command error: ")+e.what());}
-        mV13CommandPlayer=nullptr;
+        mV13CommandPlayer=nullptr;if(owned)mOwnedBefore=owned;
     };
     const auto go=[&](const std::string& next){
         run(next.empty()?"resume":next);
@@ -5722,6 +5709,11 @@ bool Bot::tickRescue(sdk::Player* player){
         const auto next=std::exchange(r.next,{});go(next);return true;
     }
     if(r.off||mMode!=Mode::Idle||mV20Wait||!mInventoryRequired.empty()||(r.next.empty()&&(mSupplySession.goal.empty()||!mSupplySession.paused))){r.still=0;return false;}
+    if(r.to){
+        const auto to=*std::exchange(r.to,{});const auto next=r.next;
+        run("goto "+std::to_string(to.x)+" "+std::to_string(to.y)+" "+std::to_string(to.z));
+        r.next=next;r.walking=true;r.still=0;return true;
+    }
     if(r.tries>=8||++r.still<200)return false;
     r.still=0;
     if(++r.tries==8){log("Cannot get on without help; put right what the last messages say and use resume");return false;}
@@ -7953,7 +7945,7 @@ void Bot::tickImpl(sdk::Player *player) {
         if(tickDeath(player,dimension)){mLastTickPosition.reset();return;}
         if(netherportal::hasDimensionChanged(mLastDimensionId,dimension)){
             mExecutor.reset(player); // Never replay an old-world path in the new dimension.
-            mLastTickPosition.reset();mDebris.clear();mDebrisWatch=0;mDiscardPlace.reset();mPits.clear();mBadDumps.clear();
+            mLastTickPosition.reset();mDebris.clear();mDebrisWatch=0;mDiscardPlace.reset();mHeaps.clear();mBadDumps.clear();
             mV36Stations.clear();mOres.clear();mBerth.clear();mKilns.clear();mSprings.clear();
             core::attack::release();
             if(!mV20Wait||mV20Wait->action!="portal"||!mEndEntering){

@@ -660,7 +660,7 @@ void Game::stepScreen() {
             const int count=!control?1:stackDrop==2?slots[selected].count:stackDrop;
             if (!count) return;
             auto& e=drop({body.at.x,body.at.y+1.3,body.at.z},{slots[selected].item,count});
-            const double pitch=player.facing.x*3.14159265358979/180;e.thrown=true;thrown+=count;
+            const double pitch=player.facing.x*3.14159265358979/180;e.thrown=true;thrown+=count;lowestThrow=std::min(lowestThrow,double(body.at.y));
             e.age=-40;e.body.speed={-std::sin(yaw)*std::cos(pitch)*throwSpeed,.1-std::sin(pitch)*throwSpeed,std::cos(yaw)*std::cos(pitch)*throwSpeed};
             if (!(slots[selected].count-=count)) slots[selected]={};
         }

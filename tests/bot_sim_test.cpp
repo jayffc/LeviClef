@@ -774,6 +774,19 @@ SCENARIO(gets_out_of_its_walls_in_the_portal_room) { // It had walled itself in 
     g.put({at.x, at.y + 2, at.z}, "dirt");
     CHECK(g.run(200, [&] { return g.said("The End portal is open") || g.said("paused"); })); CHECK(g.said("The End portal is open"));
 }
+SCENARIO(leaves_the_portal_room_for_coal) { // The portal open, the meat raw: the bricks kept it in there until it gave up.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    g.fill({104, 40, 38}, {105, 41, 42}, "coal_ore");
+    endKit(g); g.command("beatgame");
+    const auto set = [&] { return std::count_if(g.log.begin(), g.log.end(), [](const auto& line) { return line.text.find("insertion verified") != std::string::npos; }); };
+    CHECK(g.run(500, [&] { return set() >= 3; }));
+    for (auto& slot : g.slots) if (slot.item == "cooked_beef" || slot.item == "torch") slot = {};
+    g.give("chicken", 20); g.give("furnace"); g.give("crafting_table");
+    CHECK(g.run(200, [&] { return g.said("The End portal is open"); }));
+    for (int x = 85; x <= 95; ++x) for (int y = 37; y <= 44; ++y) for (int z = 30; z <= 45; ++z) // Neither the door nor its own tunnel leads out.
+        if ((x == 85 || x == 95 || y == 37 || y == 44 || z == 30 || z == 45) && g.at({x, y, z}) != "stone_bricks") g.put({x, y, z}, "stone_bricks");
+    CHECK(g.run(300, [&] { return g.count("coal") > 0; }));
+}
 SCENARIO(counts_the_eyes_in_the_frames) { // Stopped with most of them filled: no need of twelve more.
     buildStronghold(g, {90, 40, 40}, {80, 40, 20});
     endKit(g, 14); g.command("stronghold");
@@ -1070,6 +1083,15 @@ static void fetchesRods(Game& g, int rods, double seconds) {
 }
 SCENARIO(nether_eight_rods) { fetchesRods(g, 8, 1500); }
 SCENARIO(nether_health_unknown) { g.healthKnown = false; fetchesRods(g, 1, 600); }
+SCENARIO(nether_pickaxe_breaks_in_the_shelter) { // It sat there for ever, hewing at the wall with the sword.
+    intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 40); });
+    g.spawners.push_back({{52, 64, 0}}); g.monsters = true;
+    CHECK(g.run(100, [&] { return g.said("shelter ready"); }));
+    for (auto& slot : g.slots) if (slot.item.ends_with("_pickaxe")) slot = {};
+    for (std::size_t i = 9, left = 2; i < g.slots.size() && left; ++i) if (g.slots[i].item.empty()) { g.slots[i] = {"diamond_pickaxe", 1}; --left; }
+    CHECK(g.run(60, [&] { return g.said("another pickaxe for the shelter"); }));
+    CHECK(g.run(600, [&] { return g.count("blaze_rod") + g.count("blaze_powder") / 2 >= 3; }));
+}
 SCENARIO(nether_starving) { // Hurt, too hungry to heal and nothing to eat: home for food instead of waiting for ever.
     intoNether(g, [](int x, int y, int z) { return fortress(x, y, z, 40); });
     g.spawners.push_back({{52, 64, 0}}); g.monsters = true;

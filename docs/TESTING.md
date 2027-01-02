@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.49-dev**.
+This document describes the experimental development branch through **1.6.50-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,21 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.50-dev two places the bot could not leave
+
+Found in a whole game with 1.6.49 (world 313): near the blazes the pickaxe in the hotbar broke. Three more lay in the
+bag, but in the shelter the bot hewed at its stone wall with the sword, gave up after eight seconds and began anew,
+for ever. It now gets the next pickaxe into the hotbar (`nether_pickaxe_breaks_in_the_shelter`).
+
+Whole games in worlds never used before, with 1.6.49: 311 and 312 ended with the credits after 7155 and 6846
+seconds with two and no deaths, 313 stood still as described.
+With the pickaxe corrected 313 and 315 ended with the credits after 10746 and 7581 seconds with one and no deaths.
+314 opened the End portal and then stood still in its room: five cooked meals were missing, the coal for them lay
+outside, and except on the way to the portal the bot did not dig through the bricks of a stronghold. Within 48 blocks
+of the portal it opened it now does so for its own errands too (`leaves_the_portal_room_for_coal`; the code before
+fails both new scenarios). 314 played again from the start: the credits after 6855 seconds, no deaths. 313 and 315
+were not played again after this second correction. All 228 scenarios pass. None of this ran in Minecraft.
 
 ## 1.6.49-dev day and night, and the eyes in the frames
 

@@ -58,6 +58,8 @@ Android build; none of it is confirmed on a device until noted in TESTING.md.
 | 57 | By day the bot walked for miles after endermen that come out at night | Know day from night; do the rest first, then wait for the night in a shelter | Done in 1.6.49; reading the sky needs a device check |
 | 58 | Interrupted while filling the End portal, the bot went for twelve new eyes | Count the eyes already in the frames; dig out of its own walls in that room | Done in 1.6.49 |
 | 59 | In the portal room it went back and forth between two places beside a frame | Remember the places that did not serve | Done in 1.6.49 |
+| 61 | The pickaxe broke in the shelter near the blazes, and the bot sat there for ever | Get the next one out of the bag | Done in 1.6.50 |
+| 62 | With the End portal open the bot could not leave the stronghold to cook its meals | Dig through the bricks near its own open portal | Done in 1.6.50 |
 | 60 | The hunt for blazes takes 50 to 110 minutes of a game and most of the deaths | Look at how it approaches the spawner and when it falls back | Open |
 | 46 | After a death without its things the bot goes on nearly unarmed and dies again | Wait for the day in a closed hole before going back, over the surface | Done in 1.6.49 |
 | 34 | A charge can throw the bot off the bridge to the End island | Cross faster or behind cover | Open |

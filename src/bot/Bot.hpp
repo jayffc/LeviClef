@@ -669,6 +669,7 @@ private:
         bool refuge=false,healed=false;             // only to recover in, wherever the player is
         bool refill=false;                          // more blocks are on their way to the hotbar
         int failures=0,ticks=0;                     // ticks at one job
+        int tools=0;                                // pickaxes asked for after the last one broke
         int call=0,still=0,empty=0,away=0;          // ticks left to be seen, without a blow, without any blaze, outside
         bool last=false;int leaving=0;              // enough of them: ticks since then
         int starved=0;                              // checks in a row: hurt, hungry and nothing to eat
@@ -682,6 +683,7 @@ private:
     std::vector<sdk::Vec3> dropsInYard(sdk::Player*)const;    // in front of the window
     int tickBunker(sdk::Player*,bunker::Front,float back);
     bool moreBlocks();
+    bool intoFort(const std::string& item);      // from the inventory to the hotbar, in the shelter
     bool planFort(const BlockPos& here,const BlockPos& spawner);
     bool prepareFort(sdk::Player*,const BlockPos& spawner);
     bool holdFort(sdk::Player*,std::vector<combat::Threat> seen,const std::optional<sdk::Vec3>& fire,int lost);

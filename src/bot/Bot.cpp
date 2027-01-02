@@ -3234,7 +3234,13 @@ int Bot::tickBunker(sdk::Player* player,bunker::Front front,float back){
         if(!settled&&fort.ready)mExecutor.steer(player,place,false);else mExecutor.pause(player);
         return settled?2:1;
     }
-    if(++fort.ticks>160){stop();return failed();}
+    const int tool=step.job==bunker::Job::Dig?v12::choose(mV12Hotbar,{"pickaxe",1}):0;
+    if(step.job==bunker::Job::Dig&&tool<1&&fort.tools<3){ // It broke. The next one is in the bag: with a sword stone takes for ever.
+        std::string next;int least=99;
+        for(const auto& [id,count]:mV13Inventory.stock)if(const int tier=v12::tier(id,"pickaxe");count>0&&tier>0&&tier<least){least=tier;next=id;}
+        if(intoFort(next)){++fort.tools;stop();mExecutor.pause(player);log("Hunt: another pickaxe for the shelter");return 0;}
+    }
+    if(++fort.ticks>(step.job==bunker::Job::Dig&&tool<1?500:160)){stop();return failed();}
     // No block goes where a body is.
     const bool inTheWay=step.job==bunker::Job::Place&&std::abs(feet.x-step.at.x-.5f)<.85f&&std::abs(feet.z-step.at.z-.5f)<.85f&&step.at.y<cell.y+2;
     if(!settled&&(inTheWay||(fort.ready?fort.ticks%40>30:fort.ticks%40<30))){stop();mExecutor.steer(player,place,false);return 0;} // A window is shut from anywhere inside.
@@ -3256,7 +3262,6 @@ int Bot::tickBunker(sdk::Player* player,bunker::Front front,float back){
         if(!holdBlaze(int(block-mV12Hotbar.begin())+1))return 0;
         mTower={};mTower.cell=step.at;mTower.item=*block;mTower.left=1;return 0;
     case bunker::Job::Dig:{
-        const int tool=v12::choose(mV12Hotbar,{"pickaxe",1});
         if(!holdBlaze(tool>0?tool:std::max(1,mBlazes.sword)))return 0;
         faceBlaze(player,sdk::blockCenter(step.at));
         const auto hit=v19Ray(world,eye,player->rotation());
@@ -3278,6 +3283,10 @@ int Bot::tickBunker(sdk::Player* player,bunker::Front front,float back){
 bool Bot::moreBlocks(){
     const auto& bag=mV13Inventory;std::string item;int most=0;
     for(const auto& [id,count]:bag.stock)if(count>most&&v21::buildingBlock(id)&&!v12::woodPlanks(id)){most=count;item=id;}
+    return intoFort(item);
+}
+bool Bot::intoFort(const std::string& item){
+    const auto& bag=mV13Inventory;
     if(item.empty()||!mInventoryRequired.empty()||(!v13::hotbarRoom(bag)&&(!v13::inventoryRoom(bag)||v13::mealSpare(bag).empty())))return false;
     mFort->refill=true;mFort->ticks=0;
     mInventoryRequired=item;mEquippingArmor=false;mV37HotbarPhase=0;return true;
@@ -8068,8 +8077,8 @@ void Bot::tickImpl(sdk::Player *player) {
         }
         terrain14::throughFortress=dimension==1;
         mExecutor.look(dimension==2?35.f:0.f);
-        // Through its walls while looking for the portal, and on the way back to the open one.
-        const bool backToPortal=mEndOpenAt&&player&&distSq(*mEndOpenAt,standingBlock(player))<48*48&&(mFall.errand||(mV20Wait&&mV20Wait->action=="portal"&&mPortalWantedDimension==2));
+        // Through its walls while looking for the portal, on the way back to the open one, and out again for whatever is still missing.
+        const bool backToPortal=mEndOpenAt&&player&&distSq(*mEndOpenAt,standingBlock(player))<48*48&&(mFall.errand||mBeat||!mSupplySession.goal.empty()||(mV20Wait&&mV20Wait->action=="portal"&&mPortalWantedDimension==2));
         terrain14::throughStronghold=dimension==0&&((mV20Wait&&mV20Wait->action=="seek")||backToPortal);
         trackTrail(player);sampleLiquids(player);
         if(dimension>=0)mLastDimensionId=dimension;

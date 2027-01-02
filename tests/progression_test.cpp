@@ -333,6 +333,12 @@ int main(){
  auto stillRods=dimensional;stillRods["blaze_rod"]=7;
  assert(v21::next(stillRods,h,"end_prep",1,1,true).item=="blaze_rod");
  dimensional["ender_pearl"]=20;stage=v21::next(dimensional,h,"end_prep",1,1);assert(stage.action=="portal"&&stage.item=="overworld");
+ { // Pearls are missing: by day the rest of the outfit comes first, and pearls once that is complete.
+  auto noPearls=s;noPearls.erase("ender_eye");noPearls.erase("ender_pearl");noPearls["blaze_powder"]=20;
+  const auto at=[&](bool day){return v21::next(noPearls,h,"end_prep",1,0,false,false,false,false,day);};
+  assert(at(false).item=="ender_pearl"&&at(true).item=="ender_pearl");
+  noPearls.erase("bow");assert(at(false).item=="ender_pearl"&&at(true).item!="ender_pearl");
+ }
  stage=v21::next(s,h,"end_prep",1,2);assert(stage.action=="unsupported");
  stage=v21::next(s,h,"end_prep",1,-1);assert(stage.action=="unsupported");
  // A complete End kit does not need gold boots, a bucket, or a diamond tool.

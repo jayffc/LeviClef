@@ -8,7 +8,7 @@ namespace levibatone::bot {
 struct EyeRay { double x,z,dx,dz; };
 struct StrongholdEstimate { int x,z; };
 inline constexpr int kPortalEyeReserve=12;
-inline bool canSpendSurveyEye(int owned){return owned>kPortalEyeReserve;}
+inline bool canSpendSurveyEye(int owned,int inFrames=0){return owned+inFrames>kPortalEyeReserve;}
 
 inline std::optional<EyeRay> eyeFlight(sdk::Vec3 first,sdk::Vec3 last){
     if(!usablePlayerPosition(first)||!usablePlayerPosition(last))return {};

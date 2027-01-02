@@ -14,6 +14,7 @@ namespace levibatone::bot::combat {
 // Actor types and categories, numbered as in HuntTargets.hpp.
 constexpr int kMonsters = 0xB00, kSkeletons = 0x110B00, kPiglin = 2939, kCreeper = 2849, kBlaze = 2859, kFireball = 4194398;
 constexpr int kSilverfish = 264999;
+constexpr int kUndead = 0x10B00; // zombies and skeletons: the sun burns them
 constexpr int kWitherSkeleton = 1116976; // has a sword, not a bow
 // These only fight back, and hitting one turns its whole group hostile.
 constexpr std::array kPeaceful{2854 /* enderman */, 68388 /* zombified piglin */};

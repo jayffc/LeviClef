@@ -1,6 +1,6 @@
 # User guide
 
-This guide describes the experimental development branch through **1.6.48-dev**.
+This guide describes the experimental development branch through **1.6.49-dev**.
 The default branch may contain earlier behavior. Check the installed HUD version
 before comparing a bug report with this guide.
 
@@ -260,6 +260,18 @@ sword of stone first. It gives the things up after two more deaths on the way ba
 they fell into lava or the void, or when they lie in the End, and starts over. The portals
 stay known, and an End portal that is open needs no more eyes. It needs to read your health for this; `!status;`
 shows whether it can.
+
+Since 1.6.49-dev it does not walk back at night without armor, unless the place is within 32
+blocks: it digs itself in, waits until it is day, for eight minutes at the most, and then goes,
+over the surface where the place lies under open sky. What drifts on a lake it fetches by swimming.
+
+### Day and night since 1.6.49-dev
+
+"Night has fallen, as the game says" means that the bot reads how dark the sky is. "Going by the
+monsters outside" means that it cannot, and goes by zombies and skeletons under the open sky.
+Endermen hardly ever walk about by day, so `!endprep;` and `!beatgame;` then see to the rest of the
+outfit for the End first. When only pearls are missing, and for `!hunt ender_pearl 6;`, it waits in a
+closed hole until it is night. `!set waitForNight false;` goes looking by day, as before.
 
 **After a pause.** When a preparation stops, the bot tries the same step again after ten
 seconds, then walks to other places nearby and tries it there, seven times at most. If it

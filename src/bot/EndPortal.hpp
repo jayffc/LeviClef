@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <optional>
+#include <string_view>
 #include "Terrain14.hpp"
 namespace levibatone::bot::endportal {
 inline std::array<BlockPos,12> frames(const BlockPos& c){
@@ -52,6 +53,10 @@ private:
 inline bool stand(const World& w,const BlockPos& p){
  const auto foot=w.classify(p),head=w.classify({p.x,p.y+1,p.z});
  return (foot==World::Class::Air||foot==World::Class::Passable)&&(head==World::Class::Air||head==World::Class::Passable)&&w.canWalkOn({p.x,p.y-1,p.z})&&!terrain14::hazard(w,{p.x,p.y-1,p.z});
+}
+// Strongholds are of stone bricks: these are the bot's own.
+inline bool placed(std::string_view name){
+ return name=="dirt"||name=="cobblestone"||name=="cobbled_deepslate"||name=="netherrack"||name=="blackstone"||name.ends_with("_planks");
 }
 enum class EyeChange{None,Inserted,Unexpected};
 inline EyeChange eyeChange(int before,int after,const void* oldBlock,const void* newBlock){

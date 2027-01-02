@@ -15,6 +15,7 @@ SIMULATOR = ['tests/sim', 'tests/navigation_fakes', 'tests']
 TARGETS = {
  'nearby_actors': ['tests/nearby_actors_test.cpp'],
  'progression': ['tests/progression_test.cpp'],
+ 'night': ['tests/night_test.cpp'],
  'attribute_search': ['tests/attribute_search_test.cpp'],
  'player_attributes': ['tests/player_attributes_test.cpp'],
  'native_bridge': ['tests/native_bridge_test.cpp', 'src/core/NativeSlots23.cpp', 'src/core/Diagnostics.cpp'],

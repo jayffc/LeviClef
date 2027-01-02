@@ -963,8 +963,14 @@ void Game::command(const std::string& text) {
     if (verbose) std::cout<<"  > "<<text<<'\n';
     bot::Bot::get().queueCommand(text);
 }
+int Game::darken() const {
+    const double pi=std::acos(-1.),day=std::fmod(tick/24000.+.75,1.),eased=.5-std::cos(day*pi)/2,angle=day+(eased-day)/3;
+    return int((1-std::clamp(std::cos(angle*2*pi)*2+.5,0.,1.))*11);
+}
 void Game::step() {
     ++tick; clockReads=0;
+    const unsigned char after[]{0,0,dimension==1,dimension==1,dimension==0,darkKnown&&dimension==0?static_cast<unsigned char>(darken()):static_cast<unsigned char>(0)};
+    std::memcpy(dimensionBytes.data()+sdk::offsets::Dimension::mId+4,after,sizeof(after));
     const double began=cpuMs()-generating;
     if (!hitch||tick%hitch) bot::Bot::get().onTick(&player);
     if (const double spent=cpuMs()-generating-began; spent>slowest) {

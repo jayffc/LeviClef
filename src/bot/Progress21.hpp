@@ -79,7 +79,7 @@ inline std::optional<v12::Need> ironBatch(const v12::Stock& s,const v12::Hotbar&
  if(const int fires=v12::furnacesFor(open);v12::quantity(s,"furnace")<fires)return v12::next(s,h,"furnace",fires);
  return v12::next(s,h,"iron_ingot",all);
 }
-inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false,bool existingNetherFrame=false,bool frugal=false,bool endOpen=false){
+inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string& goal,int n,int dimension=0,bool endPearlsOverworld=false,bool existingNetherFrame=false,bool frugal=false,bool endOpen=false,bool day=false){
  using P=std::pair<std::string,int>;
  if(dimension<0||dimension>2)return {"unsupported","unknown_dimension",1,""};
  if(goal.starts_with("hunt_")){
@@ -152,28 +152,35 @@ inline v12::Need next(const v12::Stock& s,const v12::Hotbar& h,const std::string
    return {"portal","nether",1,"nether_portal"};
   }
 
+  // What the End takes besides the eyes.
+  const auto outfit=[&](bool peaceful)->std::optional<v12::Need>{
+   // The meals for the End are due anyway: not on the last bites through half an hour of gathering.
+   if(v12::quantity(s,"cooked_food")<(frugal?3:7))return next(s,h,"food",frugal?4:endFoodTarget,dimension);
+   if(const auto step=ironBatch(s,h,true))return *step;
+   const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
+        {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};
+   for(const auto& [id,count]:kit)
+    if(!satisfied(s,h,id,count)){
+    auto step=v12::next(s,h,id,count);
+    const bool hostile=step.action=="hunt"&&huntTarget(step.item).hostile;
+    if(peaceful&&hostile)continue;
+    if(hostile&&v12::quantity(s,"cooked_food")<4)return next(s,h,"food",8,dimension);
+    return step;
+   }
+   if(v12::quantity(s,"cooked_food")<(frugal?4:endFoodTarget))return next(s,h,"food",endFoodTarget,dimension);
+   const int missingBlocks=endBlockTarget-buildingStock(s);
+   if(missingBlocks>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missingBlocks);
+   return {};
+  };
   // Pearls are available in the Overworld. Don't plan another Nether trip
   // once the blaze powder, owned rods and already crafted eyes cover the goal.
   if(ingredients.pearlsMissing){
    if(v12::quantity(s,"cooked_food")<(frugal?4:8))return next(s,h,"food",frugal?4:endFoodTarget,dimension);
+   if(day)if(const auto step=outfit(true))return *step; // Endermen come out at night.
    return v12::next(s,h,"ender_pearl",ingredients.eyesMissing);
   }
   if(ingredients.eyesMissing)return v12::next(s,h,"ender_eye",endEyeTarget);
-  // The meals for the End are due anyway: not on the last bites through half an hour of gathering.
-  if(v12::quantity(s,"cooked_food")<(frugal?3:7))return next(s,h,"food",frugal?4:endFoodTarget,dimension);
-  if(const auto step=ironBatch(s,h,true))return *step;
-  const std::pair<const char*,int> kit[]={{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},
-       {"iron_leggings",1},{"iron_boots",1},{"bow",1},{"arrow",endArrowTarget}};
-  for(const auto& [id,count]:kit)
-   if(!satisfied(s,h,id,count)){
-   auto step=v12::next(s,h,id,count);
-   if(step.action=="hunt"&&huntTarget(step.item).hostile&&v12::quantity(s,"cooked_food")<4)
-    return next(s,h,"food",8,dimension);
-   return step;
-  }
-  if(v12::quantity(s,"cooked_food")<(frugal?4:endFoodTarget))return next(s,h,"food",endFoodTarget,dimension);
-  const int missingBlocks=endBlockTarget-buildingStock(s);
-  if(missingBlocks>0)return v12::next(s,h,"cobblestone",v12::quantity(s,"cobblestone")+missingBlocks);
+  if(const auto step=outfit(false))return *step;
   return {"have",goal,1,""};
  }
  if(goal!="diamond_route"&&goal!="nether_prep"&&goal!="nether_mine_prep")return v12::next(s,h,goal,n);

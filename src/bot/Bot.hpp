@@ -39,6 +39,7 @@
 #include "Bunker.hpp"
 #include "Trail.hpp"
 #include "Combat.hpp"
+#include "Night.hpp"
 #include "PlacementProgress.hpp"
 
 namespace levibatone::sdk { class ClientInstance; }
@@ -374,10 +375,17 @@ private:
         bool arming=false;int armed=0,armTicks=0; // a pickaxe and a sword of stone first
         SupplySession session;              // waits meanwhile
         bool cheap=false;                   // nothing was lost that is hard to come by
+        bool open=false;int rises=0;            // it lies under the open sky; climbs up there on the way
+        int nights=0,hiding=0;                  // waited for the day; ticks spent on looking for a place to
+        std::optional<sdk::Vec3> afloat;int swum=0; // something drifting on the water, and ticks spent on getting there
         bool errand=false;                  // nobody died: only on the way to `place`, then `next`
     } mFall;
+    std::optional<sdk::Vec3> afloat(sdk::Player*,const BlockPos& around)const;
     bool mPrecious=true;                    // what it carried when it was last seen alive is worth a walk
     std::optional<BlockPos> mEndOpenAt;     // beside the End portal that was opened
+    std::vector<BlockPos> mEndTried;        // the frame, and where it could not be seen from after all
+    bool mEndDig=false;                     // no way to a frame but through what the bot placed itself
+    std::vector<BlockPos> mEyesSet;         // frames that got an eye from the bot: those need no other
     bool tickStandstill(sdk::Player*);
     std::optional<BlockPos> mStillAt;unsigned mStillLogged=0;int mStillTicks=0;
     std::atomic<unsigned> mLogged{0};       // messages so far
@@ -712,7 +720,10 @@ private:
         bool digging=false;
     };
     std::optional<Burrow> mBurrow;int mNoBurrow=0; // ticks before the next try at one
+    enum class Until { No, Day, Night } mHide=Until::No; // in there until then, hurt or not
+    Night mNight;void watchSky(sdk::Player*);
     bool tickBurrow(sdk::Player*);
+    bool armored(sdk::Player*)const;               // at least the chestplate, worn or in the bag
     bool sheltered(sdk::Player*)const;             // nobody gets at the player in there
     // Provisions.
     std::optional<BlockPos> knownFood(sdk::Player*,double within,const char* what="food_block")const;

@@ -34,6 +34,13 @@ const std::vector<Task> tasks{
     {"stone_pickaxe", {}, "supply stone_pickaxe 1", "stone_pickaxe", 1, 600},
     {"iron_pickaxe", {}, "supply iron_pickaxe 1", "iron_pickaxe", 1, 1800},
     // The same at night, with monsters; only when asked for by name.
+    // Killed far from home after dark: the way back for the things.
+    {"night_grave", {{"iron_sword",1},{"iron_pickaxe",1},{"shield",1},{"cobblestone",64},{"cooked_beef",12},{"iron_chestplate",1},{"iron_helmet",1},{"oak_log",16}}, "goto 240 -200", "", 0, 3000, "Your things are back"},
+    // Endermen walk about after dark, and so does everything else.
+    {"night_pearls", {{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"iron_pickaxe",1},{"cobblestone",64},{"cooked_beef",16}},
+                     "hunt ender_pearl 6", "ender_pearl", 6, 1500},
+    {"night_food", {{"iron_sword",1},{"shield",1},{"iron_helmet",1},{"iron_chestplate",1},{"iron_leggings",1},{"iron_boots",1},{"iron_pickaxe",1},{"cobblestone",64},{"cooked_beef",2},{"coal",8},{"furnace",1}},
+                   "supply food 12", "", 0, 1500, "food reserve ready"},
     {"night_goto", {{"stone_sword",1},{"stone_pickaxe",1},{"cobblestone",32},{"cooked_beef",8}}, "goto 140 -110", "", 0, 400},
     {"night_logs", {{"stone_sword",1},{"stone_axe",1},{"cooked_beef",8}}, "mine wood_log 16", "", 16, 500},
     {"night_iron", {{"stone_sword",1},{"stone_pickaxe",1},{"cobblestone",32},{"cooked_beef",8},{"torch",16}}, "mine iron_ore 8", "raw_iron", 8, 700},
@@ -128,6 +135,8 @@ Result run(const Task& task, unsigned seed, bool watch) {
     const bool night = !std::strncmp(task.name, "night", 5);
     nature::enter(g, seed, task.done || night, std::strstr(task.name, "_scarce") != nullptr);
     if (night) g.tick = 13200;
+    bool grave = !std::strcmp(task.name, "night_grave");
+    if (grave) { g.respawns = true; if (const char* hour = std::getenv("SIM_HOUR")) g.tick = std::atoi(hour); }
     int slot = 0; for (const auto& stack : task.kit) g.give(stack.item, stack.count, slot++);
     const bool dragon = !std::strncmp(task.name, "dragon", 6);
     if (!std::strcmp(task.name, "dragon_rough")) {
@@ -139,7 +148,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     if (whole) { nether::beyond(g, seed); g.endSeed = seed; g.respawns = true; }
     if (!std::strcmp(task.name, "fortress")) nether::beyond(g, seed);
     if (dragon) {g.endSeed=seed;g.monsters=false;g.buildEnd();g.place(100.5,49,.5);}
-    if (hall || dragon) {
+    if (hall || dragon || !std::strcmp(task.name, "night_pearls") || !std::strcmp(task.name, "night_food")) {
         for (auto& slot : g.slots) for (const auto& [end, n] : {std::pair{"_helmet", 0}, {"_chestplate", 1}, {"_leggings", 2}, {"_boots", 3}})
             if (slot.item.ends_with(end)) g.armor[std::size_t(n)] = std::exchange(slot, {});
         if (hall) {
@@ -151,12 +160,14 @@ Result run(const Task& task, unsigned seed, bool watch) {
     }
     std::string why;
     Clock clock; clock.at = g.body.at;
-    const bool supply = std::strstr(task.command, "supply"), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
+    const bool supply = std::strstr(task.command, "supply") || std::strstr(task.command, "hunt "), walk = !std::strncmp(task.command, "goto", 4), build = !std::strcmp(task.command, "build");
     Plan plan = hut();
     try {
         const bool whole = std::string(task.command) == "beatgame"; // It takes itself up again after a pause.
         if (build) plan.command(g); else g.command(task.command);
-        g.run(task.limit, [&] { clock.tick(g); return whole ? g.said(task.done) || g.said("Cannot get on without help") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
+        g.run(task.limit, [&] { clock.tick(g);
+                                     if (grave && std::hypot(g.body.at.x, g.body.at.z) > 280) { g.health = 0; grave = false; }
+                                     return whole ? g.said(task.done) || g.said("Cannot get on without help") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : task.done ? g.said(task.done) || g.said("upply paused") || g.said("Stronghold paused") || g.said("Dragon paused") || g.said("End portal paused") || (!g.log.empty() && g.tick - g.log.back().tick > 9000) : supply ? g.count(task.item) >= task.want || g.said("Supply paused")
                                               : Bot::get().mode() == Bot::Mode::Idle; });
     } catch (const std::exception& e) { why = e.what(); }
     if (watch) {
@@ -174,7 +185,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
     }
     Result r{g.seconds(), g.travelled, g.slowest, g.health, g.mined};
     r.spent = clock.spent;
-    if (walk) {
+    if (walk && !task.done) {
         int x = 0, z = 0; std::sscanf(task.command, "goto %d %d", &x, &z);
         r.got = std::abs(g.feet().x - x) + std::abs(g.feet().z - z);
         r.ok = why.empty() && r.got <= 1;
@@ -182,7 +193,7 @@ Result run(const Task& task, unsigned seed, bool watch) {
         r.got = plan.wrong(g);
         r.ok = why.empty() && !r.got && Bot::get().mode() == Bot::Mode::Idle;
     } else {
-        if (task.done) { r.ok = why.empty() && g.said(task.done); r.got = r.ok; }
+        if (task.done) { r.ok = why.empty() && g.said(task.done); r.got = g.respawns ? g.deaths : r.ok; }
         else r.got = *task.item ? g.count(task.item) : g.count("oak_log") + g.count("birch_log");
         if (!task.done) r.ok = why.empty() && r.got >= task.want;
     }

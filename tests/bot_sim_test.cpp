@@ -763,6 +763,26 @@ SCENARIO(stronghold_filled_without_a_pickaxe) { // Worn out on the way down. Sto
     for (auto& slot : g.slots) if (slot.item.ends_with("_pickaxe") || slot.item == "dirt") slot = {};
     CHECK(g.run(200, [&] { return g.said("The End portal is open") || g.said("paused"); })); CHECK(g.said("The End portal is open"));
 }
+SCENARIO(gets_out_of_its_walls_in_the_portal_room) { // It had walled itself in there to recover, and no way led out.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    endKit(g); g.command("stronghold");
+    const auto set = [&] { return std::count_if(g.log.begin(), g.log.end(), [](const auto& line) { return line.text.find("insertion verified") != std::string::npos; }); };
+    CHECK(g.run(500, [&] { return set() >= 3 && g.feet().y == 38 && g.body.grounded; })); // On the floor.
+    const auto at = g.feet();
+    for (int y = 0; y < 2; ++y) for (const auto& d : {BlockPos{1, 0, 0}, BlockPos{-1, 0, 0}, BlockPos{0, 0, 1}, BlockPos{0, 0, -1}})
+        if (g.at({at.x + d.x, at.y + y, at.z + d.z}) == "air") g.put({at.x + d.x, at.y + y, at.z + d.z}, "dirt");
+    g.put({at.x, at.y + 2, at.z}, "dirt");
+    CHECK(g.run(200, [&] { return g.said("The End portal is open") || g.said("paused"); })); CHECK(g.said("The End portal is open"));
+}
+SCENARIO(counts_the_eyes_in_the_frames) { // Stopped with most of them filled: no need of twelve more.
+    buildStronghold(g, {90, 40, 40}, {80, 40, 20});
+    endKit(g, 14); g.command("stronghold");
+    const auto set = [&] { return std::count_if(g.log.begin(), g.log.end(), [](const auto& line) { return line.text.find("insertion verified") != std::string::npos; }); };
+    CHECK(g.run(500, [&] { return set() >= 5; }));
+    g.command("stop"); g.run(3, [] { return false; }); CHECK(g.count("ender_eye") < 12);
+    g.command("stronghold");
+    CHECK(g.run(200, [&] { return g.said("The End portal is open") || g.said("The portal takes"); })); CHECK(g.said("The End portal is open"));
+}
 SCENARIO(goes_on_when_the_other_place_is_far) { // The way to try again elsewhere takes over a minute by hand: the task must not get lost over it.
     buildStronghold(g, {90, 40, 40}, {80, 40, 20});
     for (int x = 87; x <= 93; ++x) for (int z = 37; z <= 43; ++z) if (g.at({x, 40, z}).starts_with("end_portal_frame")) g.put({x, 41, z}, "bedrock");
@@ -1451,6 +1471,41 @@ SCENARIO(comes_back_for_its_things) { // It dies on the way: back there, everyth
     CHECK(g.run(90, [&] { return g.said("Your things are back"); }));
     CHECK(g.count("iron_sword") == 1); CHECK(g.count("cooked_beef") == 9); CHECK(g.count("oak_log") >= had);
     CHECK(g.run(120, [&] { return g.count("oak_log") >= 12; })); CHECK(g.deaths == 1);
+}
+SCENARIO(swims_after_its_things) { // It died in a lake, and everything drifts on the water.
+    g.respawns = true; g.fill({18, 58, -8}, {34, 63, 8}, "water");
+    g.give("iron_sword"); g.give("iron_pickaxe"); g.give("cooked_beef", 9); g.give("shield"); g.armor[1] = {"iron_chestplate", 1};
+    for (int x = 0; x < 4; ++x) g.fill({42 + x * 3, 64, 0}, {42 + x * 3, 68, 0}, "oak_log");
+    g.command("supply oak_log 12"); CHECK(g.run(60, [&] { return g.body.at.x > 25; }));
+    g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(120, [&] { return g.said("Your things are back"); }));
+    for (const char* item : {"iron_sword", "iron_pickaxe", "shield", "iron_chestplate"}) CHECK(g.count(item) == 1);
+    CHECK(g.count("cooked_beef") == 9); CHECK(g.deaths == 1);
+}
+SCENARIO(waits_for_the_day_without_armor) { // Archers all over the surface, and everything lies a hundred blocks off.
+    g.respawns = true; g.tick = 15000;
+    g.give("iron_sword"); g.give("iron_pickaxe"); g.give("cooked_beef", 9); g.give("iron_chestplate");
+    g.command("goto 90 64 0"); CHECK(g.run(60, [&] { return g.body.at.x > 80; }));
+    g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(30, [&] { return g.said("Sheltered until it is day"); })); CHECK(g.said("Night has fallen, as the game says"));
+    CHECK(g.run(500, [&] { return g.said("Your things are back"); })); CHECK(!g.night()); CHECK(g.count("iron_chestplate") == 1); CHECK(g.deaths == 1);
+}
+SCENARIO(waits_for_the_night_to_hunt_pearls) { // By day no enderman is about: no use walking for miles.
+    g.tick = 22000; g.give("iron_sword"); g.give("iron_pickaxe"); g.give("cobblestone", 32); g.give("cooked_beef", 9);
+    g.command("hunt ender_pearl 1");
+    CHECK(g.run(150, [&] { return g.said("Sheltered until it is night"); })); CHECK(!g.night());
+    CHECK(g.run(900, [&] { return g.said("It is night; going on"); })); CHECK(g.night());
+    for (int i = 0; i < 8; ++i) g.spawn(Enderman, {g.body.at.x + 10 + i * 3, 64, g.body.at.z + 8}, 40);
+    CHECK(g.run(240, [&] { return g.count("ender_pearl") > 0; })); CHECK(g.deaths == 0);
+}
+SCENARIO(tells_the_night_by_its_monsters) { // Nothing to read: then those who would burn by day.
+    g.respawns = true; g.tick = 15000; g.darkKnown = false;
+    g.give("iron_sword"); g.give("iron_pickaxe"); g.give("cooked_beef", 9); g.give("iron_chestplate");
+    g.spawn(Skeleton, {60.5, 64, 34.5}, 20);
+    g.command("goto 90 64 0"); CHECK(g.run(60, [&] { return g.body.at.x > 80; })); CHECK(g.said("Night has fallen, going by the monsters"));
+    g.health = 0; g.step(); CHECK(g.deaths == 1);
+    CHECK(g.run(30, [&] { return g.said("Sheltered until it is day"); }));
+    CHECK(g.run(620, [&] { return g.said("Your things are back"); })); CHECK(!g.night()); CHECK(g.deaths == 1);
 }
 SCENARIO(does_not_go_back_for_stone_tools) { // Two archers wait there; new ones are made sooner.
     g.respawns = true;

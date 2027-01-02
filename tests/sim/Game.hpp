@@ -137,6 +137,8 @@ public:
     int toolsBroken = 0;
     std::optional<V> start;                       // where the player wakes up, by default the first place
     bool monsters = false;                        // appear in the dark, 24 blocks away or more
+    bool darkKnown = true; // the byte of the dimension that tells how dark the sky is can be read
+    int darken() const;    // 0 at noon to 11 at night, as the game works it out
     bool night() const { return tick % 24000 > 13000 && tick % 24000 < 23000; }
 
     // Time. One step is 50 ms of game time.

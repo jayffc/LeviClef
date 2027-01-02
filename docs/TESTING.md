@@ -1,6 +1,6 @@
 # Validation and diagnostics
 
-This document describes the experimental development branch through **1.6.48-dev**.
+This document describes the experimental development branch through **1.6.49-dev**.
 Host tests and an Android build do not prove that an interaction worked inside
 Minecraft. Keep the following evidence levels separate.
 
@@ -613,6 +613,39 @@ and endermen there and the way back were first tried for 1.6.34-dev, see below.
 Device check, in a test world: `!lightnether;` next to a frame of ten obsidian, then
 `!enternether;`. After that `!endprep;` with ten obsidian in the inventory, and watch
 the frame being built.
+
+## 1.6.49-dev day and night, and the eyes in the frames
+
+Found by reading the recorded games: of 128 deaths most were at night on the surface, on the way back to
+lost things or while hunting.
+
+| Fault | Correction | Test |
+|---|---|---|
+| Without armor it walked back through the night and died again | It waits for the day in a closed hole, unless the place is within 32 blocks | `waits_for_the_day_without_armor`, `night_grave` bench |
+| It did not know day from night | The darkness of the sky, read from the dimension; zombies and skeletons under the open sky where that cannot be read | `night_test`, `tells_the_night_by_its_monsters` |
+| Things drifting on a lake were given up | It swims to them | `swims_after_its_things` |
+| It looked for endermen all day | The rest of the outfit first, then the night in a shelter | `waits_for_the_night_to_hunt_pearls`, `progression_test`, `night_pearls` bench |
+| With `!hunt` it did not know that it wore armor, and hid from every archer | It looks at what is worn first | `night_pearls` bench |
+| Interrupted in the portal room it counted only the eyes in the bag, and went to the Nether for more | The eyes in the frames count | `counts_the_eyes_in_the_frames` |
+| Behind its own walls in that room it found no way out | It may dig what it placed there | `gets_out_of_its_walls_in_the_portal_room` |
+| It went back and forth between two places from which the frame could not be seen after all | It remembers the places that did not serve | `stronghold` bench, world 3 |
+
+Benches, before (1.6.48) and after, in the same worlds:
+
+- `night_grave`, 32 worlds, a death at night 280 blocks from the spawn point: 30 got their things back with 10 more
+  deaths, now all 32 with none. It takes 1287 instead of 968 seconds, as it waits for the day.
+- `night_pearls`, 24 worlds, 25 minutes each: 11, now 14 got the six pearls, and 98, now 44 km walked.
+- `stronghold`, 24 worlds: 23, and 24 with digging allowed throughout that room, which broke
+  `portal_among_leaves` and was narrowed. World 3, the one that failed, was run again with the final code and opens the portal.
+
+Whole games (worlds 304 to 306, known ones), before the three corrections in the portal room: all three ended with
+the credits after 11919, 5684 and 9449 seconds with two deaths; 1.6.48 took 11593, 6362 and 8516 seconds, also with two. So
+the game as a whole did not get faster there. In world 304 the eyes in the frames were not counted, which cost over an
+hour. Played again with the eyes counted, the way from the kit to the portal room took 10 instead of 81 minutes, but
+the game took 17056 seconds with four deaths: the hunt for blazes took 111 minutes instead of 50. Single games vary that much.
+
+On the phone: the message at nightfall tells whether the sky can be read. Where it says "going by the monsters
+outside", the place of that byte in 1.26.60 is not the one expected here.
 
 ## 1.6.48-dev throwing away only where it works
 
